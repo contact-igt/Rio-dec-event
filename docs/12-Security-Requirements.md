@@ -1,0 +1,5 @@
+# Security and privacy
+
+> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+
+Verify staff auth and roles server-side; participant OTP scoped to own submissions. Rate limit OTP/upload; prevent enumeration and replay. Validate actual file signatures, dimensions, size and decompression limits; random object keys; private buckets, short-lived signed URLs, no public verification photos. Use explicit CORS, CSRF protection where cookies used, HTTPS, safe logs. Prisma privileged connection requires backend authorization; apply least privilege and RLS where applicable. Store credentials only in local ignored env or deployment secret manager. No real keys in docs/prompts/commits. Consent and retention rules for photos/contact data; minimize third-party AI data, approve provider terms. Publish only consented winner fields. Audit approval and changes; backup and restore test; avoid destructive migration without approval.

@@ -1,0 +1,40 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import { competition, images, navigation } from "./content";
+
+export function Header() {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      toggle.current?.focus();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
+
+  return (
+    <header className="site-header">
+      <div className="shell header-inner">
+        <a href="#top" className="header-logo" aria-label="RIO Children's Hospital, competition home">
+          <Image unoptimized src={images.logo} alt={competition.organizer} width={2891} height={1669} />
+        </a>
+        <nav id="main-navigation" aria-label="Competition" className={open ? "navigation is-open" : "navigation"}>
+          {navigation.map(([label, href]) => <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>)}
+        </nav>
+        <div className="header-actions">
+          <a className="button header-cta" href="#registration" onClick={() => setOpen(false)}>Register Now</a>
+          <button type="button" className="menu-toggle" ref={toggle} aria-controls="main-navigation" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "Close" : "Menu"}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

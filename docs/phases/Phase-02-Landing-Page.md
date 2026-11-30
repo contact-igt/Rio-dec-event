@@ -1,0 +1,27 @@
+# Phase 02 — Landing Page (current first development task)
+Authorization: Approved for Implementation. Delivery: Implemented — Awaiting Review. Full backend setup is not required now.
+
+## Read first
+AGENTS.md, docs/20-Approval-Gates.md, docs/07-UI-UX-Requirements.md and docs/03-Technology-Stack.md.
+
+## Implementation
+- Inspect existing files; initialize minimal Next.js/React/TypeScript/Tailwind frontend only if needed.
+- Build responsive public landing page: hero, competition details, eligibility, prizes, schedule, participation instructions, registration CTA, terms and contact; reserve a weekly winners section with a clear not-yet-announced state.
+- Registration and repeat submission form controls may be visual only, with two image input previews where needed. Clearly indicate submission is not connected. No fake confirmation, IDs, or actual data collection.
+- Use client-supplied assets if available. Do not invent sponsor approval, rules, prizes or exact dates. Use marked placeholders where assets are missing.
+
+## Restrictions
+No backend, database, cloud storage, OTP, admin panel, AI, winner management, certificate generation, notifications or deployment. No unrelated dependencies or changes. No real participant data.
+
+## Acceptance checks
+Mobile and desktop layouts, CTA navigation, accessible form labels, local preview behavior, no fake successful submissions. Run available lint/typecheck/build checks; report actual results. User reviews final design before acceptance.
+
+## Handoff
+Update progress, append development log and record any issues. Mark completed implementation as Implemented — Awaiting Review. Stop after this task.
+
+## Current campaign brief and restrictions
+Build the RIO Margazhi Kolam Competition 2026 landing page for RIO Children's Hospital, with a December 16, 2026 launch and four weekly rounds. Use the actual hospital brand and a distinct implementation informed by the Prenatal Yoga reference layout. See [[07-UI-UX-Requirements]], [[09-Competition-Rules]], and [[14-Testing-Plan]]. Registration and returning submission are local previews. The WhatsApp number is the only contact-number field in Phase 02. Enforce age 18 minimum with no upper limit while the proposed age 60 cap awaits confirmation. Show prizes and schedule placeholders, keep unconfirmed sponsor and previous photographs hidden, and omit unpublished legal links. Do not publish the unfinished form or modify the hospital site.
+
+## Approved local redesign
+
+Use navy primary actions and the existing RIO branding. Preserve the exact approved competition copy and placeholders. Decorative Kolam imagery may be generated and must be identified as illustrative. Use licensed real photos where people appear. Place the same compact registration component at the top and bottom with unique IDs and a page-local shared draft for each mode. Keep local previews, field validation and disabled submission. Verify both placements across devices, draft synchronization and photo controls, sticky navigation, FAQ, winner tabs and overflow. Capture desktop and mobile screenshots.

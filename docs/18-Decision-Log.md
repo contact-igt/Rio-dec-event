@@ -1,0 +1,42 @@
+# Decision log
+| Decision | Status |
+|---|---|
+| Single public landing page, private admin | User selected |
+| No participant dashboard; verified repeat upload | User selected approach; OTP provider pending |
+| Minimum age 18; two entries/week, two photos each | User confirmed; proposed age 60 maximum pending |
+| Full week-wise gallery, suspicion flag and AI recommendations | User specified |
+| Human final decision | Confirmed design |
+| Next.js + separate Express + PostgreSQL/Supabase + Prisma | User selected; senior approval pending |
+| Best entry per participant for top 10 | Proposed; client rule approval pending |
+| AI provider/thresholds/rubric | POC and approval pending |
+| Automatic certificates/WhatsApp/email | Proposed automation; eligibility and channel approval pending |
+| Exact round schedule, tie rules, repeat winner policy | Pending |
+| Hosting, budget, provider credentials | Pending |
+Record future decisions with date, owner, rationale and evidence. Do not mark proposed as approved.
+
+## 2026-11-30 — Current user decisions
+- Core stack accepted for planning. Provider, budget and infrastructure approvals remain pending.
+- Landing page only authorized to implement, including minimal frontend setup. All other work locked.
+- User acceptance and subsequent authorization are separate decisions.
+
+## 2026-11-30 — Documentation maintenance and phase ownership
+- The user clarified that implementation tasks, bug fixes, design changes, approved requirement changes, and technical decisions require updates to relevant Obsidian documentation, including [[17-Project-Progress]] and [[21-Development-Log]]. Record decisions and approved requirement changes here. Explicitly requested read-only inspections must not modify any files.
+- The user confirmed that Phase 03 owns database schema design, relationships, and private cloud storage setup. Phase 04 owns registration API request and response schema finalization, backend implementation, and integration.
+- Phase 03 and Phase 04 remain locked. Implementation approval covers only the landing page frontend and its essential setup.
+
+## 2026-11-30 — Permanent standards and campaign brief
+- The user established project-wide design, coding, commenting, accessibility, documentation, and handover standards in AGENTS.md and the existing vault.
+- The user confirmed RIO Children's Hospital, December 16, 2026 launch, four weekly rounds and three winners per week. Saturday prize distribution is planned. Final round dates, prize details and sponsor approval are pending.
+- The user confirmed 18 as the minimum age. The proposed 60-year maximum remains pending. Phase 02 uses one WhatsApp number field and separate required locality and full address fields. The returning verification method remains pending.
+- Only Phase 02 and essential frontend setup are approved. The official hospital site is a read-only brand and contact reference.
+
+## 2026-11-30 — Phase 02 implementation decisions
+- Use Next.js App Router and static export for the standalone landing page. Registration preview data and photo object URLs are temporary and browser-local. No submission or persistence is available.
+- Use the official logo, palette, locally bundled Montserrat and Mulish, and credited licensed Kolam photography. Leave example photography reserved and conditional sections hidden until appropriate assets or approvals are supplied.
+- Phase 02 delivery is Implemented — Awaiting Review. User acceptance and authorization for any other phase remain separate.
+
+## 2026-11-30 — Phase 02 redesign decisions
+
+- User authorized a landing-page-only redesign inspired by the mockup, using the verified RIO logo and typography, navy primary actions, neutral or navy functional icons and restrained backgrounds. Existing approved campaign copy, rules, schedule information and placeholders are authoritative.
+- Decorative generated Kolam artwork may be used with clear attribution. Generated people, faces, participant photography, winner photography and branding are prohibited. Participant submissions still require original handmade Kolams.
+- Use one registration component at the top and bottom, linked to one page-local draft provider. Share each mode across the two locations, keep first-time and returning drafts separate, and clear all draft state on reload. Approval covers frontend preview only.
