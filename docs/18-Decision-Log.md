@@ -6,7 +6,7 @@
 | Minimum age 18; two entries/week, two photos each | User confirmed; proposed age 60 maximum pending |
 | Full week-wise gallery, suspicion flag and AI recommendations | User specified |
 | Human final decision | Confirmed design |
-| Next.js + separate Express + PostgreSQL/Supabase + Prisma | User selected; senior approval pending |
+| Next.js + separate Express + PostgreSQL/Supabase + Prisma | Historical selection. See 2026-12-02 for provider transition. |
 | Best entry per participant for top 10 | Proposed; client rule approval pending |
 | AI provider/thresholds/rubric | POC and approval pending |
 | Automatic certificates/WhatsApp/email | Proposed automation; eligibility and channel approval pending |
@@ -52,3 +52,35 @@ Record future decisions with date, owner, rationale and evidence. Do not mark pr
 ## 2026-12-02 — Tighter hero framing
 
 - The user requested a tighter crop of the existing courtyard image to bring the Kolam into focus and crop out the excess floor at the right edge. Desktop and tablet use separate scale and positioning values. The stacked mobile image keeps the entire motif visible. Phase 02 is Implemented — Awaiting Review.
+
+## 2026-12-02 — Infrastructure and Phase 03 authorization
+
+The user reports supervisor review and company Vercel deployment of Phase 02. The user authorizes a local Phase 03 foundation and draft SQL for review. Amazon RDS PostgreSQL and private Amazon S3 supersede the earlier Supabase database and storage plan. Local PostgreSQL 17 and planned private filesystem storage support development while AWS access is pending. Authentication and returning verification remain undecided.
+
+## 2026-12-02 — Migration preflight
+
+The developer configured local runtime and migration roles. Prisma readiness and read-only catalog inspection verified the runtime connection and separate effective privileges. Use the runtime URL only for Express and inject the migration URL only in the approved migration shell. The initial SQL remains pending explicit approval.
+
+## 2026-12-02 — Applied local migration and AWS access
+
+The user reports applying the initial migration as `rio_migrator`, confirming status and clearing the temporary URL. Read-only catalog verification confirmed the resulting schema and role separation. Runtime table grants await Phase 04 approval. The user reports company AWS account access. Keep local PostgreSQL for development and plan private RDS PostgreSQL and S3 after allocation, permissions, region, network and budget approval.
+
+## 2026-12-02 — Local first-time participant registration
+
+The user authorized the form and participant endpoint for synthetic local registrations only and granted SELECT/INSERT on participants. Retain the current schema. Record consent time and require eligibility self-attestation in the request. Treat a public ID as a reference. Keep images local and optional in the registration test. Opt in independently on frontend and backend development processes. Public registration and all downstream steps need separate approval.
+
+## 2026-12-02 — Local registration review passed
+
+The user accepted the local first-time registration flow after manually submitting the frontend form and confirming the saved participant row in PostgreSQL through pgAdmin. Next work is AWS prerequisite preparation. Private Amazon RDS PostgreSQL and private S3 provisioning and integration remain subject to separate approval.
+
+## 2026-12-02 — Registration receipt and weekly workflow
+
+The user requested a prominent local confirmation following the verified insert. Show and focus a confirmation containing the exact public participant ID and a reminder to keep it. The future competition workflow separates one-time registration from secure returning verification and a weekly entry form. Each round permits two entries with two photos per entry. Lock submissions at the weekly limit and make two slots available when the next round opens. This records the workflow for planning and does not authorize its implementation.
+
+## 2026-12-02 — Temporary Sydney infrastructure
+
+The user reports supervisor approval for AWS development in Sydney until Mumbai access becomes available. EC2, TLS-verified private RDS login and role-based private S3 object operations passed per the user. Record the existing resources and prepare gated integration. Local PostgreSQL remains the local development database. Mumbai cutover, RDS migration, deployment and private cloud registration require explicit approval.
+
+## 2026-12-02 — Resolve pre-commit blockers
+
+The user authorized Git ignore hardening and a local PostgreSQL startup guard correction. Pin the driver target and reject alternate target configuration in the local registration path. Keep source files and Prisma SQL visible. The correction does not authorize staging, pushing, cloud registration or deployment.

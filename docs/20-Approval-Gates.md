@@ -1,15 +1,22 @@
 # Approval register — source of truth
 
-Updated: 2026-11-30. User directed landing page first; no other implementation approved.
+Updated 2026-12-02. Phase 04 local first-time registration passed manual review and is Accepted.
 
 | Item | Authorization | Delivery status |
 |---|---|---|
 | Core technology stack | Selected by user | External services pending |
 | Minimal frontend setup | Approved for Implementation as needed for the landing page | Implemented — Awaiting Review |
-| Public landing page UI | Approved for Implementation | Implemented — Awaiting Review |
+| Public landing page UI | Approved for Implementation | Accepted and deployed per user report |
 | Full project/backend setup | Pending Approval (locked) | Not started |
-| Database and storage | Pending Approval (locked) | Not started |
-| Registration backend and OTP | Pending Approval (locked) | Not started |
+| Phase 03 local backend, Prisma, draft SQL and storage planning | Approved for Implementation | Implemented — Awaiting Review |
+| Local database connectivity check | Approved with secure local credentials | Verified via Prisma readiness and read-only runtime connection |
+| Initial local migration `20261202000000_initial_core` | Executed manually by the user | Applied per user, resulting structure verified |
+| Temporary Sydney EC2, private RDS and private S3 setup | Supervisor approval reported by user | Provisioned and manually verified by user |
+| RDS role grants and migrations, SDK integration, EC2 deployment and cloud registration test | Pending Approval (locked) | Runbook prepared |
+| Further AWS provisioning and Mumbai cutover | Pending Approval (locked) | Not started |
+| Local participant registration and existing form integration | Approved for Implementation | Accepted, manual end-to-end review passed |
+| Local registration confirmation correction | Approved for Implementation | Implemented — Awaiting Review |
+| Public registration, returning verification, OTP and competition submissions | Pending Approval (locked) | Not started |
 | Admin dashboard | Pending Approval (locked) | Not started |
 | Image validation | Pending Approval (locked) | Not started |
 | AI feasibility and integration | Pending Approval (locked) | Not started |
@@ -29,3 +36,12 @@ Only an explicit user message authorizes a new task. Record its date, exact scop
 - 2026-12-02: Supervisor feedback authorized the landing-page single-form correction. Delivery remains Implemented — Awaiting Review. Other phases remain locked.
 - 2026-12-02: User authorized a Phase 02 visual correction limited to the existing hero artwork positioning and zoom. Delivery remains Implemented — Awaiting Review. Other phases remain locked.
 - 2026-12-02: The user authorized a tighter Phase 02 crop of the existing hero artwork. Delivery is Implemented — Awaiting Review.
+
+- 2026-12-02: The user confirmed Phase 02 review and Vercel deployment and authorized the local Phase 03 foundation with draft SQL for review.
+
+- 2026-12-02: The user reported successful initial local migration and receipt of AWS account access. Catalog verification passed. Further migrations, grants and AWS work still require explicit approval.
+- 2026-12-02: The user authorized local first-time registration and reported granting SELECT and INSERT on `public.participants` to `rio_runtime`. The completed local flow awaits review.
+- 2026-12-02: The user confirmed a successful manual frontend registration and verified the PostgreSQL row in pgAdmin. The local registration review passed. AWS provisioning and integration require separate approval.
+- 2026-12-02: The user authorized the local success confirmation correction and requested documentation of the future weekly workflow. The correction is awaiting review. Returning verification, weekly entries, photo uploads and AWS provisioning remain pending separate approval.
+- 2026-12-02: The user reported supervisor approval and completed infrastructure setup in temporary Sydney. The current authorization covers documentation and an integration runbook. Remote execution, database changes and deployment remain pending approval.
+- 2026-12-02: The user authorized the two pre-commit fixes. Both fixes are Implemented — Awaiting Review. Commit, deployment and RDS registration remain outside this authorization.

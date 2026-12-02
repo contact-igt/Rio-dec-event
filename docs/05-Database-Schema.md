@@ -1,14 +1,14 @@
 # Proposed database schema
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
-Design draft; review before migrations. UUID primary keys, timestamps UTC, round boundaries configured in Asia/Kolkata. Public IDs separate from internal IDs.
+The first four tables are verified on local PostgreSQL after the initial migration. Later entities are planning drafts. Core primary keys use UUIDs, timestamps represent UTC instants, and competition round boundaries are interpreted in Asia/Kolkata. Public IDs are separate from internal IDs.
 | Table | Main fields / constraints |
 |---|---|
-| participants | id, public_id unique, normalized_verified_phone unique (internal contact identifier; verification method pending), name, relation_name, age, whatsapp, email nullable, locality, address, consent_at |
-| rounds | id, number unique, opens_at, closes_at, status |
-| submissions | id, public_id unique, participant_id FK, round_id FK, slot (1 or 2), status, submitted_at; unique(participant_id,round_id,slot) |
-| submission_images | id, submission_id FK, kind MAIN/VERIFICATION, private_object_key, sha256, perceptual_hash, size, quality_status; unique(submission_id,kind) |
+| participants | id PK, public_id unique, normalized whatsapp unique, name, relation_name, age ≥18, email nullable, locality, address, consent_at, created_at, updated_at |
+| rounds | id PK, number unique and positive, opens_at, closes_at, status, created_at, updated_at |
+| submissions | id PK, public_id unique, participant_id FK, round_id FK, slot (1 or 2), status, reservation_expires_at nullable, submitted_at nullable, created_at, updated_at, unique(participant_id, round_id, slot), index(round_id, status) |
+| submission_images | id PK, submission_id FK, kind MAIN/VERIFICATION, object_key unique, content_type, size_bytes, created_at, updated_at, unique(submission_id, kind) |
 | screenings | id, image_id FK, provider, suspicion_score nullable, status, reason, checked_at |
 | evaluations | id, submission_id FK, model, rubric_version, score, comments, status, run_id; unique(submission_id,run_id) |
 | ranking_runs | id, round_id FK, status, started_at, completed_at, rubric_version |
@@ -35,3 +35,7 @@ erDiagram
  SUBMISSION ||--o| WINNER : selected
  PARTICIPANT ||--o{ CERTIFICATE : receives
 ```
+
+The local catalog matches the 37 application columns, types, nullability and defaults in the Prisma schema and initial SQL, with four UUID primary keys, seven unique constraints, three foreign keys, seven check constraints and 12 valid indexes. The foreign keys use `ON DELETE RESTRICT` and `ON UPDATE CASCADE`. Three enums retain their declared label order. Prisma owns the separate `_prisma_migrations` ledger, whose metadata is visible to the runtime but whose rows are restricted. See [[phases/Phase-03-Database-Storage]].
+
+The applied SQL checks age, normalized WhatsApp syntax, positive round number, ordered round boundaries, valid entry slots, reservation/finalization timestamps, and positive image sizes. Hashes and quality fields belong to separately approved validation work. A unique picture type allows at most one of each type. Phase 04 must require both before finalizing an entry. Prisma supplies UUID and update timestamp values for writes.

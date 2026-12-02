@@ -71,3 +71,175 @@ Update relevant Obsidian documentation and append a dated entry here after every
 - Refined the crop in `frontend/app/globals.css` to bring the Kolam closer to the right edge. The desktop, tablet and mobile crops scale the same asset by 1.19, 1.13 and 1.14 respectively.
 - Strict lint and `npm.cmd run build` passed. The build included TypeScript. Playwright verified image coverage and zero horizontal overflow at 1440, 820, 768, 390 and 320 px. Reviewed `output/playwright/rio-hero-framing-1440.png`, `rio-hero-framing-820.png` and `rio-hero-framing-390.png`.
 - Delivery is Implemented — Awaiting Review.
+
+## 2026-12-02 — Local Phase 03 foundation
+
+- The user reports Phase 02 review and Vercel release and confirms Amazon RDS PostgreSQL and private S3 as production targets. The existing local PostgreSQL 17 and `rio_kolam` setup were reported by the user. Local files are the development storage plan.
+- Reviewed AGENTS, README, the current approval and handoff records, database/registration requirements, infrastructure references and the frontend registration fields. Updated AGENTS, README, the first prompt, and affected vault requirements, architecture, security, phase and progress records. The competition rules and frontend code were preserved.
+- Added `backend/src/{app,server}.ts`, `backend/prisma.config.ts`, `backend/prisma/schema.prisma`, `backend/prisma/migrations/20261202000000_initial_core/migration.sql`, migration lock, environment template, ignore rules, TypeScript settings and npm manifest/lock. The four models cover participants, rounds, submissions and private image metadata. SQL adds checks for minimum age, normalized number syntax, valid round boundaries, two unique slots, submission timestamps and positive image sizes.
+- Installed on Node 24.18.0. Direct runtime packages are Express 5.3.0, CORS 2.8.6, dotenv 17.4.2, Prisma Client and PostgreSQL adapter 7.10.1, and pg 8.23.1. Dev packages are Prisma CLI 7.10.1, TypeScript 5.9.3, tsx 4.23.15, and Node/Express/CORS types 24.19.4/5.0.6/2.8.19. Overrode Prisma's transitive `effect` to 3.22.6 after the initial audit reported three high-severity entries for one advisory and its dependents. The repeat audit and `npm.cmd ci` reported zero vulnerabilities.
+- Passed `npm.cmd run prisma:validate`, Prisma Client generation, `npm.cmd run typecheck`, and `npm.cmd run build`. Started the compiled Express server with Node. HTTP checks confirmed 200 health, safe 503 readiness with missing and unreachable database configurations, exact local CORS allowlist behavior, disabled default production CORS, and absent registration route. Git ignore checks passed and `git diff HEAD -- frontend` was empty.
+- Prisma diff returned no SQL on this host, so the draft was written against the validated Prisma schema. Migration execution and positive database readiness are pending. No AWS access or provisioning occurred. See [[phases/Phase-03-Database-Storage]] for the next manual steps. Foundation delivery is Implemented — Awaiting Review.
+
+## 2026-12-02 — Read-only migration preflight
+
+- The developer created the two roles and configured the ignored runtime environment. `GET /api/ready` returned HTTP 200 with `{"status":"ready"}`. A separate `pg` connection verified PostgreSQL 17.12, `rio_kolam`, current role `rio_runtime`, and a read-only transaction.
+- Checked effective privileges with PostgreSQL catalog functions. Both roles can log in, connect to the database and use `public`. Only `rio_migrator` can create in `public`. Neither role has elevated attributes or other role memberships. The migration-role password was not used.
+- Catalog inspection found no non-system relations or types, no search-path overrides for the migration role/database and no enabled event triggers. No migration ledger or colliding tables, indexes or enums were present.
+- `npm.cmd run prisma:validate`, `npm.cmd exec -- prisma migrate deploy --help` and the installed schema engine's version check succeeded. Static review matched types, nullability, keys, foreign keys, and indexes to the four Prisma models, with SQL checks for age, normalized WhatsApp, round boundaries, submission state and slots, and image sizes. Requiring both photos at finalization remains Phase 04 work.
+- Updated the Phase 03 runbook and synchronized progress, decisions, known issues and approval status. Migration remains unapplied and pending explicit approval.
+
+## 2026-12-02 — Final local database verification
+
+- The user reported migrator password authentication, application of `20261202000000_initial_core`, pgAdmin status verification and removal of the temporary migration URL.
+- Connected to PostgreSQL 17.12 as `rio_runtime` in a read-only transaction. Found all four application tables and the ledger under `rio_migrator` ownership. Matched 37 application columns, four primary keys, seven unique constraints, three foreign keys, seven checks, three enums and 12 indexes to the Prisma schema and SQL. Ledger metadata is verified. The runtime lacks row access, so ledger status is attributed to the user.
+- Verified role definitions, effective table/column privileges and lack of runtime DDL. Documented proposed Phase 04 grants and an owner-only read-only ledger query.
+- `npm.cmd run typecheck` and `npm.cmd run build` passed. The initial port 4000 probe found no listener. A temporary process from the compiled build returned HTTP 200 for both `/api/health` and `/api/ready` before stopping. Git ignore, tracked-path and available history checks found no private dotenv paths in Git. The frontend status was clean.
+- Updated the stack, database schema, security, testing, deployment, resources, project records and Phase 03 runbook. AWS access was reported received. Account allocation, permissions, region, network and budget remain pending. The local foundation remains Implemented — Awaiting Review.
+
+## 2026-12-02 — Phase 04 local registration
+
+- Added `backend/src/registration.ts` and updated `backend/src/app.ts`, `backend/src/server.ts`, both environment templates and the root ignore rule. Connected the existing `frontend/app/registration.tsx` form. The endpoint accepts JSON and saves only participant data. Local mode requires consent and an eligibility self-attestation. Photos remain optional previews. No dependencies, migrations or grants were added.
+- Read-only role check confirmed `rio_runtime` on `rio_kolam` with SELECT/INSERT and without UPDATE/DELETE on participants. Environment files remain ignored. Local development requires both opt-ins and the exact browser Origin. Production disables the form and omits the route even with opt-ins set.
+- Direct API tests covered all required fields, age 17 and non-integer rejection, invalid WhatsApp/email, missing rules consent and eligibility, invalid JSON and content type, payload size and origin rejection. A formatted and normalized submission raced: one 201 and one 409 with one database row. That synthetic row used age 61 and a provided email, ID `RIO-f030b93d-ca6a-4c33-b60a-8e2db3d08f99`. A separate test confirmed safe 503 on database outage, no failed-request rows, 404 for production and listing, and 429 rate limiting.
+- Playwright verified the local form at 1440 and 390 px without horizontal overflow, required fields, an unreachable API message, loading protection, mobile success, desktop duplicate feedback and disabled returning and production forms. Read-only SQL confirmed the browser-created row `RIO-65071208-09b3-447b-9d97-d398f9266b39`, age 18, optional email NULL, recorded consent and exact normalized fields.
+- Frontend `npm.cmd run lint -- --max-warnings 0`, frontend/backend `npm.cmd run typecheck` and `npm.cmd run build` passed. Checked the compiled static frontend with local opt-in variables present at build time. The first production API smoke attempt used a non-production HTTP frontend origin and was rejected during configuration. The corrected production probe passed with no registration route.
+- Updated the Phase 04 runbook, API contract, UI/UX notes and Obsidian project records. Local flow is Implemented — Awaiting Review. AWS permissions, allocation, region, network and budget remain pending.
+
+## 2026-12-02 — Phase 04 manual registration review
+
+- The user manually submitted a registration through the local frontend and verified the resulting row in PostgreSQL's `public.participants` table using pgAdmin. Manual end-to-end verification passed. Local registration is Accepted.
+- Updated Project Progress, Testing Plan, the Phase 04 runbook, Decision Log, Approval Gates and Deployment Plan. This was a documentation update based on the user's test result.
+- Next step is prerequisite review for Amazon RDS PostgreSQL and private S3. Provisioning and integration require confirmed prerequisites and separate approval.
+
+## 2026-12-02 — Local registration success confirmation
+
+- The user confirmed that manual registration succeeded and the participant row was visible in PostgreSQL through pgAdmin. The API already returned HTTP 201 with the public participant ID after insertion. The existing frontend showed success in a small status line below the cleared form without moving focus or scrolling.
+- Updated `frontend/app/registration.tsx` and `frontend/app/globals.css` to replace the form with a focused, responsive receipt containing the thank-you heading, success message, exact returned ID and retention reminder. Kept the client submit lock closed after success and retained database duplicate protection.
+- Strict frontend lint (`npm.cmd run lint -- --max-warnings 0`), `npm.cmd run typecheck` and `npm.cmd run build` passed. Playwright exercised real inserts at 1440 and 390 px and verified exact response ID, focus, viewport visibility and one POST per successful submission. Read-only PostgreSQL queries verified the two synthetic rows. The ID wrapped at 320 px. Retry after reload returned 409 without showing the receipt. The production build kept the form disabled, and the production backend returned 404 for registration with the local flag set.
+- Updated UI/UX, user workflow, testing, phase, progress, decisions and approvals. The proposed verification and separate weekly photo entry flow remains documentation only. Correction is Implemented — Awaiting Review.
+
+## 2026-12-02 — AWS infrastructure verification handoff
+
+- Recorded the user's Sydney EC2 health and SSH checks, TLS certificate and hostname verified RDS administrator login, and STS role authentication plus private S3 upload/read/delete with test cleanup. RDS application tables remain pending. Mumbai is the intended future region.
+- Read the local server, registration, Prisma, package and environment files. `git ls-tree --name-only HEAD -- backend frontend` listed only the frontend. `git ls-files -- backend` returned no tracked backend files. The API and frontend registration guards require local development and cannot be enabled on AWS by changing the existing flags alone.
+- Updated the AWS deployment runbook, architecture, technology stack, resources, phase handoffs, verification and project records. Prepared commands for role setup, secure TLS, migration, host setup, service and HTTPS, storage SDK preparation and restricted testing. These are review steps, not execution evidence. No remote commands, builds, migrations, application changes or deployments were performed for this documentation task.
+- Local checks passed for documentation whitespace, all 12 Bash blocks parsed without execution, and migration URL password encoding with a synthetic value.
+
+## 2026-12-02 — Pre-commit security and code review
+
+- Reviewed the 44 modified or untracked commit candidates. Confirmed `development`, confirmed the local `rio` URL names `contact-igt/Rio-dec-event`, and found an empty staging area. The Development Log is tracked, modified and outside ignore rules. The other remote was not used.
+- A targeted content scan found no credentials or actual participant data in these candidates. The matched database URLs were commented placeholders. The logged participant references and phone example were synthetic. The frontend template contains only a loopback default and disabled flag. Both lockfiles use the npm registry and include integrity values for resolved packages.
+- Ignore probes confirmed dotenv, backend generated client/build, frontend output, scoped private uploads and Playwright files are excluded. Common AWS credentials, SSH and deployment keys, root dependency and artifact directories, and generic SQL dump names are uncovered. The Git ignore file is withheld pending review.
+- Reviewed the transactional initial SQL, four Prisma models, database constraints, separate migration config, loopback listener, registration guards, input bounds, duplicate handling and no-store responses. Migration bytes match the recorded local preflight SHA-256. Existing driver source confirms that host and user query overrides may differ from the URL authority tested by the local registration guard. Startup code is withheld pending an approved correction.
+- Backend `npm.cmd run prisma:validate`, `npm.cmd run typecheck` and `npm.cmd run build` passed, including Prisma Client generation. Frontend `npm.cmd run lint -- --max-warnings 0`, `npm.cmd run typecheck` and `npm.cmd run build` passed. Verified a disabled submit button in the static production HTML, and checked modified Obsidian links and Git whitespace. Builds used existing installed dependencies. No live advisory audit, database connections, registration requests, migrations, remote operations or staging were performed.
+
+### Exact reviewed commit allowlist
+
+This is the historical 42-path list before the fixes. See [[#Updated exact commit allowlist]] for the latest review.
+
+```text
+AGENTS.md
+FIRST-CODEX-PROMPT.md
+README.md
+docs/00-Project-Overview.md
+docs/01-SRS.md
+docs/02-Client-Requirements.md
+docs/03-Technology-Stack.md
+docs/04-System-Architecture.md
+docs/05-Database-Schema.md
+docs/06-User-Workflow.md
+docs/07-UI-UX-Requirements.md
+docs/08-API-Specification.md
+docs/09-Competition-Rules.md
+docs/10-AI-Integration.md
+docs/11-Automation-Workflow.md
+docs/12-Security-Requirements.md
+docs/13-Implementation-Plan.md
+docs/14-Testing-Plan.md
+docs/15-Deployment-Plan.md
+docs/16-Resource-Requirements.md
+docs/17-Project-Progress.md
+docs/18-Decision-Log.md
+docs/19-Known-Issues.md
+docs/20-Approval-Gates.md
+docs/21-Development-Log.md
+docs/phases/Phase-02-Landing-Page.md
+docs/phases/Phase-03-Database-Storage.md
+docs/phases/Phase-04-Registration-Backend.md
+frontend/app/globals.css
+frontend/app/registration.tsx
+backend/.env.example
+backend/.gitignore
+backend/package-lock.json
+backend/package.json
+backend/prisma.config.ts
+backend/prisma/migrations/20261202000000_initial_core/migration.sql
+backend/prisma/migrations/migration_lock.toml
+backend/prisma/schema.prisma
+backend/src/app.ts
+backend/src/registration.ts
+backend/tsconfig.json
+frontend/.env.example
+```
+
+## 2026-12-02 — Pre-commit blockers resolved
+
+- Hardened `.gitignore` for common AWS credentials, SSH/deploy keys, environment secrets, database exports, private files and generated/test output. Passed 42 exclusion and 12 preservation probes. Neither environment template nor the Prisma schema and initial migration was excluded.
+- Updated `backend/src/server.ts` to use `backend/src/local-registration-db.ts` only when local registration is opted in. The helper pins the effective loopback host, port, runtime user, database and session options and rejects target-changing URL parameters and alternate routing variables. Added `backend/test/local-registration-db.test.mjs` and the `npm test` script. No new packages.
+- Six connection-configuration regressions passed without database connections. Prisma validation, client generation, both TypeScript checks, both builds and frontend strict lint passed. Static production HTML kept the submit button disabled. A temporary production-mode loopback server with a blank database configuration returned liveness 200 and registration 404 to a bodyless route probe.
+- Rechecked migration bytes against the recorded SHA-256, Git status, ignore coverage and all 46 candidates. The targeted scan found no actual credentials, private keys or participant data. The branch is `development`, the `rio` URL matches the company repository and the staging area is empty.
+- Both blockers are resolved. The complete backend is ready for commit review. No AWS access, database migrations, registration submissions, staging, commits or pushes occurred.
+
+### Updated exact commit allowlist
+
+These 46 paths are the current commit candidates for the company repository. This list records the review outcome.
+
+```text
+.gitignore
+AGENTS.md
+FIRST-CODEX-PROMPT.md
+README.md
+backend/.env.example
+backend/.gitignore
+backend/package-lock.json
+backend/package.json
+backend/prisma.config.ts
+backend/prisma/migrations/20261202000000_initial_core/migration.sql
+backend/prisma/migrations/migration_lock.toml
+backend/prisma/schema.prisma
+backend/src/app.ts
+backend/src/local-registration-db.ts
+backend/src/registration.ts
+backend/src/server.ts
+backend/test/local-registration-db.test.mjs
+backend/tsconfig.json
+docs/00-Project-Overview.md
+docs/01-SRS.md
+docs/02-Client-Requirements.md
+docs/03-Technology-Stack.md
+docs/04-System-Architecture.md
+docs/05-Database-Schema.md
+docs/06-User-Workflow.md
+docs/07-UI-UX-Requirements.md
+docs/08-API-Specification.md
+docs/09-Competition-Rules.md
+docs/10-AI-Integration.md
+docs/11-Automation-Workflow.md
+docs/12-Security-Requirements.md
+docs/13-Implementation-Plan.md
+docs/14-Testing-Plan.md
+docs/15-Deployment-Plan.md
+docs/16-Resource-Requirements.md
+docs/17-Project-Progress.md
+docs/18-Decision-Log.md
+docs/19-Known-Issues.md
+docs/20-Approval-Gates.md
+docs/21-Development-Log.md
+docs/phases/Phase-02-Landing-Page.md
+docs/phases/Phase-03-Database-Storage.md
+docs/phases/Phase-04-Registration-Backend.md
+frontend/.env.example
+frontend/app/globals.css
+frontend/app/registration.tsx
+```

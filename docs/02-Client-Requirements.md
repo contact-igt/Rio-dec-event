@@ -1,6 +1,6 @@
 # Client requirements and approvals
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
 Client brief: landing page, registration, two photos for authenticity, week-wise competition, judge gallery with participant details, score out of 10 and comments, weekly winners, certificates, reduce manual effort. Prior response around 4,000–4,500; around 3,000 photos difficult to review. Client mentioned launch December 16 and four certificate templates.
 Team proposal: AI suspicion flag, weekly AI ranking and top 10, verified repeat submission, automatic delivery. User confirmed minimum age 18, proposed maximum age 60, and selected the tech stack; formal client/senior approval not evidenced.

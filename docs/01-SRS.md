@@ -1,6 +1,6 @@
 # Software requirements specification — draft
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
 ## Scope
 Single responsive landing page with branding, prizes, rules, schedule, registration/upload, weekly results and terms. No participant dashboard.

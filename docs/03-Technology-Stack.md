@@ -1,7 +1,9 @@
 # Selected technology stack
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
-User selected: Next.js/React/TypeScript/Tailwind frontend; separate Node.js/Express/TypeScript backend; PostgreSQL on Supabase; Prisma ORM; Supabase Storage/Auth; Sharp; SHA-256/perceptual hashing; BullMQ/Redis; scheduled jobs; pdf-lib; GitHub; Obsidian.
-Proposed external providers: Sightengine authenticity screening; Gemini OR OpenAI vision scoring (choose after POC); mobile OTP provider TBD; WhatsApp Business Cloud API; Resend email; Vercel frontend; Render OR Railway backend/worker. Company existing services, budget, supported versions and deployment approval pending.
-Use one repository with frontend/ and backend/; worker in backend source, separate runtime process. Pin compatible versions at setup; do not invent version numbers. Prisma migrations are schema source of truth; backend authorizes all database operations. Supabase Auth tokens verified by backend, private buckets and scoped signed URLs. Do not assume Prisma enforces Supabase RLS automatically.
+Development uses the existing Next.js/React/TypeScript/Tailwind frontend and a separate Node.js/Express/TypeScript backend with Prisma, local PostgreSQL 17 (`rio_kolam`) and planned private local files. Production targets are company Vercel, Amazon RDS PostgreSQL and private Amazon S3. The AWS SDK for JavaScript belongs to the future approved S3 integration.
+
+Keep planned Sharp, SHA-256 and perceptual hashing, scheduled jobs, pdf-lib, GitHub and Obsidian. Sightengine or approved alternative, Gemini or OpenAI, BullMQ/Redis, approved messaging providers, authentication/OTP and backend hosting remain subject to confirmation.
+
+PostgreSQL 17.12 is verified locally. The user reports AWS development infrastructure is ready in supervisor-approved temporary Sydney (`ap-southeast-2`), with EC2 on Ubuntu 24.04, private RDS PostgreSQL 17.12 and private S3. Mumbai (`ap-south-1`) remains the intended future region. The backend requires Node.js 24.11 or later on the 24 line. Verify both Prisma TLS paths on the Sydney host before applying the separately approved migration. See [[15-Deployment-Plan]].

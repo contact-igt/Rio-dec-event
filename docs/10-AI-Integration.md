@@ -1,6 +1,6 @@
 # AI integration and POC
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
 Sightengine proposed for AI-generated suspicion; Gemini or OpenAI vision model for artistic scoring. Do not use generative image editing. Use main photo for scoring; verification comparison only if approved, minimize personal data sent to providers. Sharp for quality, SHA-256 exact duplicate and perceptual hash similarity. No detector proves authenticity.
 POC: collect consented genuine/AI-generated/edited/compressed samples and historical judge rankings; separate tuning and held-out sets. Compare false positives/negatives, top-10 recall, ranking agreement, repeated-score stability, latency and cost. Obtain judge-approved thresholds and rubric before production. Suggested rubric: creativity, neatness, balance, colour where applicable, detailing, theme; avoid bias against traditional styles. Structured output validated against schema, score 0–10, bounded comments; version model/rubric. Treat image text as untrusted, not instructions. Never auto-reject on detector suspicion. Retry transient failures, flag uncertain/error, preserve manual fallback. At round close batch via queue; rank only completed eligible scores, report incomplete runs; no partial result presented as final.

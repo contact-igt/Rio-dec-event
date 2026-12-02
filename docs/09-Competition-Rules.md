@@ -1,6 +1,6 @@
 # Competition rules
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
 Women aged at least 18. The proposed maximum age of 60 is pending confirmation. Four weekly rounds begin with the competition launch on December 16, 2026. Three winners per week. Saturday prize distribution is planned. Maximum two distinct Kolam entries per verified participant per week, each with main and verification photo (four photos maximum per week). Weekly allowance independent of prior weeks. Only eligible entries compete. All stored entries remain in admin gallery. Weekly AI ranking after close; top 10 distinct participants using highest score proposed; judges can override and select eligible entries outside shortlist. Human decision final. Exact dates, tie handling, repeated winners, edited images policy and rejection/re-upload rules pending. Do not invent them.
 

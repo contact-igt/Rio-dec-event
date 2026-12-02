@@ -1,9 +1,9 @@
 # UI/UX requirements
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
 Landing page: hero, hospital/sponsor branding, competition information, schedule, eligibility, prizes, how to participate, Register & Participate, Submit Another Kolam, weekly winners tabs, terms/contact. Mobile-first. Client assets pending.
-Form: full name, father's or husband's name, age, WhatsApp number, optional email, locality, full address, required terms control, and two required image inputs with local previews, removal and clear errors. Returning preview uses the registered WhatsApp number and images only. Contact verification, remaining allowance and real confirmation with IDs belong to later approved work. Actual submission is disabled.
+Form: full name, father's or husband's name, age, WhatsApp number, optional email, locality, full address and required rules acceptance. Local testing enables first-time participant registration and also requires a women-only eligibility attestation. Photo previews can be removed or replaced. The two photos remain required for a future competition entry. Returning preview uses the registered WhatsApp number and images only. Public registration, contact verification and competition entry submission remain disabled.
 Admin: secure login, overview, week selector, gallery thumbnails, search/pagination, AI ranking/top 10, flagged filter, winners, certificate/notification status. Detail view: both photos and uploader details, authenticity suspicion (low/suspicious/not evaluated/error), score/comments, manual score/comments, approve controls. Public results show only approved public fields. Use accessible controls and clear loading/error states.
 
 ## Permanent interface standards
@@ -26,7 +26,7 @@ Use the provided mockup for composition. Apply the verified RIO logo and typogra
 
 Frame the existing artwork so the Kolam fills the right side on desktop and tablet, with minimal floor beyond its outer edge. Keep the full motif visible in the stacked mobile image and retain the existing soft gradient behind overlaid text.
 
-The closing section contains the only registration form. The page-local draft provider keeps first-time and returning drafts separate. Reloading clears both drafts. The form keeps required indicators, local preview, replacement, removal and validation. The condensed preview notice and label text replace introductory and repeated helper sentences. Photo instructions remain in the guidelines and are also available as accessible descriptions. Submission is disabled.
+The closing section contains the only registration form. The page-local draft provider keeps first-time and returning drafts separate. Reloading clears both drafts. The form keeps required indicators, local preview, replacement, removal and validation. Production and returning submission remain disabled. The opt-in first-time form saves synthetic participant details locally and keeps photos optional and browser-only. After HTTP 201 with the participant ID, replace the form with a branded confirmation, focus its heading and show the ID with a reminder to retain it. The ID wraps on narrow screens.
 
 Artwork: `frontend/public/images/margazhi-courtyard.webp` (1672 × 941, 247 KB) was generated with built-in ImageGen and optimized to WebP. It is decorative and credited as generated artwork. The About and closing sections retain the licensed McKay Savage and Ramdhaya photos and their credits. The original licensed Margazhikolam photo remains in the asset folder. Client-provided paired example photos are still pending.
 

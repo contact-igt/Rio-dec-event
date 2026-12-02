@@ -4,7 +4,7 @@
 Read README.md, docs/20-Approval-Gates.md, docs/17-Project-Progress.md, docs/18-Decision-Log.md, the selected phase file and only relevant requirements. The approval register controls implementation scope. Draft requirements and selected technologies are not permission to implement them.
 
 ## Current authorization
-Only the public landing page is authorized. Minimal frontend setup required to build it is included. No separate backend setup, database, storage, registration API, OTP, admin panel, AI, ranking, certificates, notifications, deployment or production connections until individually approved by the user. Registration and repeat-submission controls may be visual UI only; never simulate a real successful submission. If an existing project is present, inspect it and reuse it instead of overwriting it.
+Phase 02 was reviewed and deployed per the user. The initial Phase 03 migration is applied locally. Phase 04 authorizes local first-time participant registration using the existing form, backend and runtime participant SELECT/INSERT grants. Use synthetic data. Public registration stays disabled. Additional migrations, grants, competition submissions, uploads, verification/OTP, later phases, AWS resources and production backend deployment require separate approval. Use local PostgreSQL 17 for development. Production targets are Amazon RDS for PostgreSQL and private Amazon S3.
 
 ## Workflow for every task
 1. Check the approval register. If not explicitly authorized, stop and explain what approval is needed.

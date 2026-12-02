@@ -1,6 +1,6 @@
 # Known issues and blockers
 
-> Planning reference only. Future requirements and technical designs are not implementation approval. See [[20-Approval-Gates]]. Only landing page UI is currently authorized.
+> See [[20-Approval-Gates]] for approved scope and current status.
 
 Future implementation decisions: exact round schedule, client assets, judging rubric, tie and repeat winner policies, certificate eligibility, provider/budget/access approvals. AI accuracy unmeasured, previous images not yet supplied. OTP and WhatsApp setup may require lead time. Deadline tight; manual fallback required. Record new issues with severity, reproduction, owner, status and resolution evidence.
 
@@ -14,3 +14,16 @@ Future implementation decisions: exact round schedule, client assets, judging ru
 
 - The single closing registration form retains local fields and photos within the page. The preview clears on reload and keeps first-time and returning drafts separate. The terms control previews the campaign rules while final terms are pending.
 - The courtyard art is decorative. The two matched submission examples still need approved photographs of the same Kolam showing the participant's name and the participant beside it. The sponsor and previous competition gallery are still hidden pending confirmation.
+
+## Phase 03 dependencies
+
+The user reports successful migrator authentication and migration status checks in pgAdmin. The applied schema matches the catalog. For Phase 04 the user granted runtime SELECT and INSERT on participants and those grants were verified. Ledger rows remain owner-only. See [[phases/Phase-03-Database-Storage]].
+
+Local registration uses self-attestation. Phone ownership, returning identity, final terms, photo evidence and weekly submission processing are still pending. The local per-process rate limit is suitable for this test and is not a production abuse control.
+
+The user reports the Sydney EC2, private RDS and private S3 setup passed infrastructure checks. Blockers for integration include the untracked backend in the current checkout, RDS roles and empty application schema, separate Prisma runtime and CLI TLS verification, Node.js 24 install and t3.micro capacity review, secure deployment and HTTPS setup, and cloud test approval. The current registration feature accepts only a local development origin/database. Keep public registration gated. One-day RDS backup retention limits recovery. Mumbai access, migration and cutover remain pending. See [[15-Deployment-Plan]].
+
+## Resolved pre-commit findings
+
+- **Ignore coverage.** Added targeted exclusions for common AWS and SSH credential paths, local secrets, exports and private artifacts. Git probes verified the exclusions and preserved both environment templates and the Prisma schema and migration SQL. Keep arbitrary secret files outside the checkout.
+- **Local database guard.** Server startup uses the canonicalized connection string from `backend/src/local-registration-db.ts` in local registration mode. Tests using the installed driver confirm that URL query overrides are rejected and inherited connection defaults cannot redirect the localhost configuration. The public route remains disabled.

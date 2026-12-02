@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import express, { type ErrorRequestHandler } from "express";
+import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
+
+type Participants = Pick<PrismaClient["participant"], "create" | "findUnique">;
+
+const textFields = {
+  fullName: ["Full name", 120],
+  relation: ["Father's or husband's name", 120],
+  locality: ["Locality", 120],
+  address: ["Full address", 500],
+} as const;
+const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible"]);
+
+function normalizeWhatsApp(value: unknown) {
+  if (typeof value !== "string" || value.length > 40) return null;
+  const digits = value.trim().replace(/[\s()-]/g, "");
+  const international = /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
+  return /^\+[1-9]\d{7,14}$/.test(international) ? international : null;
+}
+
+export function registrationRouter(origin: string, participants?: Participants) {
+  const router = express.Router();
+  let windowStart = 0;
+  let attempts = 0;
+
+  router.post("/", (request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    if (request.get("Origin") !== origin) {
+      response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Registration is only available from the local form." });
+      return;
+    }
+
+    const now = Date.now();
+    if (now - windowStart >= 60_000) {
+      windowStart = now;
+      attempts = 0;
+    }
+    if (++attempts > 30) {
+      response.set("Retry-After", String(Math.ceil((60_000 - (now - windowStart)) / 1000)));
+      response.status(429).json({ code: "RATE_LIMITED", message: "Too many attempts. Please wait a minute and try again." });
+      return;
+    }
+    if (!request.is("application/json")) {
+      response.status(415).json({ code: "JSON_REQUIRED", message: "Send the registration details as JSON." });
+      return;
+    }
+    next();
+  }, express.json({ limit: "8kb", inflate: false }), async (request, response) => {
+    const body: unknown = request.body;
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some((key) => !requestFields.has(key))) {
+      response.status(400).json({ code: "INVALID_REQUEST", message: "The registration request is invalid." });
+      return;
+    }
+
+    const input = body as Record<string, unknown>;
+    const fields: Record<string, string> = {};
+    function requiredText(field: keyof typeof textFields) {
+      const [label, limit] = textFields[field];
+      const raw = input[field];
+      const value = typeof raw === "string" ? raw.trim().normalize("NFC") : "";
+      if (!value || value.length > limit || value.includes("\0")) {
+        fields[field] = `Enter ${label.toLowerCase()} (up to ${limit} characters).`;
+      }
+      return value;
+    }
+
+    const name = requiredText("fullName");
+    const relationName = requiredText("relation");
+    const locality = requiredText("locality");
+    const address = requiredText("address");
+    const age = input.age;
+    const validAge = typeof age === "number" && Number.isInteger(age) && age >= 18 && age <= 2_147_483_647;
+    if (!validAge) fields.age = "Enter a whole-number age of 18 or above.";
+    const whatsapp = normalizeWhatsApp(input.whatsapp);
+    if (!whatsapp) fields.whatsapp = "Enter a 10-digit Indian number or an international number with its + country code.";
+    const email = typeof input.email === "string" ? input.email.trim() : "";
+    if ((input.email !== undefined && input.email !== null && typeof input.email !== "string") ||
+        (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.includes("\0")))) {
+      fields.email = "Enter a valid email address or leave it blank.";
+    }
+    if (input.accepted !== true) fields.accepted = "Accept the competition rules and consent to saving these details.";
+    if (input.eligible !== true) fields.eligible = "Confirm you meet the women-only eligibility requirement.";
+
+    if (Object.keys(fields).length || !validAge || !whatsapp) {
+      response.status(422).json({ code: "INVALID_FIELDS", message: "Check your registration details.", fields });
+      return;
+    }
+
+    if (participants) {
+      try {
+        const { publicId } = await participants.create({
+          data: { publicId: `RIO-${randomUUID()}`, name, relationName, age, whatsapp, email: email || null,
+            locality, address, consentAt: new Date() },
+          select: { publicId: true },
+        });
+        response.status(201).json({ publicId });
+        return;
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+          const duplicate = await participants.findUnique({ where: { whatsapp }, select: { id: true } }).catch(() => null);
+          if (duplicate) {
+            response.status(409).json({
+              code: "ALREADY_REGISTERED",
+              message: "A registration already exists for this WhatsApp number. Returning-participant verification is not available yet.",
+            });
+            return;
+          }
+        }
+      }
+    }
+    response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Registration is temporarily unavailable. Please try again." });
+  });
+
+  const handleRequestError: ErrorRequestHandler = (error, _request, response, _next) => {
+    const status = error.status === 413 || error.status === 415 ? error.status : 400;
+    response.status(status).json({ code: "INVALID_REQUEST", message: "Send a valid registration JSON request under 8 KB." });
+  };
+  router.use(handleRequestError);
+  return router;
+}
