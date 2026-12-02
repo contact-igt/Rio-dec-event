@@ -40,3 +40,15 @@ Record future decisions with date, owner, rationale and evidence. Do not mark pr
 - User authorized a landing-page-only redesign inspired by the mockup, using the verified RIO logo and typography, navy primary actions, neutral or navy functional icons and restrained backgrounds. Existing approved campaign copy, rules, schedule information and placeholders are authoritative.
 - Decorative generated Kolam artwork may be used with clear attribution. Generated people, faces, participant photography, winner photography and branding are prohibited. Participant submissions still require original handmade Kolams.
 - Use one registration component at the top and bottom, linked to one page-local draft provider. Share each mode across the two locations, keep first-time and returning drafts separate, and clear all draft state on reload. Approval covers frontend preview only.
+
+## 2026-12-02 — Single registration form
+- Supervisor feedback, relayed by the user, replaced the previous dual-form layout. The only registration form is in “Let Your Creativity Shine This Margazhi.” Every Register Now CTA targets it.
+- The hero retains approved copy, highlights and Kolam artwork. Registration remains a frontend preview with submission disabled. The landing page is Implemented — Awaiting Review; no later phase was authorized.
+
+## 2026-12-02 — Hero artwork crop
+- User feedback authorized a visual correction limited to the existing hero image positioning. The artwork uses a moderate responsive zoom and slight rightward shift to emphasize the Kolam and crop excess far-right floor.
+- The source image, hero dimensions, left gradient, content and all other sections remain unchanged. Phase 02 remains Implemented — Awaiting Review; no later phase was authorized.
+
+## 2026-12-02 — Tighter hero framing
+
+- The user requested a tighter crop of the existing courtyard image to bring the Kolam into focus and crop out the excess floor at the right edge. Desktop and tablet use separate scale and positioning values. The stacked mobile image keeps the entire motif visible. Phase 02 is Implemented — Awaiting Review.

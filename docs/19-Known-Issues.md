@@ -12,5 +12,5 @@ Future implementation decisions: exact round schedule, client assets, judging ru
 
 ## Redesign review notes
 
-- Both registration locations mirror fields and photos within the page. The preview clears on reload and keeps first-time and returning drafts separate. The terms control previews the campaign rules while final terms are pending.
+- The single closing registration form retains local fields and photos within the page. The preview clears on reload and keeps first-time and returning drafts separate. The terms control previews the campaign rules while final terms are pending.
 - The courtyard art is decorative. The two matched submission examples still need approved photographs of the same Kolam showing the participant's name and the participant beside it. The sponsor and previous competition gallery are still hidden pending confirmation.

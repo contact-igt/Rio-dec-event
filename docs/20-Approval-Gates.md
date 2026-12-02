@@ -25,3 +25,7 @@ Only an explicit user message authorizes a new task. Record its date, exact scop
 - 2026-11-30: User authorized landing page first, accepted tech stack, and instructed that all other functionality remain unapproved until explicitly approved.
 - 2026-11-30: Phase 02 frontend and essential setup completed and checked locally. Delivery status is Implemented — Awaiting Review. No acceptance or additional phase approval has been granted.
 - 2026-11-30: User authorized the local Phase 02 redesign only. The redesigned page, including a second frontend registration form and shared local draft, is Implemented — Awaiting Review. Every later phase remains pending explicit approval.
+
+- 2026-12-02: Supervisor feedback authorized the landing-page single-form correction. Delivery remains Implemented — Awaiting Review. Other phases remain locked.
+- 2026-12-02: User authorized a Phase 02 visual correction limited to the existing hero artwork positioning and zoom. Delivery remains Implemented — Awaiting Review. Other phases remain locked.
+- 2026-12-02: The user authorized a tighter Phase 02 crop of the existing hero artwork. Delivery is Implemented — Awaiting Review.

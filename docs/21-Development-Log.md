@@ -52,3 +52,22 @@ Update relevant Obsidian documentation and append a dated entry here after every
 - Screenshots: `output/playwright/rio-redesign-1440.png` and `output/playwright/rio-redesign-390.png`. Reviewed both sizes.
 - Updated `AGENTS.md`, `docs/07-UI-UX-Requirements.md`, `docs/17-Project-Progress.md`, `docs/18-Decision-Log.md`, `docs/19-Known-Issues.md`, `docs/20-Approval-Gates.md`, `docs/21-Development-Log.md` and `docs/phases/Phase-02-Landing-Page.md`.
 - Delivery: Implemented — Awaiting Review. Missing client assets and confirmations are in [[02-Client-Requirements]]. The next action is user review of this local redesign.
+
+## 2026-12-02 — Supervisor feedback on hero registration
+- Authorized change: Removed the hero form and retained the closing form. Expanded the existing artwork across the hero and kept the heading, description, facts and navy CTA.
+- Changed files: `frontend/app/page.tsx`, `frontend/app/globals.css`, `frontend/app/registration.tsx`, `docs/07-UI-UX-Requirements.md`, `docs/14-Testing-Plan.md`, `docs/17-Project-Progress.md`, `docs/18-Decision-Log.md`, `docs/19-Known-Issues.md`, `docs/20-Approval-Gates.md`, `docs/21-Development-Log.md` and `docs/phases/Phase-02-Landing-Page.md`.
+- Checks: Strict lint, TypeScript typecheck and static production build passed. Chrome at 1440, 820 and 390 px confirmed one closing form, no hero form or overflow, three registration CTAs, hero image loading, local photo preview/removal, returning UI and disabled submission.
+- Screenshots: `output/playwright/rio-single-form-desktop.png` and `output/playwright/rio-single-form-mobile.png`.
+- Review: Implemented — Awaiting Review. Future phases remain pending approval.
+
+## 2026-12-02 — Hero artwork positioning
+- Authorized change: Adjusted only the existing hero artwork crop with a moderate zoom and slight rightward shift. This makes the Kolam larger on the right and reduces excess far-right floor without changing the image, hero height, content, typography, highlights, CTA or left gradient.
+- Changed files: `frontend/app/globals.css`, `docs/07-UI-UX-Requirements.md`, `docs/17-Project-Progress.md`, `docs/18-Decision-Log.md`, `docs/20-Approval-Gates.md`, `docs/21-Development-Log.md` and `docs/phases/Phase-02-Landing-Page.md`.
+- Checks: `npm.cmd run lint -- --max-warnings 0`, `npm.cmd run typecheck` and `npm.cmd run build` passed. Chrome at 1440, 820 and 390 px confirmed the responsive crop and no horizontal overflow. Screenshots: `output/playwright/rio-hero-position-desktop.png`, `output/playwright/rio-hero-position-tablet.png` and `output/playwright/rio-hero-position-mobile.png`.
+- Review: Implemented — Awaiting Review. No other section or functionality changed, and future phases remain pending approval.
+
+## 2026-12-02 — Tighter hero framing
+
+- Refined the crop in `frontend/app/globals.css` to bring the Kolam closer to the right edge. The desktop, tablet and mobile crops scale the same asset by 1.19, 1.13 and 1.14 respectively.
+- Strict lint and `npm.cmd run build` passed. The build included TypeScript. Playwright verified image coverage and zero horizontal overflow at 1440, 820, 768, 390 and 320 px. Reviewed `output/playwright/rio-hero-framing-1440.png`, `rio-hero-framing-820.png` and `rio-hero-framing-390.png`.
+- Delivery is Implemented — Awaiting Review.

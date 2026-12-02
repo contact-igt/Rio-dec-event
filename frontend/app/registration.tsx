@@ -104,7 +104,7 @@ function PhotoInput({ index, prefix }: { index: 0 | 1; prefix: string }) {
   );
 }
 
-export function Registration({ id }: { id: "registration" | "final-registration" }) {
+export function Registration({ id }: { id: "registration" }) {
   const { returning, toggleMode, draft, setDraft } = useRegistrationDraft();
   const [checkedDraft, setCheckedDraft] = useState<typeof draft>();
   const form = useRef<HTMLFormElement>(null);

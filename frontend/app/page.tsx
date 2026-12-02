@@ -71,7 +71,7 @@ export default function Home() {
       <RegistrationDraftProvider>
         <main id="main-content">
           <section className="hero" aria-labelledby="hero-heading">
-            <div className="shell registration-grid hero-grid">
+            <div className="shell hero-grid">
               <div className="hero-story">
                 <p className="eyebrow">Presented by {competition.organizer}</p>
                 <h1 id="hero-heading">{competition.title} <span>{competition.year}</span></h1>
@@ -88,7 +88,6 @@ export default function Home() {
               <div className="hero-art" aria-hidden="true">
                 <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
               </div>
-              <Registration id="registration" />
             </div>
           </section>
 
@@ -210,7 +209,7 @@ export default function Home() {
                 <p>Celebrate tradition, share your talent and become part of the RIO {campaignName}.</p>
                 <figure className="cta-photo"><CampaignImage photo={images.cta} /></figure>
               </div>
-              <Registration id="final-registration" />
+              <Registration id="registration" />
             </div>
           </section>
         </main>
