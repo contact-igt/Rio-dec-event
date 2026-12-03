@@ -1,6 +1,6 @@
 # Approval register — source of truth
 
-Updated 2026-12-03. Phase 04 local first-time registration is Accepted. Sydney RDS Phase 1 is Implemented — Awaiting Review.
+Updated 2026-12-03. Phase 04 local first-time registration is Accepted. The Sydney RDS Phase 1 private health/readiness deployment is complete and verified by the user.
 
 | Item | Authorization | Delivery status |
 |---|---|---|
@@ -13,8 +13,10 @@ Updated 2026-12-03. Phase 04 local first-time registration is Accepted. Sydney R
 | Initial local migration `20261202000000_initial_core` | Executed manually by the user | Applied per user, resulting structure verified |
 | Temporary Sydney EC2, private RDS and private S3 setup | Supervisor approval reported by user | Provisioned and manually verified by user |
 | Sydney runtime/migration roles and initial RDS migration | Performed manually by user | Applied and verified per user |
-| Sydney Phase 1 RDS health/readiness profile and local regression tests | Approved for Implementation | Implemented — Awaiting Review |
-| RDS grant changes, any additional migrations, SDK integration, EC2 deployment and private cloud registration test | Pending Approval (locked) | Not started |
+| Sydney Phase 1 RDS runtime privilege reduction and private EC2 health/readiness deployment | Performed and verified by the user | Completed for loopback health/readiness only |
+| Private Sydney registration code, disposable local validation and manual runbook | Approved for Implementation | Implemented — Awaiting Review |
+| Private Sydney deployment and cloud tests, operator access, test window, RDS login/grants and cleanup ownership | Pending Approval (locked) | Not started |
+| Other RDS grant changes and migrations, public backend deployment, frontend API integration and S3 application integration | Pending Approval (locked) | Not started |
 | Further AWS provisioning and Mumbai cutover | Pending Approval (locked) | Not started |
 | Local participant registration and existing form integration | Approved for Implementation | Accepted, manual end-to-end review passed |
 | Local registration confirmation correction | Approved for Implementation | Implemented — Awaiting Review |
@@ -49,3 +51,7 @@ Only an explicit user message authorizes a new task. Record its date, exact scop
 - 2026-12-02: The user authorized the two pre-commit fixes. Both fixes are Implemented — Awaiting Review. Commit, deployment and RDS registration remain outside this authorization.
 - 2026-12-03: The user reports completing the EC2 build and Sydney RDS roles, TLS checks and initial migration. The user authorized documentation and planning only. Application changes, grant changes, migration and service deployment require further approval.
 - 2026-12-03: The user authorized Phase 1 implementation and local validation of the Sydney RDS health/readiness profile. Grant changes, remote execution, deployment and registration on RDS remain locked.
+- 2026-12-03: The user confirmed the health-only release, runtime privilege reduction and live loopback checks. Registration returned HTTP 404. Further deployment and integration remain subject to the gates above.
+- 2026-12-03: The user requested a documentation plan for private synthetic registration testing. Approval is required before code, SSH, service, database or test execution changes.
+- 2026-12-03: The user approved only private registration implementation, isolated local verification and manual instructions. Deploying the unit, authorizing the operator and test window, granting RDS privileges, executing cloud tests and assigning cleanup ownership remain separate gates.
+- 2026-12-03: The user approved the absolute operator deadline correction, local verification and a conditional push of the reviewed changes to `rio/development`. The cloud gates remain pending.

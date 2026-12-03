@@ -11,6 +11,8 @@ Check client/server validation, duplicate and concurrent registration, stored ro
 
 **Manual end-to-end review passed on 2026-12-02.** The user successfully submitted the local frontend form and confirmed the row in PostgreSQL's `public.participants` table through pgAdmin. See [[14-Testing-Plan]] for the verification record.
 
+The separate Sydney synthetic registration entry point is Implemented — Awaiting Review. It uses a dedicated operator token and RDS role. EC2 rollout, access authorization, the test window, database grants and DBA cleanup remain Pending Approval. See [[15-Deployment-Plan]] for the manual runbook.
+
 The success display correction replaces the small message below the cleared form with a focused confirmation in the same card. It shows the returned public ID only after insertion and removes the submit controls. See [[06-User-Workflow]] for the proposed, separately gated weekly workflow.
 ## Handoff
 Report changed files, commands and actual test results, unresolved decisions and manual setup. Update progress; stop before next phase.

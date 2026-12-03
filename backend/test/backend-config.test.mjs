@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +10,7 @@ import { after, before, test } from "node:test";
 import pg from "pg";
 import { createApp } from "../src/app.ts";
 import { resolveBackendConfiguration } from "../src/backend-config.ts";
+import { resolvePrivateRegistrationConfiguration } from "../src/private-registration-server.ts";
 
 const fixtureHost = "rio-kolam-db.synthetic.ap-southeast-2.rds.amazonaws.com";
 let directory;
@@ -96,6 +98,65 @@ test("RDS fails closed on missing, unreadable, malformed or empty credential inp
   for (const path of [undefined, "relative-secret", directory, join(directory, "missing"), join(directory, "empty-credential")]) {
     assert.throws(() => resolveBackendConfiguration({ ...environment, RIO_RDS_RUNTIME_PASSWORD_FILE: path }));
   }
+});
+
+test("private registration requires a dedicated loopback profile and independent credentials", (t) => {
+  const deadline = "2028-03-01T00:00:00Z";
+  const expiresAt = Date.parse(deadline);
+  const clock = t.mock.method(Date, "now", () => expiresAt - 1);
+  const tokenPath = join(directory, "operator-token");
+  const fixturesPath = join(directory, "fictional-fixtures");
+  writeFileSync(tokenPath, randomBytes(32).toString("base64url"));
+  writeFileSync(fixturesPath, "+12025550100\n+12025550101\n");
+  const configuration = {
+    ...environment,
+    PORT: "4001",
+    ENABLE_PRIVATE_RDS_REGISTRATION: "true",
+    RIO_RDS_RUNTIME_PASSWORD_FILE: undefined,
+    RIO_PRIVATE_RDS_PASSWORD_FILE: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
+    RIO_PRIVATE_REGISTRATION_TOKEN_FILE: tokenPath,
+    RIO_PRIVATE_REGISTRATION_EXPIRES_AT: deadline,
+    RIO_PRIVATE_REGISTRATION_FIXTURES_FILE: fixturesPath,
+  };
+  const privateConfig = resolvePrivateRegistrationConfiguration(configuration);
+  assert.equal(privateConfig.host, "127.0.0.1");
+  assert.equal(privateConfig.port, 4001);
+  assert.equal(privateConfig.expiresAt, expiresAt);
+  const { connectionParameters } = new pg.Client(privateConfig.database);
+  assert.equal(connectionParameters.host, fixtureHost);
+  assert.equal(connectionParameters.user, "rio_private_registration_test");
+  assert.equal(connectionParameters.database, "rio_kolam");
+  assert.equal(connectionParameters.port, 5432);
+  assert.equal(connectionParameters.ssl.rejectUnauthorized, true);
+  assert.equal(privateConfig.fixtures.size, 2);
+
+  for (const overrides of [
+    { ENABLE_PRIVATE_RDS_REGISTRATION: undefined }, { PORT: "4000" },
+    { ENABLE_LOCAL_REGISTRATION: "true" }, { RIO_DATABASE_MODE: "local" },
+    { RIO_RDS_RUNTIME_PASSWORD_FILE: environment.RIO_RDS_RUNTIME_PASSWORD_FILE },
+    { RIO_RDS_HOST: "127.0.0.1" }, { PGHOSTADDR: "127.0.0.1" }, { PGUSER: "rio_runtime" },
+    { NODE_TLS_REJECT_UNAUTHORIZED: "0" }, { RIO_RDS_CA_FILE: join(directory, "invalid-ca") },
+    { RIO_PRIVATE_RDS_PASSWORD_FILE: undefined }, { RIO_PRIVATE_REGISTRATION_FIXTURES_FILE: undefined },
+    { RIO_PRIVATE_REGISTRATION_TOKEN_FILE: join(directory, "empty-credential") },
+  ]) assert.throws(() => resolvePrivateRegistrationConfiguration({ ...configuration, ...overrides }));
+
+  for (const invalidDeadline of [
+    undefined, "", "1803859200", "2028-03-01", "2028-03-01T00:00:00",
+    "2028-03-01T00:00:00+00:00", "2028-03-01T00:00:00Z\n",
+    "2028-02-30T00:00:00Z", "2028-03-01T24:00:00Z", "2028-02-29T23:59:59Z",
+  ]) {
+    assert.throws(() => resolvePrivateRegistrationConfiguration({
+      ...configuration, RIO_PRIVATE_REGISTRATION_EXPIRES_AT: invalidDeadline,
+    }), /Invalid private registration deadline/);
+  }
+  clock.mock.mockImplementation(() => expiresAt);
+  assert.throws(() => resolvePrivateRegistrationConfiguration(configuration), /Invalid private registration deadline/);
+  clock.mock.mockImplementation(() => expiresAt + 1000);
+  assert.throws(() => resolvePrivateRegistrationConfiguration(configuration), /Invalid private registration deadline/);
+  clock.mock.mockImplementation(() => expiresAt - 1);
+  writeFileSync(fixturesPath, "+12025550200\n");
+  assert.throws(() => resolvePrivateRegistrationConfiguration(configuration));
+  assert.equal(resolveBackendConfiguration({ ...environment, ENABLE_PRIVATE_RDS_REGISTRATION: "true" }).registrationEnabled, false);
 });
 
 test("TLS accepts the trusted certificate and rejects the wrong CA and hostname", async () => {

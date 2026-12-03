@@ -92,3 +92,19 @@ The user confirmed the Sydney RDS bootstrap and requested a review-ready plan. P
 ## 2026-12-03 — Sydney Phase 1 implementation
 
 User authorization covers the separate health/readiness profile and local tests. The backend supplies structured PostgreSQL options with the Sydney instance name and regional suffix validated, the runtime role and database fixed, and explicit TLS trust. Keep local startup behavior and all RDS registration gates. The private test design, grant changes and rollout still require approval.
+
+## 2026-12-03 — Sydney private health-only release
+
+The user confirmed the private EC2 deployment and verified readiness against Sydney RDS. The runtime role keeps database CONNECT and schema USAGE, and the service uses a root-managed regional CA and systemd credential delivery. Keep the listener on loopback and registration disabled. Any isolated synthetic registration test requires separate approval of operator access, minimum database grants and test data cleanup. See [[20-Approval-Gates]].
+
+## 2026-12-03 — Proposed private registration control boundary
+
+The plan proposes a dedicated process and temporary RDS login for private testing. This preserves the deployed unit, release and database identity on port 4000. A named operator uses restricted SSH local forwarding and a test-window token. A DBA verifies and removes the exact synthetic rows. Approval and exact Prisma column-grant verification are pending. See [[15-Deployment-Plan]].
+
+## 2026-12-03 — Private registration implementation approved
+
+The user authorized the isolated entry point, synthetic policy and disposable local PostgreSQL verification. Use a fixed fictional payload with a fixture allowlist for normalized WhatsApp numbers, and keep the health role free of application table grants. Prisma emits INSERT for all 12 participant columns and needs SELECT on only `id`, `public_id` and `whatsapp`. Cloud deployment, operator authorization, test window, RDS grants and cleanup ownership remain pending.
+
+## 2026-12-03 — Absolute operator expiry
+
+The user approved the P2 fix. The private operator token uses the approved absolute UTC end, checked at startup and on requests. Retain the same timestamp across restarts and align it with the independent PostgreSQL password expiry. The systemd runtime limit remains in place.

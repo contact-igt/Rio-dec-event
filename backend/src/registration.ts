@@ -1,8 +1,21 @@
 import { randomUUID } from "node:crypto";
-import express, { type ErrorRequestHandler } from "express";
+import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 
-type Participants = Pick<PrismaClient["participant"], "create" | "findUnique">;
+export type Participants = Pick<PrismaClient["participant"], "create" | "findUnique">;
+type SyntheticFixtureCheck = (fields: {
+  name: string;
+  relationName: string;
+  age: number;
+  whatsapp: string;
+  email: string;
+  locality: string;
+  address: string;
+}) => boolean;
+type PrivateRegistrationPolicy = {
+  requireActiveWindow: RequestHandler;
+  allowFixture: SyntheticFixtureCheck;
+};
 
 const textFields = {
   fullName: ["Full name", 120],
@@ -19,7 +32,11 @@ function normalizeWhatsApp(value: unknown) {
   return /^\+[1-9]\d{7,14}$/.test(international) ? international : null;
 }
 
-export function registrationRouter(origin: string, participants?: Participants) {
+export function registrationRouter(
+  origin: string,
+  participants?: Participants,
+  privatePolicy?: PrivateRegistrationPolicy,
+) {
   const router = express.Router();
   let windowStart = 0;
   let attempts = 0;
@@ -27,7 +44,8 @@ export function registrationRouter(origin: string, participants?: Participants) 
   router.post("/", (request, response, next) => {
     response.set("Cache-Control", "no-store");
     if (request.get("Origin") !== origin) {
-      response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Registration is only available from the local form." });
+      const message = privatePolicy ? "Origin is not allowed." : "Registration is only available from the local form.";
+      response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message });
       return;
     }
 
@@ -46,7 +64,8 @@ export function registrationRouter(origin: string, participants?: Participants) 
       return;
     }
     next();
-  }, express.json({ limit: "8kb", inflate: false }), async (request, response) => {
+  }, express.json({ limit: "8kb", inflate: false }), ...(privatePolicy ? [privatePolicy.requireActiveWindow] : []),
+  async (request, response) => {
     const body: unknown = request.body;
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some((key) => !requestFields.has(key))) {
@@ -88,11 +107,16 @@ export function registrationRouter(origin: string, participants?: Participants) 
       return;
     }
 
+    const details = { name, relationName, age, whatsapp, email, locality, address };
+    if (privatePolicy && !privatePolicy.allowFixture(details)) {
+      response.status(422).json({ code: "SYNTHETIC_FIXTURE_REQUIRED", message: "Use an approved synthetic test fixture." });
+      return;
+    }
+
     if (participants) {
       try {
         const { publicId } = await participants.create({
-          data: { publicId: `RIO-${randomUUID()}`, name, relationName, age, whatsapp, email: email || null,
-            locality, address, consentAt: new Date() },
+          data: { ...details, publicId: `RIO-${randomUUID()}`, email: email || null, consentAt: new Date() },
           select: { publicId: true },
         });
         response.status(201).json({ publicId });

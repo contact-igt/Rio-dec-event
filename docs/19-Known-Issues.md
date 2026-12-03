@@ -21,9 +21,10 @@ The user reports successful migrator authentication and migration status checks 
 
 Local registration uses self-attestation. Phone ownership, returning identity, final terms, photo evidence and weekly submission processing are still pending. The local per-process rate limit is suitable for this test and is not a production abuse control.
 
-The user reports the Sydney EC2 clone and build, RDS roles, TLS and migration complete. The RDS Phase 1 profile passed local configuration, TLS fixture and route tests. Remaining items are review and approval, reduction of excess runtime grants, service setup and live readiness verification. Registration on RDS remains disabled. One-day RDS backup retention limits recovery, and Mumbai access and cutover remain pending. See [[15-Deployment-Plan]].
+The user confirmed the Sydney runtime privilege reduction, service setup and live RDS readiness. The isolated registration endpoint is implemented locally and registration on RDS remains disabled. Approve the rollout, operator, test window, column grants, synthetic-data retention and DBA cleanup before cloud testing. Public backend exposure, frontend API configuration and S3 application integration remain pending. One-day RDS backup retention limits recovery, and Mumbai access and cutover remain pending. See [[15-Deployment-Plan]].
 
 ## Resolved pre-commit findings
 
 - **Ignore coverage.** Added targeted exclusions for common AWS and SSH credential paths, local secrets, exports and private artifacts. Git probes verified the exclusions and preserved both environment templates and the Prisma schema and migration SQL. Keep arbitrary secret files outside the checkout.
 - **Local database guard.** Server startup uses the canonicalized connection string from `backend/src/local-registration-db.ts` in local registration mode. Tests using the installed driver confirm that URL query overrides are rejected and inherited connection defaults cannot redirect the localhost configuration. The public route remains disabled.
+- **Private operator deadline (P2).** The private entry point now fails startup without a future approved UTC deadline and rejects authenticated requests at that deadline or later. It checks again after parsing to prevent a late body from reaching the database. The cloud test remains pending.

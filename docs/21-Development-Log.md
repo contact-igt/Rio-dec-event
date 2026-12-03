@@ -257,3 +257,33 @@ frontend/app/registration.tsx
 - Added `backend/test/backend-config.test.mjs`. All 13 backend tests passed, including a real loopback TLS fixture with valid and invalid certificate/hostname cases. Health/readiness and registration gating tests used a stub and a bodyless route probe. No database connection or registration data was used.
 - Passed backend `npm.cmd run prisma:validate`, `npm.cmd run typecheck` and `npm.cmd run build`, plus frontend strict lint, typecheck and build. The applied migration checksum is unchanged.
 - Updated the review records and exact DBA and deployment instructions in [[15-Deployment-Plan]]. No remote commands, grants, migrations, deployments, commits or pushes occurred. Phase 1 is Implemented — Awaiting Review.
+
+## 2026-12-03 — Sydney EC2 and RDS private health-only deployment verified
+
+- The user confirmed deployment of `fb1b16a2bda2624a63b502a23635182336565b02` in temporary Sydney development. The backend build and all 13 security regression tests passed on EC2.
+- The user verified that `rio_runtime` retains database CONNECT and schema USAGE. Application table CRUD, schema CREATE and Prisma migration ledger access were denied.
+- The service environment, root-managed regional RDS CA, root-owned release directory and active symlink under `/opt/rio-kolam` were configured. The enabled and running `rio-kolam-backend.service` runs as unprivileged `rio-kolam` with `/usr/bin/node`. Systemd `LoadCredential` delivers the runtime password from a protected root-owned file with mode 0600.
+- The service listens exclusively on `127.0.0.1:4000`. `GET /api/health` returned `{"status":"ok"}`, `GET /api/ready` returned `{"status":"ready"}` against RDS, and `POST /api/registrations` returned HTTP 404.
+- Updated the existing deployment, infrastructure, database phase, security, testing, progress, decisions, issues and approval notes. Corrected the Node path in the systemd example. This documentation update used the user's deployment evidence. No remote commands or application changes were performed. Private registration testing, public backend deployment, frontend API integration and S3 application integration remain gated.
+- Local `git diff --check` passed. All 13 Bash examples in the deployment plan passed `bash -n` without execution.
+
+## 2026-12-03 — Private Sydney registration test plan
+
+- Reviewed the PostgreSQL configuration, Prisma schema and initial migration, registration route and RDS health-only rollout. The current RDS entry point does not mount registration.
+- Updated [[15-Deployment-Plan]] with the proposed separate service, SSH and token controls, minimum column grants, and exact-row cleanup. Added the manual acceptance matrix in [[14-Testing-Plan]] and updated the approval, progress and decision records.
+- Planning only. No code or cloud changes, test requests, database access or migrations. Implementation and test execution are Pending Approval.
+- Local `git diff --check` passed. All 13 deployment Bash examples passed `bash -n` without execution.
+
+## 2026-12-03 — Isolated private Sydney registration implementation
+
+- Added `backend/src/private-registration-server.ts` and a test-only Sydney RDS identity in `backend/src/backend-config.ts`. The private entry point is disabled by default, binds only to loopback port 4001, requires a file-backed operator bearer token before parsing, caps the request and permits only fixed synthetic values and configured fictional numbers. `backend/src/registration.ts` retains shared validation, normalization, Prisma insert and duplicate lookup. The existing port 4000 entry point and deployment were preserved.
+- Updated the placeholder environment example and expanded backend tests. Ran `npm.cmd test` with `RIO_PRIVATE_TEST_PG_BIN` set to the installed PostgreSQL 17 binaries. All 17 passed. The disposable cluster verified persisted HTTP 201 results, duplicate 409 under normalized and concurrent requests, invalid fields, and permission denials. Prisma emitted INSERT with all 12 participant columns, including `created_at`, and required SELECT on `id`, `public_id` and `whatsapp`. No shared or RDS database was used.
+- Passed `npm.cmd run prisma:validate`, `npm.cmd run typecheck` and `npm.cmd run build`. Running the compiled private entry point without opt-in configuration exited with status 1 as expected. The migration, frontend and port 4000 server entry point are unchanged.
+- Updated the existing deployment runbook, test matrix, project progress, decisions, known issues, Phase 04 and approval gates. Status is Implemented — Awaiting Review. EC2 rollout, operator authorization, test window, RDS grants, cloud testing and cleanup ownership remain pending.
+- `git diff --check` and syntax checks of all 19 runbook Bash examples passed. An early Windows launcher timeout left a disposable PostgreSQL directory in the local temp area. The server was stopped, and the command to remove that directory was rejected by automatic review.
+
+## 2026-12-03 — Private operator token deadline correction
+
+- Fixed the P2 finding in the private entry point. It requires an absolute UTC deadline at startup and rejects authenticated requests at or after expiry. A second check after parsing keeps late requests from reaching registration persistence. The runbook aligns the deadline with PostgreSQL `VALID UNTIL` and retains the systemd runtime limit. The port 4000 entry point, frontend and migration are unchanged.
+- All 18 backend tests passed with disposable PostgreSQL enabled. Prisma validation, backend and frontend TypeScript checks and production builds, and all 19 runbook Bash syntax checks passed. The deadline is covered at startup, just before expiry, exactly at expiry, after expiry and when a request body arrives across the deadline.
+- Cloud rollout, operator authorization, the test window, RDS grants, cloud testing and cleanup ownership remain Pending Approval. The leftover disposable PostgreSQL directory was left untouched.

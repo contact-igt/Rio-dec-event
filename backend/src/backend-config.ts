@@ -7,7 +7,7 @@ const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const sydneyEndpoint = /^rio-kolam-db\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ap-southeast-2\.rds\.amazonaws\.com$/;
 const pgOverride = /^PG(?:HOST(?:ADDR)?|PORT|USER|DATABASE|OPTIONS|SERVICE(?:FILE)?|REPLICATION|PASSWORD|PASSFILE|SSL.*)$/i;
 
-function readRdsFile(path: string | undefined) {
+export function readRdsFile(path: string | undefined) {
   if (!path || !isAbsolute(path)) throw new Error("Invalid RDS configuration file");
   try {
     if (statSync(path).isFile()) return readFileSync(path, "utf8");
@@ -31,7 +31,10 @@ function readRdsCa(path: string | undefined) {
   throw new Error("Invalid RDS CA bundle");
 }
 
-function sydneyRdsDatabase(environment: NodeJS.ProcessEnv) {
+export function sydneyRdsDatabase(
+  environment: NodeJS.ProcessEnv,
+  user: "rio_runtime" | "rio_private_registration_test" = "rio_runtime",
+) {
   const host = environment.RIO_RDS_HOST;
   if (environment.NODE_ENV !== "production" || environment.RIO_RDS_STAGE !== "sydney-development" ||
       !host || !sydneyEndpoint.test(host) || host !== host.trim() ||
@@ -42,12 +45,15 @@ function sydneyRdsDatabase(environment: NodeJS.ProcessEnv) {
   }
 
   const ca = readRdsCa(environment.RIO_RDS_CA_FILE);
-  const password = readRdsFile(environment.RIO_RDS_RUNTIME_PASSWORD_FILE).replace(/\r?\n$/, "");
+  const passwordFile = user === "rio_runtime"
+    ? environment.RIO_RDS_RUNTIME_PASSWORD_FILE
+    : environment.RIO_PRIVATE_RDS_PASSWORD_FILE;
+  const password = readRdsFile(passwordFile).replace(/\r?\n$/, "");
   if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid RDS runtime credential");
 
   // Structured pg options keep URL parameters from replacing TLS or the approved target.
   return {
-    host, port: 5432, user: "rio_runtime", database: "rio_kolam", password,
+    host, port: 5432, user, database: "rio_kolam", password,
     options: "-c search_path=public",
     ssl: { ca, rejectUnauthorized: true },
   };
