@@ -1,0 +1,84 @@
+import { X509Certificate } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { localRegistrationConnectionString } from "./local-registration-db.js";
+
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const sydneyEndpoint = /^rio-kolam-db\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ap-southeast-2\.rds\.amazonaws\.com$/;
+const pgOverride = /^PG(?:HOST(?:ADDR)?|PORT|USER|DATABASE|OPTIONS|SERVICE(?:FILE)?|REPLICATION|PASSWORD|PASSFILE|SSL.*)$/i;
+
+function readRdsFile(path: string | undefined) {
+  if (!path || !isAbsolute(path)) throw new Error("Invalid RDS configuration file");
+  try {
+    if (statSync(path).isFile()) return readFileSync(path, "utf8");
+  } catch {
+    // Avoid propagating credential file paths or operating system error details.
+  }
+  throw new Error("Invalid RDS configuration file");
+}
+
+function readRdsCa(path: string | undefined) {
+  const bundle = readRdsFile(path);
+  const blocks = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
+  const certificates = bundle.match(blocks);
+  if (certificates && !bundle.replace(blocks, "").trim()) {
+    try {
+      if (certificates.every((certificate) => new X509Certificate(certificate).ca)) return certificates;
+    } catch {
+      // Fail closed on malformed PEM.
+    }
+  }
+  throw new Error("Invalid RDS CA bundle");
+}
+
+function sydneyRdsDatabase(environment: NodeJS.ProcessEnv) {
+  const host = environment.RIO_RDS_HOST;
+  if (environment.NODE_ENV !== "production" || environment.RIO_RDS_STAGE !== "sydney-development" ||
+      !host || !sydneyEndpoint.test(host) || host !== host.trim() ||
+      environment.DATABASE_URL?.trim() || environment.MIGRATION_DATABASE_URL?.trim() ||
+      environment.FRONTEND_ORIGIN?.trim() || environment.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
+      Object.entries(environment).some(([name, value]) => value && pgOverride.test(name))) {
+    throw new Error("Invalid Sydney RDS configuration");
+  }
+
+  const ca = readRdsCa(environment.RIO_RDS_CA_FILE);
+  const password = readRdsFile(environment.RIO_RDS_RUNTIME_PASSWORD_FILE).replace(/\r?\n$/, "");
+  if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid RDS runtime credential");
+
+  // Structured pg options keep URL parameters from replacing TLS or the approved target.
+  return {
+    host, port: 5432, user: "rio_runtime", database: "rio_kolam", password,
+    options: "-c search_path=public",
+    ssl: { ca, rejectUnauthorized: true },
+  };
+}
+
+export function resolveBackendConfiguration(environment: NodeJS.ProcessEnv = process.env) {
+  const port = Number(environment.PORT ?? 4000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port");
+
+  const mode = environment.RIO_DATABASE_MODE ?? "local";
+  if (mode === "rds") {
+    return { port, database: sydneyRdsDatabase(environment), frontendOrigin: undefined, registrationEnabled: false };
+  }
+  if (mode !== "local") throw new Error("Invalid database mode");
+
+  const production = environment.NODE_ENV === "production";
+  const configuredOrigin = environment.FRONTEND_ORIGIN?.trim() || (production ? undefined : "http://localhost:3000");
+  const origin = configuredOrigin ? new URL(configuredOrigin) : undefined;
+  if (origin && (!["http:", "https:"].includes(origin.protocol) ||
+      (production && origin.protocol !== "https:") || origin.origin !== configuredOrigin)) {
+    throw new Error("Invalid frontend origin");
+  }
+
+  const registrationEnabled = environment.NODE_ENV === "development" && environment.ENABLE_LOCAL_REGISTRATION === "true";
+  if (registrationEnabled && (!origin || origin.protocol !== "http:" || !loopbackHosts.has(origin.hostname))) {
+    throw new Error("Invalid local registration configuration");
+  }
+
+  const url = environment.DATABASE_URL?.trim();
+  const database = url ? {
+    connectionString: registrationEnabled ? localRegistrationConnectionString(url, environment) : url,
+  } : undefined;
+  return { port, database, frontendOrigin: origin?.origin, registrationEnabled };
+}

@@ -21,7 +21,7 @@ The user reports successful migrator authentication and migration status checks 
 
 Local registration uses self-attestation. Phone ownership, returning identity, final terms, photo evidence and weekly submission processing are still pending. The local per-process rate limit is suitable for this test and is not a production abuse control.
 
-The user reports the Sydney EC2, private RDS and private S3 setup passed infrastructure checks. Blockers for integration include the untracked backend in the current checkout, RDS roles and empty application schema, separate Prisma runtime and CLI TLS verification, Node.js 24 install and t3.micro capacity review, secure deployment and HTTPS setup, and cloud test approval. The current registration feature accepts only a local development origin/database. Keep public registration gated. One-day RDS backup retention limits recovery. Mumbai access, migration and cutover remain pending. See [[15-Deployment-Plan]].
+The user reports the Sydney EC2 clone and build, RDS roles, TLS and migration complete. The RDS Phase 1 profile passed local configuration, TLS fixture and route tests. Remaining items are review and approval, reduction of excess runtime grants, service setup and live readiness verification. Registration on RDS remains disabled. One-day RDS backup retention limits recovery, and Mumbai access and cutover remain pending. See [[15-Deployment-Plan]].
 
 ## Resolved pre-commit findings
 

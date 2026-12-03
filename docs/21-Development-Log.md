@@ -243,3 +243,17 @@ frontend/.env.example
 frontend/app/globals.css
 frontend/app/registration.tsx
 ```
+
+## 2026-12-03 — Secure Sydney RDS integration preparation
+
+- Recorded the user's EC2 software, swap, security updates, SSH rule recovery, reviewed checkout, dependency installation, Prisma generation, build and six passing regressions. Recorded both TLS role logins, P1011 resolution, Prisma negative and positive CA checks, OpenSSL hostname evidence, applied initial migration, the four empty tables and migration ledger, runtime grants and denies, credential cleanup and previous role-based S3 connectivity.
+- Inspected backend startup, local target validation, Prisma configuration, registration queries, environment defaults and regression tests. Prepared a structured RDS profile with explicit role and TLS, suggested least-privilege grants, a disabled-by-default private test plan, planned regression coverage and exact gated service setup.
+- Updated the deployment, security, testing, progress, decision, issues, approval and database phase records. Review is pending. No application code, remote commands, database access, builds, migrations, deployments, commits or pushes were performed in this preparation step.
+- Local documentation whitespace checks passed and all 14 Bash examples parsed without execution. The pre-existing edit in the Phase 04 runbook was preserved.
+
+## 2026-12-03 — Sydney RDS Phase 1 implementation
+
+- Added `backend/src/backend-config.ts`, wired it into `backend/src/server.ts`, and updated the placeholder-only `backend/.env.example`. The RDS profile validates the Sydney instance DNS name, fixes the target database and runtime role, uses the configured CA file and driver's hostname verification, rejects target or TLS overrides, and serves only health/readiness on loopback. The existing local registration guard stays in place.
+- Added `backend/test/backend-config.test.mjs`. All 13 backend tests passed, including a real loopback TLS fixture with valid and invalid certificate/hostname cases. Health/readiness and registration gating tests used a stub and a bodyless route probe. No database connection or registration data was used.
+- Passed backend `npm.cmd run prisma:validate`, `npm.cmd run typecheck` and `npm.cmd run build`, plus frontend strict lint, typecheck and build. The applied migration checksum is unchanged.
+- Updated the review records and exact DBA and deployment instructions in [[15-Deployment-Plan]]. No remote commands, grants, migrations, deployments, commits or pushes occurred. Phase 1 is Implemented — Awaiting Review.

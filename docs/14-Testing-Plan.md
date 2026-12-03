@@ -24,8 +24,10 @@ Phase 04 local participant checks cover the saved row, optional email, eligibili
 
 ## Sydney infrastructure verification
 
-The user reported EC2 health 3/3 and SSH success, private RDS login from EC2 with certificate and hostname verification, and role-based STS plus S3 upload, read and delete with test cleanup. Integration checks remain pending for the RDS application roles and migration, both Prisma TLS paths, service health and readiness, HTTPS, SDK credential resolution, and the isolated registration test. See [[15-Deployment-Plan]].
+The user reported EC2 health 3/3, restored SSH, a backend build and six regression passes at the approved commit. Both RDS role logins passed over TLS. The user reported PostgreSQL and OpenSSL verification, Prisma rejection without the configured CA and success with the Sydney CA, applied migration, four empty application tables, and runtime denial of DDL and ledger reads. Role-based S3 connectivity was previously verified. Application configuration regressions, service readiness and the separately gated isolated registration test remain pending. See [[15-Deployment-Plan]].
 
 ## Local registration configuration regression
 
 Run `npm.cmd test` from `backend`. The tests inspect the installed PostgreSQL driver's resolved parameters without opening a connection. They cover valid local addresses and ports, encoded credentials, URL target and session overrides, conflicting environment defaults, and explicit rejection of alternate routing and replication variables. See [[21-Development-Log]] for pre-commit checks.
+
+Sydney Phase 1 adds seven tests. OpenSSL generates temporary TLS fixtures that exercise the trusted CA, wrong CA and wrong hostname paths on loopback. Tests also assert the effective PostgreSQL target, rejected environment overrides, registration 404 and stubbed readiness. Use OpenSSL from PATH, the standard Git for Windows installation, or an explicit `OPENSSL_BIN`. All 13 tests passed locally. Live RDS service verification remains pending deployment approval.

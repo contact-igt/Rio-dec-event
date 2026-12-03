@@ -10,15 +10,130 @@ Sydney (`ap-southeast-2`) is supervisor-approved for temporary cloud development
 
 | Component | Reported configuration and checks |
 |---|---|
-| EC2 `rio-kolam-backend` | `t3.micro`, Ubuntu Server 24.04 LTS, 20 GiB gp3. Instance checks 3/3 passed and SSH verified. PostgreSQL client 16.15 and AWS CLI v2 installed. `rio-kolam-ec2-role` attached. |
-| RDS `rio-kolam-db` | PostgreSQL 17.12 on `db.t4g.micro`, database `rio_kolam`, administrative role `rio_admin`, port 5432, 20 GiB gp2, private endpoint, one-day backup retention under current plan. EC2 security-group access and login with certificate and hostname verification succeeded. The database and administrator identity were confirmed. Application tables are pending. |
+| EC2 `rio-kolam-backend` | `t3.micro`, Ubuntu Server 24.04 LTS, 20 GiB gp3, Node.js 24.23.0, npm 11.21.3 and 2 GB swap. Instance checks 3/3 passed. SSH recovered after refreshing the security group's My IP rule. Installed 19 security updates and the latest login showed zero immediately available. PostgreSQL client 16.15, AWS CLI v2 and `rio-kolam-ec2-role` are present. Cloned `12582b3100bf66ad8976824301545927e45f2911`, installed dependencies, and passed Prisma generation, backend build and all six security regressions. |
+| RDS `rio-kolam-db` | PostgreSQL 17.12 on `db.t4g.micro`, database `rio_kolam`, port 5432, 20 GiB gp2, private endpoint, one-day backup retention under the current plan. Separate restricted runtime and migration roles with separate passwords both logged in over TLS. Sydney regional CA resolved P1011. Prisma rejected the connection without the configured CA and succeeded with the correct CA. OpenSSL independently verified the certificate and hostname. The initial migration is applied. Four application tables and the Prisma ledger were verified, and all four application tables were empty. Runtime queried all four and has SELECT, INSERT, UPDATE and DELETE on those tables only. It cannot create tables or read the ledger. The migration credential was removed from the shell. |
 | S3 `rio-kolam-submissions-dev-sydney` | Sydney, private, public access blocked, SSE-S3 and ACLs disabled. `rio-kolam-s3-access-policy` attached via `rio-kolam-ec2-role`. STS verified role authentication, and S3 upload, read and delete passed from EC2. Temporary objects were cleaned up. No permanent access keys were created. |
 
 These are user-reported results. The infrastructure preparation review used local repository and documentation evidence.
 
+## 2026-12-03 — Secure RDS application integration
+
+**Phase 1 status:** Implemented — Awaiting Review. The separate Sydney RDS health/readiness profile and regression tests passed local validation. The EC2 installation, role setup and initial migration below are historical procedures completed per the user. The DBA changes and service rollout steps require separate approval.
+
+### Phase 1 configuration and later work
+
+1. **Separate configuration paths.** Add a focused runtime configuration module, wire it into `backend/src/server.ts`, and update `backend/.env.example` with inert examples. `RIO_DATABASE_MODE=local` is the default and retains the current `DATABASE_URL` and `localRegistrationConnectionString` checks for local registration. RDS mode rejects `DATABASE_URL` and migration credentials. In development it also rejects the local registration opt-in. In production the route stays unmounted regardless of registration flags. Neither mode may fall back to the other after a configuration or connection error. Keep `backend/prisma.config.ts` and the applied migration unchanged.
+2. **Pin the RDS target.** Require `RIO_RDS_STAGE=sydney-development` and the owner-approved instance DNS endpoint in `RIO_RDS_HOST`. Accept a bare DNS name matching the known `rio-kolam-db` instance naming pattern and Sydney suffix `.ap-southeast-2.rds.amazonaws.com`. Reject IPs, aliases, URLs, custom ports, query options and wrong-region targets. A future region or instance change requires separately reviewed configuration. Pass explicit `host`, port 5432, database `rio_kolam`, user `rio_runtime`, password read from the credential file and `-c search_path=public` to `PrismaPg`. Reject inherited target, role, startup and alternate routing variables in RDS mode. Keep bounded pool size and timeouts. Use the private network path from EC2 and keep RDS ingress restricted to its approved security group.
+3. **Require TLS.** Load the approved regional bundle from the absolute `RIO_RDS_CA_FILE` path. Fail closed if it is missing, empty, unreadable or invalid. Configure Node PostgreSQL with the explicit `ssl` object, the regional CA, required certificate validation and default hostname verification for the exact RDS DNS name. Supply no `connectionString` in this path, since URL SSL options can replace the explicit TLS object. Reject insecure TLS environment settings. Keep warnings and readiness errors generic. The completed administrator, CLI and OpenSSL checks provide infrastructure evidence. The new application's positive and negative TLS checks still need to pass. [AWS RDS TLS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html) · [node-postgres TLS configuration](https://node-postgres.com/features/ssl)
+4. **Keep registration gates independent.** The first RDS rollout is the loopback health/readiness service on `127.0.0.1:4000` with `NODE_ENV=production`. It must return 404 for registration even if either opt-in is set. The local development flag continues to open only the local path. In a separately approved change, add `ENABLE_PRIVATE_RDS_REGISTRATION` (default false) for a distinct development process on `127.0.0.1:4001`. Require the Sydney RDS profile, that exact listener and a nonempty `RIO_PRIVATE_REGISTRATION_TOKEN_FILE` containing a high-entropy, revocable operator token. Verify the token in constant time before parsing the body or invoking the existing registration handler. Preserve the Origin check, rate limit and payload bounds. Origin is not authentication. Use a source-restricted, authorized SSH tunnel and an operator-only API client. Leave port 4001 out of reverse-proxy routes, inbound security group rules, Vercel, and the public frontend. Store neither token nor data from the private test in browser bundles or logs. Approve a synthetic-data retention and cleanup process before testing and stop the test service at the end of the window.
+5. **Validated Phase 1 locally.** `backend/test/backend-config.test.mjs` covers effective driver settings, rejected configuration and TLS overrides, invalid credential files, production registration gates and health/readiness with a stub. An ephemeral OpenSSL fixture verifies TLS acceptance for the trusted CA and correct hostname, and rejection for a wrong CA or hostname. All 13 tests passed, including the six existing loopback guard tests. Tests of private tokens and real RDS readiness belong to later authorized work.
+
+### Environment contract
+
+| Variable | Purpose |
+|---|---|
+| `RIO_DATABASE_MODE` | `local` by default, `rds` only in the approved EC2 configuration. |
+| `DATABASE_URL` | Existing local PostgreSQL URL. Leave unset in RDS mode. |
+| `RIO_RDS_STAGE` | Required literal `sydney-development` for this RDS integration. |
+| `RIO_RDS_HOST` | Required approved RDS instance DNS endpoint, without a scheme or port. |
+| `RIO_RDS_CA_FILE` | Required absolute path to the approved Sydney regional CA bundle. |
+| `RIO_RDS_RUNTIME_PASSWORD_FILE` | Required absolute path to the service credential for `rio_runtime`, injected by systemd. |
+| `NODE_ENV`, `PORT`, `FRONTEND_ORIGIN` | RDS Phase 1 requires production and an unset frontend origin. The loopback service defaults to port 4000. A later private test may use a different profile and listener. |
+| `ENABLE_LOCAL_REGISTRATION` | Existing local-only opt-in. False in both RDS services. |
+| `ENABLE_PRIVATE_RDS_REGISTRATION`, `RIO_PRIVATE_REGISTRATION_TOKEN_FILE` | Reserved for later work. The Phase 1 server never mounts registration on RDS, including if either opt-in flag is set. |
+| `MIGRATION_DATABASE_URL` | Migration CLI only. Keep out of both application units. Existing RDS migration is complete. |
+
+### Runtime privilege reduction for DBA review
+
+The user reports SELECT, INSERT, UPDATE and DELETE on all four application tables. Neither endpoint in the first rollout needs table privileges. Health does not touch the database, and readiness uses `SELECT 1` as `rio_runtime`. Keep database CONNECT and approved schema USAGE. For the isolated registration test, the existing Prisma insert with a returned public ID and duplicate lookup need SELECT and INSERT on `public.participants` only. UPDATE, DELETE, and all rights on `rounds`, `submissions`, and `submission_images` are excessive for this step. Leave ownership, DDL and the migration ledger with `rio_migrator`. The database owner should check grants inherited through roles or PUBLIC before assuming a direct revoke removed access.
+
+**DB owner, after separate grants approval:** For health/readiness, review and apply the following as the table owner. Verify both connection/schema privileges and effective table privileges, including any column grants and role memberships.
+
+```bash
+read -rp 'Approved Sydney RDS DNS endpoint: ' RDS_HOST
+PGSSLMODE=verify-full PGSSLROOTCERT=/etc/rio-kolam/ap-southeast-2-bundle.pem \
+  psql -X -W -v ON_ERROR_STOP=1 -h "$RDS_HOST" -p 5432 -U rio_migrator -d rio_kolam
+```
+
+```sql
+BEGIN;
+SELECT current_database(), current_user;
+REVOKE SELECT, INSERT, UPDATE, DELETE
+ON TABLE public.participants, public.rounds, public.submissions, public.submission_images
+FROM rio_runtime;
+
+SELECT c.relname,
+       has_any_column_privilege('rio_runtime', c.oid, 'SELECT') AS can_select,
+       has_any_column_privilege('rio_runtime', c.oid, 'INSERT') AS can_insert,
+       has_any_column_privilege('rio_runtime', c.oid, 'UPDATE') AS can_update,
+       has_table_privilege('rio_runtime', c.oid, 'DELETE') AS can_delete
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relname IN ('participants', 'rounds', 'submissions', 'submission_images', '_prisma_migrations')
+ORDER BY c.relname;
+SELECT has_database_privilege('rio_runtime', 'rio_kolam', 'CONNECT') AS can_connect,
+       has_schema_privilege('rio_runtime', 'public', 'USAGE') AS can_use_schema,
+       has_schema_privilege('rio_runtime', 'public', 'CREATE') AS can_create;
+```
+
+If all five tables show false for the listed data privileges, CONNECT and USAGE are true, and CREATE is false, run `COMMIT;`. Otherwise run `ROLLBACK;` and review role memberships, PUBLIC grants and column grants before retrying.
+
+Only after approving the private write test, run `GRANT SELECT, INSERT ON TABLE public.participants TO rio_runtime;` as the owner and verify the other tables and ledger stay inaccessible. To close the approved test window, stop the test service and run `REVOKE SELECT, INSERT ON TABLE public.participants FROM rio_runtime;`.
+
+### Exact deployment sequence for a later approved health-only rollout
+
+**Manual owner prerequisites.** Approve the implementation and release SHA, private security-group path, regional CA provenance, database privilege reduction, and service credential storage. Preserve the existing local `.env`. Use a dedicated service user, a root-owned, mode-0600 password source at `/etc/rio-kolam/rds-runtime-password` populated through the company secret workflow, and a root-managed readable regional bundle. Never put either database password, the test token or a URL containing them in shell arguments, tracked files or Vercel settings. Reuse the systemd unit in step 6 below. It is a plan, and it should use the verified absolute Node binary path rather than assume how Node was installed.
+
+1. As release operator, use the approved release infrastructure and pin the new reviewed revision. Keep the existing clone separate from the active service and stop on any failed command.
+
+   ```bash
+   cd '<approved-release-root>/backend'
+   node --version
+   npm --version
+   openssl version
+   npm ci && npm test && npm run prisma:validate && npm run typecheck && npm run build
+   ```
+
+2. Place the following non-secret settings in `/etc/rio-kolam/backend.env` using `sudoedit`. Replace the DNS placeholder locally. Do not copy the local `.env` or add a migration URL.
+
+   ```dotenv
+   NODE_ENV=production
+   PORT=4000
+   RIO_DATABASE_MODE=rds
+   RIO_RDS_STAGE=sydney-development
+   RIO_RDS_HOST=<approved-sydney-rds-dns-endpoint>
+   RIO_RDS_CA_FILE=/etc/rio-kolam/ap-southeast-2-bundle.pem
+   ENABLE_LOCAL_REGISTRATION=false
+   ENABLE_PRIVATE_RDS_REGISTRATION=false
+   ```
+
+3. In the root-owned systemd unit, keep the unprivileged service user and the node path and release directory from the approved rollout. Add the following settings to `[Service]`. Use `LoadCredential` for the password and pass only the credential file path into the environment. [systemd credentials](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+
+   ```ini
+   EnvironmentFile=/etc/rio-kolam/backend.env
+   LoadCredential=rds-runtime-password:/etc/rio-kolam/rds-runtime-password
+   Environment=RIO_RDS_RUNTIME_PASSWORD_FILE=%d/rds-runtime-password
+   ```
+
+4. After deployment approval, verify file ownership/permissions and switch the release pointer. Start the unit and run the following checks from EC2. Expect health 200, readiness 200 and 404 for the bodyless registration probe. Readiness is only a TLS-authenticated round-trip check. Verify the effective DB role, TLS and hostname through separately approved tests, and confirm the public frontend stays disabled. If checks fail, stop the candidate service, leave registration gated, and restore only a previously approved release compatible with the existing schema.
+
+   ```bash
+   sudo stat -c '%U:%G %a %n' /etc/rio-kolam/rds-runtime-password
+   sudo systemd-analyze verify /etc/systemd/system/rio-kolam-backend.service
+   sudo systemctl daemon-reload
+   sudo systemctl restart rio-kolam-backend.service
+   systemctl is-active rio-kolam-backend.service
+   curl -fsS http://127.0.0.1:4000/api/health
+   curl -fsS http://127.0.0.1:4000/api/ready
+   test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/api/registrations)" = 404
+   ```
+
+A later approved private registration smoke test uses the dedicated port and the SSH tunnel in step 9. Keep the default service and public frontend untouched. S3 application integration, OTP, weekly entries, judging and admin work remain separate.
+
 ## Sequential integration runbook
 
-All commands below are for a later approved change window. Shell examples use Bash on EC2 unless marked workstation or SQL. Values in angle brackets are placeholders. Stop at any failed check. Confirm the owner and approved scope before proceeding to the next step.
+Steps 1–5 are preserved as the original setup runbook. Setup through the initial migration is complete per the user. Do not rerun role creation or migration. Steps 6–9 remain gated and the RDS integration proposal above supersedes the earlier runtime URL setup. Shell examples use Bash unless marked otherwise.
 
 ### 1. Confirm account, handoff and access
 
@@ -191,7 +306,7 @@ Review the finished `20261202000000_initial_core` ledger entry and four applicat
 
 ### 6. Deploy the backend privately with systemd
 
-**Manual.** Approve secret storage, service identity, host configuration and restart. Use the company secret mechanism. If permitted for development, provision a root-owned mode 0600 `/etc/rio-kolam/backend.env` using `sudoedit`, outside Git. Populate `DATABASE_URL` privately using the `rio_runtime` credential, URL-encoded components, the actual RDS hostname and pg adapter options `schema=public`, `sslmode=verify-full` and `sslrootcert` pointing to the absolute CA file. Never put the migration URL, AWS access keys or any DB credentials into the frontend or Vercel. Set `NODE_ENV=production`, `PORT=4000` and `ENABLE_LOCAL_REGISTRATION=false`. Leave `FRONTEND_ORIGIN` unset until the exact approved HTTPS origin is needed and available.
+**Manual.** Approve secret storage, service identity, host configuration and restart. Follow the proposal above for the structured RDS runtime settings and systemd credential directives. Keep `DATABASE_URL` and `MIGRATION_DATABASE_URL` out of the RDS service.
 
 **Codex after approval.** Verify ownership and permissions, then install the unit with an unprivileged account. Run Node from the pinned installation. Promote the reviewed release pointer only after validation and record its previous target. On a new host, create the service user and secret file once:
 
@@ -218,6 +333,8 @@ User=rio-kolam
 Group=rio-kolam
 WorkingDirectory=/opt/rio-kolam/current/backend
 EnvironmentFile=/etc/rio-kolam/backend.env
+LoadCredential=rds-runtime-password:/etc/rio-kolam/rds-runtime-password
+Environment=RIO_RDS_RUNTIME_PASSWORD_FILE=%d/rds-runtime-password
 ExecStart=/opt/rio-node24/bin/node dist/server.js
 Restart=on-failure
 RestartSec=5s

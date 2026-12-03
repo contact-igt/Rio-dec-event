@@ -1,6 +1,6 @@
 # Approval register — source of truth
 
-Updated 2026-12-02. Phase 04 local first-time registration passed manual review and is Accepted.
+Updated 2026-12-03. Phase 04 local first-time registration is Accepted. Sydney RDS Phase 1 is Implemented — Awaiting Review.
 
 | Item | Authorization | Delivery status |
 |---|---|---|
@@ -12,7 +12,9 @@ Updated 2026-12-02. Phase 04 local first-time registration passed manual review 
 | Local database connectivity check | Approved with secure local credentials | Verified via Prisma readiness and read-only runtime connection |
 | Initial local migration `20261202000000_initial_core` | Executed manually by the user | Applied per user, resulting structure verified |
 | Temporary Sydney EC2, private RDS and private S3 setup | Supervisor approval reported by user | Provisioned and manually verified by user |
-| RDS role grants and migrations, SDK integration, EC2 deployment and cloud registration test | Pending Approval (locked) | Runbook prepared |
+| Sydney runtime/migration roles and initial RDS migration | Performed manually by user | Applied and verified per user |
+| Sydney Phase 1 RDS health/readiness profile and local regression tests | Approved for Implementation | Implemented — Awaiting Review |
+| RDS grant changes, any additional migrations, SDK integration, EC2 deployment and private cloud registration test | Pending Approval (locked) | Not started |
 | Further AWS provisioning and Mumbai cutover | Pending Approval (locked) | Not started |
 | Local participant registration and existing form integration | Approved for Implementation | Accepted, manual end-to-end review passed |
 | Local registration confirmation correction | Approved for Implementation | Implemented — Awaiting Review |
@@ -45,3 +47,5 @@ Only an explicit user message authorizes a new task. Record its date, exact scop
 - 2026-12-02: The user authorized the local success confirmation correction and requested documentation of the future weekly workflow. The correction is awaiting review. Returning verification, weekly entries, photo uploads and AWS provisioning remain pending separate approval.
 - 2026-12-02: The user reported supervisor approval and completed infrastructure setup in temporary Sydney. The current authorization covers documentation and an integration runbook. Remote execution, database changes and deployment remain pending approval.
 - 2026-12-02: The user authorized the two pre-commit fixes. Both fixes are Implemented — Awaiting Review. Commit, deployment and RDS registration remain outside this authorization.
+- 2026-12-03: The user reports completing the EC2 build and Sydney RDS roles, TLS checks and initial migration. The user authorized documentation and planning only. Application changes, grant changes, migration and service deployment require further approval.
+- 2026-12-03: The user authorized Phase 1 implementation and local validation of the Sydney RDS health/readiness profile. Grant changes, remote execution, deployment and registration on RDS remain locked.

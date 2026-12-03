@@ -4,7 +4,7 @@ Local foundation approved. See [[20-Approval-Gates]].
 
 The initial core migration was applied locally by the user. Plan private local filesystem storage and future private S3. Further migrations, runtime table grants, storage integration and AWS provisioning require separate authorization. [[Phase-04-Registration-Backend]] owns final registration contracts, implementation and integration.
 
-The user reports the temporary Sydney RDS 17.12 administrator connection verified with TLS, and S3 test-object upload, read and deletion verified from the EC2 role. RDS application roles and tables are pending. Follow the separately gated Sydney steps in [[15-Deployment-Plan]].
+The user reports the temporary Sydney RDS 17.12 runtime and migration roles, TLS and initial migration verified. The four application tables are empty and the ledger is outside runtime access. The runtime's SELECT, INSERT, UPDATE and DELETE grants on all four application tables are documented for reduction before the approved app rollout. The S3 test-object operations were verified previously with the EC2 role. See [[15-Deployment-Plan]] for the gated application proposal.
 
 ## Local PostgreSQL handoff
 

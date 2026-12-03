@@ -84,3 +84,11 @@ The user reports supervisor approval for AWS development in Sydney until Mumbai 
 ## 2026-12-02 — Resolve pre-commit blockers
 
 The user authorized Git ignore hardening and a local PostgreSQL startup guard correction. Pin the driver target and reject alternate target configuration in the local registration path. Keep source files and Prisma SQL visible. The correction does not authorize staging, pushing, cloud registration or deployment.
+
+## 2026-12-03 — Sydney RDS application plan
+
+The user confirmed the Sydney RDS bootstrap and requested a review-ready plan. Preserve the local PostgreSQL path and the production registration gate. Proposed choices are explicit Sydney RDS target and full TLS validation, dedicated runtime credentials, least table privilege and an isolated, separately approved synthetic test path. These choices await review before implementation.
+
+## 2026-12-03 — Sydney Phase 1 implementation
+
+User authorization covers the separate health/readiness profile and local tests. The backend supplies structured PostgreSQL options with the Sydney instance name and regional suffix validated, the runtime role and database fixed, and explicit TLS trust. Keep local startup behavior and all RDS registration gates. The private test design, grant changes and rollout still require approval.
