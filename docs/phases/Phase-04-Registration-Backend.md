@@ -23,8 +23,6 @@ The user has provisioned and verified temporary Sydney infrastructure. Review [[
 
 Start the API in PowerShell from the backend folder. Keep the existing ignored `.env` with `DATABASE_URL` for `rio_runtime`.
 
-For local registration, use `rio_kolam` on `localhost`, `127.0.0.1` or `[::1]`. The guard maps `localhost` to IPv4, so specify `[::1]` explicitly for an IPv6-only installation. Set a custom local port in the URL if needed. Use the public schema and supported TLS options in the URL. Omit target or session overrides and clear alternate routing or replication variables before starting the local mode.
-
 ```powershell
 Set-Location E:\RIOproject\backend
 $env:NODE_ENV = 'development'

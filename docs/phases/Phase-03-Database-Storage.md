@@ -109,3 +109,7 @@ For Phase 04, reserve slot 1 or 2 transactionally. Enforce the range and unique 
 ## Storage boundary
 
 Phase 04 can depend on a private object-key interface with put, stat, read and delete operations. A local adapter should resolve keys within an ignored directory such as `backend/private-uploads/` outside all web roots. The eventual S3 adapter should use the approved AWS SDK and scoped IAM. Keep keys, types and byte sizes in PostgreSQL and serve authorized reads through the backend or short-lived presigned URLs.
+
+The private Sydney implementation uses the existing `rounds`, `submissions` and `submission_images` schema. The pinned round defines the week. Both object keys, format and sanitized byte count are committed with a `RESERVED` submission before any S3 write. The submission becomes `SUBMITTED` only after both writes succeed. Abandoned reservations are reconciled object-first within the private namespace. Failed deletes leave the manifest available for retry. Deployment and temporary privileges are listed in [[15-Deployment-Plan]].
+
+The December 3 private Sydney cloud run verified two finalized submissions and four matching private S3 objects, the per-round limit and expired reservation recovery using the existing schema. The separate temporary application role and all synthetic rows were removed after the run. See [[14-Testing-Plan]] for outcomes and [[21-Development-Log]] for teardown evidence.

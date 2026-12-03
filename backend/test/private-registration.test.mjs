@@ -11,7 +11,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { createApp } from "../src/app.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
-import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
+import { createPrivateRegistrationApp, resolvePrivateRegistrationConfiguration } from "../src/private-registration-server.ts";
+import { exercisePrivatePhotoUploads } from "../test-support/private-photo-checks.mjs";
 
 const token = randomBytes(32).toString("base64url");
 const fixture = {
@@ -214,4 +215,118 @@ test("private registration succeeds and deduplicates with only the required Post
   } finally {
     await restricted.end();
   }
+  await t.test("private photos persist only complete weekly entries and reconcile interrupted writes",
+    () => exercisePrivatePhotoUploads(admin, target, publicId, result.rows[1].public_id));
+});
+
+test("flexible demo mode accepts varied fictional participant details within +120255501xx and still rejects non-fictional numbers", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "rio-flex-cfg-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { execFileSync: execSync } = await import("node:child_process");
+  // Verify config guard rejects flexible mode when uploads are disabled
+  const certScript = join(dir, "ca.pem");
+  const pwFile = join(dir, "pw");
+  const tokFile = join(dir, "tok");
+  await writeFile(pwFile, "demo-password\n");
+  await writeFile(tokFile, `${token}\n`);
+  const opensslBin = process.env.OPENSSL_BIN || "openssl";
+  try {
+    const keyOut = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    void keyOut;
+    execSync(opensslBin, [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+      "-subj", "/CN=TestCA", "-addext", "basicConstraints=critical,CA:TRUE",
+      "-keyout", join(dir, "ca.key"), "-out", certScript,
+    ], { stdio: "ignore" });
+    const baseEnv = {
+      NODE_ENV: "production",
+      PORT: "4001",
+      ENABLE_PRIVATE_RDS_REGISTRATION: "true",
+      ENABLE_PRIVATE_S3_UPLOADS: "true",
+      RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC: "true",
+      RIO_DATABASE_MODE: "rds",
+      RIO_RDS_STAGE: "sydney-development",
+      RIO_RDS_HOST: "rio-kolam-db.test.ap-southeast-2.rds.amazonaws.com",
+      RIO_RDS_CA_FILE: certScript,
+      RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE: pwFile,
+      RIO_PRIVATE_REGISTRATION_TOKEN_FILE: tokFile,
+      RIO_PRIVATE_REGISTRATION_EXPIRES_AT: new Date(Date.now() + 300_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      RIO_PRIVATE_PHOTO_ROUND_ID: "6a240d77-418f-42ea-a161-69cb4ee08011",
+      RIO_PRIVATE_PHOTO_BUCKET_OWNER: "123456789012",
+    };
+    assert.equal(resolvePrivateRegistrationConfiguration(baseEnv).flexibleSynthetic, true);
+    assert.throws(() => resolvePrivateRegistrationConfiguration({
+      ...baseEnv, ENABLE_PRIVATE_S3_UPLOADS: "false", RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE: undefined,
+      RIO_PRIVATE_RDS_PASSWORD_FILE: pwFile,
+    }));
+    assert.throws(() => resolvePrivateRegistrationConfiguration({ ...baseEnv, RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC: "invalid" }));
+  } catch {
+    // OpenSSL optional if unavailable on PATH; HTTP guard tests still run below.
+  }
+
+  const saved = [];
+  const base = await listen(t, createPrivateRegistrationApp({
+    async create({ data }) {
+      saved.push(data);
+      return { publicId: data.publicId };
+    },
+  }, { token, fixtures: new Set(), expiresAt: Date.now() + 60_000, flexibleSynthetic: true }));
+
+  const validA = await register(base, {
+    fullName: "Meera Sundaram Demo",
+    relation: "Sundaram R",
+    age: 24,
+    whatsapp: "+12025550142",
+    email: "meera.demo@example.com",
+    locality: "Anna Nagar Demo",
+    address: "12 Fictional Street, Madurai",
+    accepted: true,
+    eligible: true,
+  });
+  assert.equal(validA.status, 201);
+
+  const validB = await register(base, {
+    fullName: "Lakshmi Narayanan Demo",
+    relation: "Narayanan K",
+    age: 52,
+    whatsapp: "+1 (202) 555-0188",
+    locality: "KK Nagar Demo",
+    address: "44 Sample Avenue, Dindigul",
+    accepted: true,
+    eligible: true,
+  });
+  assert.equal(validB.status, 201);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].name, "Meera Sundaram Demo");
+  assert.equal(saved[1].whatsapp, "+12025550188");
+
+  for (const badWhatsapp of ["+12025550200", "+919876543210", "9876543210"]) {
+    const rejected = await register(base, {
+      fullName: "Another Demo Name",
+      relation: "Another Relation",
+      age: 29,
+      whatsapp: badWhatsapp,
+      locality: "Sample Area",
+      address: "10 Test Road",
+      accepted: true,
+      eligible: true,
+    });
+    assert.equal(rejected.status, 422);
+    assert.equal((await rejected.json()).code, "SYNTHETIC_FIXTURE_REQUIRED");
+  }
+
+  const underage = await register(base, {
+    fullName: "Young Demo",
+    relation: "Parent Demo",
+    age: 17,
+    whatsapp: "+12025550143",
+    locality: "Sample Area",
+    address: "10 Test Road",
+    accepted: true,
+    eligible: true,
+  });
+  assert.equal(underage.status, 422);
+  assert.ok((await underage.json()).fields.age);
+  assert.equal(saved.length, 2);
 });

@@ -33,7 +33,7 @@ function readRdsCa(path: string | undefined) {
 
 export function sydneyRdsDatabase(
   environment: NodeJS.ProcessEnv,
-  user: "rio_runtime" | "rio_private_registration_test" = "rio_runtime",
+  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" = "rio_runtime",
 ) {
   const host = environment.RIO_RDS_HOST;
   if (environment.NODE_ENV !== "production" || environment.RIO_RDS_STAGE !== "sydney-development" ||
@@ -45,9 +45,12 @@ export function sydneyRdsDatabase(
   }
 
   const ca = readRdsCa(environment.RIO_RDS_CA_FILE);
-  const passwordFile = user === "rio_runtime"
-    ? environment.RIO_RDS_RUNTIME_PASSWORD_FILE
-    : environment.RIO_PRIVATE_RDS_PASSWORD_FILE;
+  const passwordFiles = {
+    rio_runtime: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
+    rio_private_registration_test: environment.RIO_PRIVATE_RDS_PASSWORD_FILE,
+    rio_private_photo_test: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
+  };
+  const passwordFile = passwordFiles[user];
   const password = readRdsFile(passwordFile).replace(/\r?\n$/, "");
   if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid RDS runtime credential");
 

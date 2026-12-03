@@ -129,6 +129,25 @@ test("private registration requires a dedicated loopback profile and independent
   assert.equal(connectionParameters.port, 5432);
   assert.equal(connectionParameters.ssl.rejectUnauthorized, true);
   assert.equal(privateConfig.fixtures.size, 2);
+  assert.equal(privateConfig.uploads, undefined);
+
+  const uploadConfiguration = {
+    ...configuration,
+    RIO_PRIVATE_RDS_PASSWORD_FILE: undefined,
+    ENABLE_PRIVATE_S3_UPLOADS: "true",
+    RIO_PRIVATE_PHOTO_ROUND_ID: "c78b4999-5f70-43cf-abac-0f40e1a85099",
+    RIO_PRIVATE_PHOTO_BUCKET_OWNER: "000000000000",
+    RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
+  };
+  const upload = resolvePrivateRegistrationConfiguration(uploadConfiguration);
+  assert.equal(upload.database.user, "rio_private_photo_test");
+  assert.equal(upload.database.ssl.rejectUnauthorized, true);
+  assert.equal(upload.uploads.roundId, uploadConfiguration.RIO_PRIVATE_PHOTO_ROUND_ID);
+  for (const overrides of [
+    { ENABLE_PRIVATE_S3_UPLOADS: "TRUE" }, { RIO_PRIVATE_PHOTO_ROUND_ID: "invalid" },
+    { RIO_PRIVATE_PHOTO_BUCKET_OWNER: undefined }, { RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE: undefined },
+    { RIO_PRIVATE_RDS_PASSWORD_FILE: environment.RIO_RDS_RUNTIME_PASSWORD_FILE },
+  ]) assert.throws(() => resolvePrivateRegistrationConfiguration({ ...uploadConfiguration, ...overrides }));
 
   for (const overrides of [
     { ENABLE_PRIVATE_RDS_REGISTRATION: undefined }, { PORT: "4000" },
@@ -206,6 +225,7 @@ test("registration stays gated in production and the local opt-in retains its da
 test("RDS exposes health and readiness only, even when registration flags are set", async () => {
   const config = resolveBackendConfiguration({
     ...environment, ENABLE_LOCAL_REGISTRATION: "true", ENABLE_PRIVATE_RDS_REGISTRATION: "true",
+    ENABLE_PRIVATE_S3_UPLOADS: "true",
   });
   let ready = true;
   const app = createApp(config.frontendOrigin, async () => {
@@ -222,6 +242,7 @@ test("RDS exposes health and readiness only, even when registration flags are se
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { status: "unavailable" });
     assert.equal((await fetch(base + "/api/registrations", { method: "POST" })).status, 404);
+    assert.equal((await fetch(base + "/api/private-photo-submissions", { method: "POST" })).status, 404);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

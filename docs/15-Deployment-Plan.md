@@ -425,7 +425,17 @@ After SDK code approval, add an environment-selected AWS SDK v3 S3 client with `
 
 ### 9. Private Sydney registration test plan
 
-**Implemented — Awaiting Review.** Authorization covers the implementation and local validation. Cloud deployment and testing are Pending Approval. Approve the synthetic-only window, named operator and approved SSH source, EC2 and database owners, reviewed release SHA, test grants, cleanup owner and retention before using the commands below. The port 4000 unit, release pointer, credential and RDS role stay in place. Keep inbound ports 4000 and 4001 closed, with no proxy routes, frontend changes or S3 integration.
+**Cloud testing and teardown completed — Awaiting Review.** The approved 08:00–08:30 UTC window covered the synthetic registration test on the isolated loopback service. The procedures below are retained as the reference for any separately approved rerun. The port 4000 unit, release pointer, credential and RDS role stay in place. Keep inbound ports 4000 and 4001 closed.
+
+**Preparation checkpoint on 2026-12-03.** The user reported that EC2 built `d41262851f24695fd02e68cacffbc61f6694f680`, passed 17 tests with one skipped, and that the temporary RDS role has the verified minimum column grants with login disabled. Read-only EC2 checks confirmed the release directory and build components are root-owned and present, the compiled private entry point passes Node syntax checking, and the regional CA is root-owned. Port 4000 alone listens on loopback. Health and readiness returned HTTP 200 and its registration route returned 404. The private unit is not loaded, the private service account is absent, and the private release pointer has no symlink.
+
+**Privileged preparation complete on 2026-12-03.** The root-owned private symlink points to the staged release above. The dedicated `rio-kolam-private` account has its own group and a nologin shell. The protected directory is root-owned with mode 0700. Its four files are root-owned with mode 0600. The database password, operator token and fixture files were created empty. The environment contains `ENABLE_PRIVATE_RDS_REGISTRATION=false` and leaves the RDS host and deadline unset. The root-owned unit at `/etc/systemd/system/rio-kolam-private-registration.service` has mode 0644 and passed `systemd-analyze verify`. The private account can read the regional CA and release entry point. The private unit was left stopped, port 4001 had no listener and the port 4000 service PID stayed unchanged. The systemd daemon was not reloaded during preparation.
+
+**Credentials and fixtures staged on 2026-12-03.** The owner reported that manual credential entry and token-format validation passed. SSH verified both credential files are regular, nonempty, root-owned with mode 0600, in a mode-0700 root-owned directory. Two reserved fictional numbers are staged in the protected fixture file. The DBA must verify that both numbers are unused in RDS before testing. The private environment remains disabled, the unit is stopped and port 4000 was left unchanged.
+
+Skip completed checkout, build, copy, symlink, account, file creation, credential entry, unit installation and grants. Confirm the named operator, SSH source and approved key before setting up restricted forwarding. Configure the exact RDS hostname and absolute UTC deadline and activate the temporary login only after the operator, test window, activation and cleanup ownership are explicitly approved.
+
+The demonstration sequence is the private registration cloud test and scoped cleanup, then private S3 photo uploads and integration with the website registration form. Demonstrate the synthetic participant records in pgAdmin and the uploaded photos in the AWS S3 console. A participant preview page and admin dashboard are deferred. S3 application integration and website form integration require separate approval. Public registration stays disabled during this test.
 
 #### Implemented code and planned service isolation
 
@@ -435,7 +445,7 @@ After SDK code approval, add an environment-selected AWS SDK v3 S3 client with `
 
 #### EC2 release and service commands
 
-Run only after cloud approval, from the reviewed repository checkout on EC2, with tracing off. Check the release SHA and use the established Node installation.
+Run the applicable preparation steps on EC2 with tracing off and the required terminal confirmation. The active-window environment below is for the later approved test. Verify the prepared unit without starting or enabling it.
 
 ```bash
 set +x
@@ -456,10 +466,6 @@ sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ri
 sudo install -d -m 0700 -o root -g root /etc/rio-kolam/private-registration
 sudo install -m 0600 -o root -g root /dev/null /etc/rio-kolam/private-registration/db-password
 sudo install -m 0600 -o root -g root /dev/null /etc/rio-kolam/private-registration/operator-token
-sudo systemd-ask-password 'Private registration database password' |
-  sudo tee /etc/rio-kolam/private-registration/db-password >/dev/null || exit 1
-sudo systemd-ask-password 'Approved 32-byte base64url operator token' |
-  sudo tee /etc/rio-kolam/private-registration/operator-token >/dev/null || exit 1
 sudo install -m 0600 -o root -g root /dev/null /etc/rio-kolam/private-registration/fixtures
 sudoedit /etc/rio-kolam/private-registration/fixtures
 sudo install -m 0600 -o root -g root /dev/null /etc/rio-kolam/private-registration/service.env
@@ -467,7 +473,19 @@ sudoedit /etc/rio-kolam/private-registration/service.env
 sudoedit /etc/systemd/system/rio-kolam-private-registration.service
 ```
 
-Use the approved vault to generate and share a unique 32-byte random token encoded as unpadded base64url. Enter one approved normalized fictional number per line in `fixtures`. Put only the following non-secret settings in `service.env`.
+**Manual credential entry on EC2.** Use the approved vault to retrieve the temporary test role password and generate a unique 32-byte random operator token encoded as unpadded base64url. Enter each value at the corresponding masked prompt. These commands write to the existing protected files and do not activate the unit or the database login.
+
+```bash
+set +x
+set -o pipefail
+sudo -v || exit 1
+systemd-ask-password 'Private registration database password' |
+  sudo -n tee /etc/rio-kolam/private-registration/db-password >/dev/null || exit 1
+systemd-ask-password 'Approved 32-byte base64url operator token' |
+  sudo -n tee /etc/rio-kolam/private-registration/operator-token >/dev/null || exit 1
+```
+
+After activation approval, enter one approved normalized fictional number per line in `fixtures`. Put only the following non-secret settings in `service.env`.
 
 ```dotenv
 NODE_ENV=production
@@ -520,6 +538,32 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/ap
 ```
 
 #### Access and minimum grants
+
+**Operator checkpoint on 2026-12-03.** The project owner is the proposed operator. EC2 confirmed the source of the existing authorized SSH session. The separate `rio-kolam-operator` account is staged with a locked password, a nologin shell and no enrolled key. The pending SSH policy passed syntax and effective-setting checks for the observed source. It remains outside the active SSH include path and no SSH reload was performed. Confirm the observed address against the approved source before installing the public key. For the approved window only, pin the key to that source and expiry in the dedicated root-managed authorized-keys location.
+
+**RDS and operator checkpoint on 2026-12-03.** The DBA reported verified TLS through the existing `rio_admin` login, zero collisions for the two fictional fixtures, and a disabled temporary registration login. No password reset was performed. The dedicated local SSH private key was verified passphrase-protected. Only its public key is staged on EC2 outside the active SSH configuration.
+
+**Token rotation:** The exposed operator token was invalidated by clearing its protected file while the private service was stopped. After the shorter prompt timed out, the masked EC2 prompt was reopened with a 15-minute timeout. The rotation validates the fresh token’s canonical 32-byte base64url format, then replaces the protected file without emitting the value. Do not reuse the exposed token.
+
+**Format investigation:** Two masked submissions were rejected and no replacement was installed. Synthetic tests against the deployed validator confirmed that it accepts 43 unpadded base64url characters representing exactly 32 bytes, with no newline, one LF or one CRLF. The previous prompt wrapper required one LF and 44 total bytes, so it rejected two encodings the application accepts. Both rejected padding, ordinary Base64, hex, extra whitespace, a BOM and noncanonical final bits. The rejected inputs were discarded, and their exact format could not be established.
+
+**Automated rotation verified:** With the user's approval, generated 32 random bytes on EC2 and atomically installed the canonical 43-character, unpadded base64url token with one LF in the root-owned mode-0600 credential file. Verified length, canonical round trip and permissions on EC2, then verified delivery into the authorized client process through the existing SSH connection. The value was not displayed, logged or stored locally. The private service remained stopped and port 4000 was unchanged.
+
+**Previous window closed:** During 07:15–07:45 UTC on 2026-12-03, the owner verified restricted SSH authentication and Windows port 4401 forwarding, started the isolated backend, and observed HTTP 401 for an unauthorized request. The owner stopped the private unit, restored the registration flag to false and disabled the test login. At 07:45 UTC, the scheduled SSH teardown completed. Follow-up verified both the prior key and the SSH drop-in absent, port 4001 closed, and port 4000 still active with PID 12827. A separate TLS-verified `rio_admin` read-only query returned zero synthetic rows and confirmed the temporary role login was disabled.
+
+**Completed window:** 2026-12-03 08:00–08:30 UTC. The restricted key, private service deadline and temporary RDS password expiry used this end time. The private service ran on port 4001 with `ENABLE_PRIVATE_RDS_REGISTRATION=true` only during testing. Authenticated validation returned HTTP 422, successful requests returned HTTP 201, and normalized and concurrent duplicate attempts returned HTTP 409. The TLS-verified DBA session matched both returned IDs and fixture details in RDS, removed the exact two rows and retired the temporary role. Final count was zero. The private unit is stopped, its flag is false, the temporary SSH access is revoked, and the private test credential files have been cleared. Port 4000 remains on PID 12827.
+
+In the existing authenticated `rio_admin` psql session, the owner runs the staged window driver with `\i /tmp/rio-kolam-20261203-0800/driver.sql`. The driver checks the session identity, TLS, UTC window and disabled test-role state. It activates only the approved temporary role after the tunnel is ready. It waits for an exact two-fixture manifest and verified service shutdown before readback and scoped cleanup. A missing manifest results in login disablement without row deletion.
+
+Generate a dedicated passphrase-protected key on the existing Windows workstation. If OpenSSH is already prompting, enter a nonempty passphrase directly in that window and repeat it. Keep the private key there. Use only the `.pub` file for enrollment after access approval.
+
+```powershell
+$operatorKey = Join-Path $env:USERPROFILE '.ssh/rio-kolam-operator'
+if ((Test-Path -LiteralPath $operatorKey) -or (Test-Path -LiteralPath "$operatorKey.pub")) {
+    throw 'Operator key already exists. Verify it before reuse.'
+}
+ssh-keygen -t ed25519 -a 64 -f $operatorKey -C 'rio-private-registration-operator'
+```
 
 The EC2 owner authorizes a named, key-only SSH operator account, over the existing source-restricted SSH path. Limit local forwarding to `127.0.0.1:4001` with `PermitOpen` and disable shell/session channels, remote forwarding and agent forwarding for that account. Verify the host key out of band and test that alternate destinations and shell sessions are denied. From the operator workstation, use the loopback-only tunnel below and call `http://127.0.0.1:4401/api/registrations` using an approved CLI client with proxying and debug traces disabled. [OpenSSH server configuration](https://man.openbsd.org/sshd_config#PermitOpen)
 
@@ -595,6 +639,22 @@ COMMIT;
 
 #### Manual execution and cleanup after approval
 
+**Read-only collision preflight before the window.** The proposed DBA owner uses existing authorized `rio_admin` access in their EC2 terminal. Enter the approved Sydney DNS endpoint and provide the database password only to the masked `psql` prompt. The temporary application role stays disabled. Report only the collision count, TLS status and login-disabled flag.
+
+```bash
+read -rp 'Approved Sydney RDS DNS endpoint: ' RDS_HOST
+PGSSLMODE=verify-full PGSSLROOTCERT=/etc/rio-kolam/ap-southeast-2-bundle.pem \
+  psql -X -W -v ON_ERROR_STOP=1 -h "$RDS_HOST" -p 5432 -U rio_admin -d rio_kolam \
+  -c "BEGIN READ ONLY;
+      SELECT current_user AS dba_role, current_database() AS database,
+             (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls;
+      SELECT count(*) AS fixture_collisions FROM public.participants
+        WHERE whatsapp IN ('+12025550100', '+12025550101');
+      SELECT NOT rolcanlogin AS temporary_login_disabled
+        FROM pg_roles WHERE rolname = 'rio_private_registration_test';
+      ROLLBACK;"
+```
+
 1. The DBA records the UTC run window and verifies that none of the reserved fictional fixture numbers exists in RDS before opening the test. Keep the run manifest of exact fixture numbers and returned IDs in protected operator storage. Stop if a fixture collides. The EC2 owner checks that port 4000 still returns health and readiness 200 and registration 404, then starts the isolated test unit and verifies the listener and SSH restriction.
 2. The named operator runs the matrix in [[14-Testing-Plan]] through the tunnel. The DBA checks the rows by exact fixture and returned public ID, verifying normalized WhatsApp, expected fields and timestamps using counts and match flags wherever possible. Record sanitized status codes and counts. Record and investigate any successful insert with a lost response by the prechecked fixture, test marker and bounded run window before cleanup.
 3. Stop the test unit and close the tunnel. Disable login for the test role, verify its sessions are closed, and have the DBA revoke test grants and remove the temporary role after confirming it owns no objects. Remove the temporary operator access and invalidate the test credentials. Keep port 4000 and `rio_runtime` untouched.
@@ -611,9 +671,13 @@ API=http://127.0.0.1:4401/api/registrations
 NUMBER_A='<first-approved-fictional-number>'
 NUMBER_B='<second-approved-fictional-number>'
 ALT_A='<same-first-number-with-spaces-or-parentheses>'
-read -rsp 'Operator token from approved vault: ' OPERATOR_TOKEN
-printf '\n'
-[[ "$OPERATOR_TOKEN" =~ ^[A-Za-z0-9_-]{43}$ ]] || exit 1
+read -rp 'Existing authorized EC2 SSH destination (user@host): ' EC2_OWNER
+read -rp 'Existing authorized EC2 SSH identity path: ' EC2_OWNER_KEY
+OPERATOR_TOKEN=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -i "$EC2_OWNER_KEY" -- "$EC2_OWNER" \
+  'sudo -n /usr/bin/cat -- /etc/rio-kolam/private-registration/operator-token') || exit 1
+[[ "$OPERATOR_TOKEN" =~ ^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$ ]] || exit 1
+trap 'unset OPERATOR_TOKEN' EXIT
 request() {
   printf 'header = "Authorization: Bearer %s"\n' "$OPERATOR_TOKEN" |
     curl --disable --config - --noproxy '*' --max-time 10 -sS \
@@ -731,6 +795,127 @@ curl -fsS http://127.0.0.1:4000/api/health
 curl -fsS http://127.0.0.1:4000/api/ready
 test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/api/registrations)" = 404
 ```
+
+## Proposed private S3 photo upload and website form integration
+
+**Private backend implementation approved.** A cloud test and the controlled website integration have their own approval gates. The operator verifies synthetic participant details and image metadata in pgAdmin and the corresponding objects in the AWS S3 console. Public submissions remain disabled. The participant preview page, admin dashboard, OTP, judging, AI ranking and certificates are outside this demonstration.
+
+1. **Private test contract.** Use one approved synthetic `OPEN` round with nonoverlapping dates. Its window defines the week. Use the existing submissions and image metadata schema without migrations. Every entry requires one Kolam and one verification image. The development limits are 5 MiB and 16 megapixels per file, an 11 MiB multipart request, and single-image JPEG or PNG. The backend checks MIME against bytes, decodes each input, and re-encodes it before storage so image metadata and extra input bytes are discarded.
+2. **Storage and IAM.** The SDK explicitly uses IMDSv2 for the EC2 instance role. It pins the Sydney region, the existing `rio-kolam-submissions-dev-sydney` bucket and its approved owner account. It writes SSE-S3 objects with a SHA-256 checksum under `private-photo-tests/<round-uuid>/<submission-uuid>/`. Object keys carry no names, phone numbers or original filenames. The role needs `s3:GetBucketVersioning` on the bucket and `s3:PutObject`, `s3:GetObject` (includes HEAD) and `s3:DeleteObject` on `private-photo-tests/*` only for this feature. Leave the existing bucket, ownership, encryption and Block Public Access settings in place. [AWS credential providers](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) · [S3 Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html)
+3. **Private upload and recovery.** The operator requests a short-lived, round- and participant-scoped grant after verified registration. The upload requires both the operator token and the grant. The server reserves one of two slots under a PostgreSQL transaction lock and durably records both object keys before S3 writes. A reservation occupies its slot until finalized or cleaned. The backend rejects another attempt to use the exact same normalized main photo under a new request ID in that round. Conditional writes use the expected checksums and permit the same idempotency key and photo pair to resume. Only both verified writes can produce a submitted entry. The isolated process retries cleanup of expired reservations by deleting the exact objects before removing their RDS manifests. A failed cleanup retains the manifest and slot. [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
+4. **Connect the existing website form in a protected test environment.** Reuse the current form, image selection controls, validation and confirmation layout. Introduce an explicitly approved private test build and use a local same-origin adapter over the restricted tunnel, or a company-approved authenticated staging ingress. The adapter holds backend operator credentials server-side. Never include them in a browser bundle or public environment variables. Enable the test form for authorized operators and approved synthetic data. Show a participant reference only after RDS registration succeeds, and photo completion only after storage verification. Preserve the ability to retry a failed photo upload without registering the participant again. *(Verified end-to-end during the approved `2026-12-03 11:55–12:55 UTC` flexible demo window; `DBA_CLEANUP_SUCCESS` confirmed and default public `frontend/out` restored.)*
+
+### Reusable supervisor demonstration procedure
+
+For future separately approved supervisor demonstrations, reuse the existing EC2 isolated release (`/opt/rio-kolam/private-registration-releases/demo-flexible-20261203`), S3 bucket, RDS schema, and `/etc/rio-kolam/private-registration/` scripts without recreating AWS resources or modifying port `4000`:
+
+1. **Obtain explicit approval** for a bounded UTC window (e.g., 60 minutes) and confirm the operator's current source IP and SSH key (`rio-kolam-operator`).
+2. **Stage EC2 window & credentials (inactive):**
+   - Generate a fresh 32-byte canonical base64url token into root-owned mode-`0600` `/etc/rio-kolam/private-registration/operator-token` without printing it.
+   - Update `RIO_PRIVATE_REGISTRATION_EXPIRES_AT` in `photo-window.env` (keeping `RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC=true`), `from=` and `expiry-time=` in `photo-operator.keys`, and `ExecStartPre` / `RuntimeMaxSec` in `rio-kolam-private-photo.service`.
+   - Install `/etc/ssh/rio-kolam-photo-operator.keys`, `/etc/ssh/sshd_config.d/90-rio-kolam-photo.conf`, validate with `sshd -t`, reload `ssh`, install the systemd unit, and arm `systemd-run --unit=rio-demo-window-close --on-calendar='<approved-end-UTC>' /bin/bash /etc/rio-kolam/private-registration/photo-window-close.sh`.
+3. **Run masked DBA setup & start EC2 port `4001`:**
+   - Update `OPENS_AT`/`CLOSES_AT` in `/etc/rio-kolam/private-registration/dba-setup.py`, then run it over SSH as `rio_admin` (masked prompt). It runs the `BEGIN READ ONLY` preflight (`0` rows across all four tables, no leftover role), creates `rio_private_photo_test` with minimum column grants, syncs a random password to `db-password`, enables `LOGIN VALID UNTIL '<approved-end-UTC>'`, and inserts `OPEN` round `91001`.
+   - Start `rio-kolam-private-photo.service` on EC2 and poll `ss -ltn` until `127.0.0.1:4001` is listening (confirming `127.0.0.1:4000` remains untouched).
+4. **Open restricted tunnel, build private test export & start local adapter:**
+   - On the operator workstation, open `ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -i <operator-key> -L 127.0.0.1:4401:127.0.0.1:4001 rio-kolam-operator@<ec2-host>`.
+   - Build `frontend/` with `NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM=true` (keep `NEXT_PUBLIC_ENABLE_LOCAL_REGISTRATION` unset).
+   - Start `backend/dist/private-website-adapter.js` on `127.0.0.1:4300` with `ENABLE_PRIVATE_WEBSITE_ADAPTER=true`, `RIO_PRIVATE_API_BASE_URL=http://127.0.0.1:4401`, `RIO_PRIVATE_API_ORIGIN=http://127.0.0.1:4401`, and the operator token held in process memory only.
+5. **Run manual demonstration & verify:**
+   - Submit varied fictional participant details (WhatsApp in `+12025550100–+12025550199`) and two JPEG/PNG photos (`<= 5 MB` each) at `http://127.0.0.1:4300/#registration`.
+   - Verify participant, submission, and image metadata rows in pgAdmin (via SSH tunnel + `sslmode=verify-full` + Sydney CA bundle) and both AES-256 objects in the S3 console under `private-photo-tests/6a240d77-418f-42ea-a161-69cb4ee08011/`.
+6. **Mandatory post-demo teardown:**
+   - Stop the local adapter and SSH tunnel; run `photo-window-close.sh` and stop `rio-demo-window-close.timer` on EC2.
+   - Run `/etc/rio-kolam/private-registration/dba-cleanup.py` (masked `rio_admin` prompt) to delete exact S3 object keys first, delete exact RDS rows by ID in a transaction, revoke/drop `rio_private_photo_test`, and assert `0|0|0|0|t`.
+   - Rebuild `frontend/` with default flags (`NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM` unset) so `frontend/out` has public submissions disabled, and verify port `4000` `/api/health`, `/api/ready`, and `POST /api/registrations` (`404`).
+5. **Verify and clean up.** Exercise a valid two-photo flow, forged signature and oversized image rejection, unauthorized requests, simultaneous third-entry denial, partial upload failure and safe retry. Verify the RDS row and matching object keys, kind, content type, size and encryption through pgAdmin and the S3 console. Confirm anonymous access fails. Stop new test requests early enough to reconcile any remaining two-minute reservations before closing the private process. On an interrupted run, preserve the RDS manifests and reconcile exact object keys in a separately authorized recovery session before removing credentials or test rows. Remove only the exact test objects and synthetic rows, then revoke the role and test gate and close the tunnel. Public integration still requires separate approval.
+
+### Cloud acceptance prerequisites
+
+**Bucket owner action.** On 2026-12-03 the EC2 instance role `rio-kolam-ec2-role` was verified through IMDSv2 and STS. Versioning and Block Public Access queries both returned `AccessDenied`. In AWS IAM, open **Roles → rio-kolam-ec2-role → Add permissions → Create inline policy → JSON** and save the following as `rio-kolam-sydney-versioning-read`. Preserve existing permissions.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "ReadSydneyDevelopmentBucketVersioning",
+    "Effect": "Allow",
+    "Action": "s3:GetBucketVersioning",
+    "Resource": "arn:aws:s3:::rio-kolam-submissions-dev-sydney"
+  }]
+}
+```
+
+In S3, open `rio-kolam-submissions-dev-sydney` in Sydney. On **Permissions**, confirm all four bucket-level Block Public Access flags are enabled. On **Properties**, confirm Bucket Versioning is **Disabled**. The EC2 versioning check must then succeed with no `Status` field. An `Enabled` or `Suspended` status blocks this test because deleting the current object would not guarantee erasure. Confirm the existing role's `PutObject`, `GetObject` and `DeleteObject` permissions cover the `private-photo-tests/` prefix. Bucket-owner access covers the Block Public Access check. The new instance-role statement only grants versioning read. [S3 IAM actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_s3.html) · [Versioning API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketVersioning.html)
+
+**Completed owner and EC2 checks.** The owner installed the scoped `rio-kolam-s3-versioning-check` inline policy and confirmed all bucket-level public access blocks, disabled versioning, SSE-S3 and the existing object permissions. An EC2 probe using the instance role and expected bucket owner retrieved the absent versioning status, wrote a generated PNG with a checksum, verified `AES256`, HEAD and exact GET bytes, and confirmed anonymous HEAD was denied while the object existed. `DeleteObject` succeeded for the exact probe key. The post-delete HEAD received HTTP 403 because the probe role could not independently verify key absence. The owner can verify the key listed in the development log from the S3 console. [S3 HEAD permissions and missing objects](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html)
+
+**Staged candidate.** The 23-file source archive at `/home/ubuntu/rio-private-photo-stage.1tqK42mS/rio-private-photo-candidate.tar.gz` on EC2 was verified against SHA-256 `684e11b6716c84046c9a6ac004db78a4955868990a029a37d4cdd668b147bd56`. The directory is mode 0700 and the archive is mode 0600. The archive contains the backend source, tests and lockfile without live environment files or generated outputs. The EC2 build passed Node.js 24.23.0 validation and the disposable PostgreSQL suite passed locally. Use the verified candidate as the input for a separate root-owned private release after approval. The active release pointer and port 4000 service were untouched during staging.
+
+The candidate is installed in a separate checksum-named root-owned directory under `/opt/rio-kolam/private-registration-releases`. The service account can import the compiled entry point without starting it. The regional CA and staged isolated unit passed validation. The previous release pointer and live backend were untouched. Seven generated color-tile PNGs and a mode-0600 DBA preflight script are in the protected EC2 staging directory.
+
+**DBA preflight.** Reserve synthetic round number `91001` and UUID `6a240d77-418f-42ea-a161-69cb4ee08011` for this candidate, subject to a collision check. In the approved `rio_admin` PostgreSQL session using `sslmode=verify-full` and the regional CA, substitute the two reserved normalized fictional numbers below. Use this preflight with an empty synthetic development data set. No actual participant values are returned.
+
+```sql
+BEGIN READ ONLY;
+SELECT current_database() AS database_name, current_user AS dba_role,
+       (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls,
+       (SELECT count(*) FROM public.participants) AS participants,
+       (SELECT count(*) FROM public.rounds) AS rounds,
+       (SELECT count(*) FROM public.submissions) AS submissions,
+       (SELECT count(*) FROM public.submission_images) AS images,
+       (SELECT count(*) FROM public.participants
+         WHERE whatsapp IN ('<normalized-fictional-number-1>', '<normalized-fictional-number-2>')) AS fixture_collisions,
+       (SELECT count(*) FROM public.rounds
+         WHERE number = 91001 OR id = '6a240d77-418f-42ea-a161-69cb4ee08011') AS round_collisions,
+       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rio_private_photo_test' AND rolcanlogin) AS photo_login_disabled;
+ROLLBACK;
+```
+
+The owner authenticated in a masked `rio_admin` session and the read-only preflight returned the expected database and role, TLS true, zero rows in all four application tables, zero fixture and round collisions, no photo role and login disabled. The owner confirmed the 2026-12-03 09:00–09:30 UTC window (14:30–15:00 IST), temporary DBA activation and scoped cleanup. Start only after restricted operator access and credential checks pass. Agree a fresh window if the checks arrive too late for the approved deadlines. Keep the temporary role `NOLOGIN` until the approved start, with a fresh masked credential unrelated to earlier tests. Prepare it without elevated privileges or role memberships. The photo role needs DELETE on the two entry tables for automatic recovery. Keep it separate from `rio_runtime`, the migration ledger and administrative round writes.
+
+The 09:00 window closed early after its 09:15 activation cutoff. The service password file remained empty and DBA activation was not observed. The photo service did not start. The EC2 runner revoked the restricted key, removed the temporary SSH and systemd configuration, cleared its credentials and verified both the private listener and operator tunnel were closed. The port 4000 service remained on PID 12827. The next proposed slot is **09:45–10:15 UTC (15:15–15:45 IST)** on December 3, subject to fresh confirmation and a final DBA state check. Reissue all dated scripts, operator access and credential deadlines together if a new slot is accepted.
+
+The owner approved the fresh **10:10–10:40 UTC (15:40–16:10 IST)** window on December 3 after the repeat TLS-verified read-only preflight confirmed zero application rows, collisions and no temporary photo role. The masked DBA controller created the minimum-grant role as `NOLOGIN` with an expired deadline and configured its random password through PostgreSQL's native masked password command. It sent the same value directly to the mode-0600 root-owned EC2 service credential file without putting it in shell arguments or terminal output. The controller verifies the role remains disabled until the newly authenticated source-restricted SSH tunnel and teardown timer are ready. The activation cutoff is 10:25 UTC. The isolated token, SSH key and RDS login deadlines expire at 10:40 UTC.
+
+**Cloud test and teardown completed around 10:15 UTC.** Both synthetic pairs persisted to RDS and matching S3 objects. The third valid pair returned HTTP 409, the original retry kept its public reference, and invalid or incomplete uploads were rejected. Recovery removed the expired reservation and both image manifests after its partial S3 upload. Scoped teardown deleted the four finalized keys, restored zero RDS rows, removed the photo role and closed the private service and SSH tunnel. The EC2 role returned HTTP 403 after deletion. For an independent owner check, the live test prefix is `private-photo-tests/6a240d77-418f-42ea-a161-69cb4ee08011/`. The earlier S3 permission probe used a separate exact key recorded in [[21-Development-Log]]. Port 4000 remained active and ready on PID 12827. See [[14-Testing-Plan]] for acceptance results. The controlled website form is pending separate approval.
+
+```sql
+CREATE ROLE rio_private_photo_test NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 4;
+```
+
+At the approved start, the DBA sets the exact UTC expiry with `ALTER ROLE rio_private_photo_test VALID UNTIL '<approved-end-UTC>'`, uses masked `\password rio_private_photo_test` for secure password entry and uses `ALTER ROLE rio_private_photo_test LOGIN` only after the restricted tunnel and scheduled teardown are verified. Use the approved start and end for the round and set all three deadlines for SSH, the systemd credential-backed token and PostgreSQL to the same approved end. Insert the approved synthetic round only after the DBA reruns the collision check. Use the existing schema and migration.
+
+```sql
+INSERT INTO public.rounds (id, number, opens_at, closes_at, status, updated_at)
+VALUES ('6a240d77-418f-42ea-a161-69cb4ee08011', 91001,
+        '<approved-start-UTC>'::timestamptz, '<approved-end-UTC>'::timestamptz, 'OPEN', now());
+```
+- Run the following grant template through the authorized DBA only after the test role exists and its use is approved. The initial migration stays unchanged. Set `ENABLE_PRIVATE_RDS_REGISTRATION=true` and `ENABLE_PRIVATE_S3_UPLOADS=true` only on the isolated service during the approved window. In the private unit, replace the earlier `RIO_PRIVATE_RDS_PASSWORD_FILE` mapping with `RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE=%d/db-password` pointing to the newly loaded photo credential. Set `RIO_PRIVATE_PHOTO_ROUND_ID` to the pinned round UUID and `RIO_PRIVATE_PHOTO_BUCKET_OWNER` to the approved owner account. Keep the local registration secret and the previous private registration test password out of this service.
+
+```sql
+GRANT CONNECT ON DATABASE rio_kolam TO rio_private_photo_test;
+GRANT USAGE ON SCHEMA public TO rio_private_photo_test;
+GRANT SELECT (id, public_id, whatsapp, name, relation_name, age, email, locality, address),
+      INSERT (id, public_id, whatsapp, name, relation_name, age, email, locality, address, consent_at, created_at, updated_at)
+  ON public.participants TO rio_private_photo_test;
+GRANT SELECT (id, status, opens_at, closes_at) ON public.rounds TO rio_private_photo_test;
+GRANT SELECT (id, public_id, participant_id, round_id, slot, status, reservation_expires_at),
+      INSERT (id, public_id, participant_id, round_id, slot, status, reservation_expires_at, created_at, updated_at),
+      UPDATE (status, reservation_expires_at, submitted_at, updated_at), DELETE
+  ON public.submissions TO rio_private_photo_test;
+GRANT SELECT (id, submission_id, kind, object_key, content_type, size_bytes),
+      INSERT (id, submission_id, kind, object_key, content_type, size_bytes, created_at, updated_at), DELETE
+  ON public.submission_images TO rio_private_photo_test;
+```
+
+### Cloud test and teardown order
+
+1. After approval, verify the staged Linux build, install the isolated release and set the private unit's protected configuration. Use the existing service identity, regional RDS CA, credential files and restricted SSH forwarding to `127.0.0.1:4001`. Enable both private flags for the window and verify `127.0.0.1:4000` is still on the baseline PID. Bring up the private unit only after the temporary role and round are ready.
+2. Use the two fictional participant fixtures and generated color-tile JPEGs or PNGs. Confirm unauthorized requests are rejected, then accept two distinct two-photo submissions from one fixture. Retry the first request with the same idempotency key and expect the original reference and HTTP 200. Send a fresh valid pair for a third attempt in the same round and expect HTTP 409 `WEEKLY_LIMIT_REACHED`. Submit a missing or invalid photo and confirm neither store gains a row or object. Read back the four objects from the successful attempts, checking each exact key, image kind, byte size and MIME type against `submission_images`, with `SUBMITTED` status and slots 1 and 2 in `submissions`. Verify SSE-S3 and denied anonymous reads.
+3. Use the second fixture to exercise recovery. Under the approved window, prepare a synthetic expired `RESERVED` submission with two exact keys and one real sample object under that reservation. Prepare and verify it before starting the cleanup worker, or stop only the private unit while preparing this fixture to avoid a race. Start or resume the private worker and verify it deletes the staged S3 object, removes both manifests and releases the slot. Confirm the missing objects from the bucket owner's view if the role cannot distinguish a denied HEAD from a missing object. The local fault-injection test separately covers a failed delete and successful retry.
+4. Stop new attempts by minute 20 and leave time for reconciliation and teardown. Close the tunnel, stop the private unit, clear both flags and disable role login. From the exact DBA manifest, remove and confirm absence of each test S3 object before deleting the corresponding image and submission records. Remove only the matching synthetic participants and round after foreign keys are clear. Verify zero remaining records and objects for the scoped run, revoke the test grants, retire the role and restricted SSH access, and clear the test credentials. If storage cleanup fails, leave the manifest for authorized recovery and keep the temporary login and private unit off. Verify port 4001 is closed and the port 4000 service is unchanged.
 
 ## Infrastructure policy reference
 

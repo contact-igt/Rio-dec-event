@@ -108,3 +108,67 @@ The user authorized the isolated entry point, synthetic policy and disposable lo
 ## 2026-12-03 — Absolute operator expiry
 
 The user approved the P2 fix. The private operator token uses the approved absolute UTC end, checked at startup and on requests. Retain the same timestamp across restarts and align it with the independent PostgreSQL password expiry. The systemd runtime limit remains in place.
+
+## 2026-12-03 — Private cloud preparation handoff
+
+The user authorized non-privileged preparation through existing EC2 SSH access. The EC2 owner retains responsibility for privileged setup and credential entry. Operator access, the UTC test window, RDS login activation, and cleanup ownership require explicit approval before the private registration test starts.
+
+## 2026-12-03 — Private EC2 unit preparation approval
+
+The user authorized staging the private release symlink, service identity, protected configuration and unit, subject to terminal confirmation for sudo. Use a disabled service environment and manual vault-based credential entry while the operator access, test window and RDS activation gates remain locked.
+
+## 2026-12-03 — Preparation confirmed and demonstration priority
+
+The user confirmed sudo execution for the pending preparation. The isolated EC2 unit is staged and verified with its activation gate closed. The user identified a demonstration of synthetic registration in RDS, private S3 photos and an operator-only participant preview as the next priority. Cloud registration testing and application changes for S3 or the preview remain separately gated.
+
+## 2026-12-03 — Demonstration scope revised
+
+The user will operate the private test and handle authorized `rio_admin` verification and cleanup. After registration testing, prioritize private S3 photo uploads and website form integration. Show synthetic participant details in pgAdmin and images in the AWS S3 console. Defer the participant preview page and admin dashboard.
+
+## 2026-12-03 — Operator token delivery approved
+
+The user approved cryptographic generation in the existing EC2 credential file and transfer through their authorized SSH connection directly into the test client's memory. Retain the existing validation and deadline. Keep the secret out of visible output, logs and local files. The registration test and teardown remain subject to the approved UTC window and access controls.
+
+## 2026-12-03 — Registration test completed and next scope proposed
+
+The isolated Sydney registration test verified two synthetic database writes, normalized and concurrent duplicate prevention, and server-side validation. The exact test rows, temporary database role and operator access were removed. The next proposed implementation uses the existing private Sydney bucket and a protected website form test. Confirm photo ownership and the durable data relationship before approving schema or role changes. Demonstrate data in pgAdmin and objects in the AWS S3 console.
+
+## 2026-12-03 — Private S3 photo implementation authorized
+
+The user approved the existing Sydney S3 and EC2 IAM route, two validated photos, RDS image metadata and two submissions per participant per week in the private development environment. Use the existing rounds, submissions and submission image relationships. Persist the reservation and both object keys before S3 writes, and finalize only after both writes succeed. Protect the public registration and website integration gates. Temporary cloud grants, the synthetic round and the cloud test window require their own approval.
+
+## 2026-12-03 — Isolated Sydney cloud photo test preparation
+
+The user directed cloud photo test preparation and requested only a bucket-scoped `s3:GetBucketVersioning` addition to the existing EC2 role. Bucket-owner verification covers Block Public Access and the existing demo-prefix permissions. Both cloud configuration reads were denied to the EC2 role during preflight. Use an isolated checksum-verified release, one pinned synthetic round, a dedicated temporary photo role and a fresh 30-minute UTC window. The existing EC2 health service remains the baseline. Controlled website integration stays pending its own approval after verified cloud results.
+
+## 2026-12-03 — Sydney private photo test window confirmed
+
+The bucket owner confirmed the scoped IAM policy, all public access blocks, disabled bucket versioning and SSE-S3. EC2 verified the effective S3 data permissions with a single generated PNG. The user approved 09:00–09:30 UTC for the isolated private photo test and accepted DBA activation and scoped cleanup responsibility. The source-restricted operator key and temporary credentials expire at the approved cutoff. Keep the port 4000 backend and public website gate unchanged.
+
+## 2026-12-03 — Fresh private photo test and teardown completed
+
+The user approved 10:10–10:40 UTC after the protected credential was prepared. The isolated photo flow and scoped teardown passed during that window and are awaiting review. The test reused the existing EC2, RDS and S3 development infrastructure. The controlled website form remains separately gated. The approved demonstration scope uses pgAdmin and the S3 console.
+
+## 2026-12-03 — Controlled local website integration
+
+The user authorized controlled local website integration implementation and local testing only. To preserve the public Next.js static export (`output: "export"`) and keep operator credentials out of the browser bundle, a dedicated loopback server-side adapter (`backend/src/private-website-adapter.ts`) serves the static export and proxies same-origin requests to the isolated private backend (`http://127.0.0.1:4401` by default). The existing registration form (`frontend/app/registration.tsx`) requires an opt-in build flag, a loopback HTTP origin and a live adapter status check before activating, registers the participant first, holds the returned participant ID and an idempotency key for safe photo retry without duplicate registration, and keeps public builds disabled. Cloud demonstration and deployment remain separately gated.
+
+## 2026-12-03 — Cloud demonstration preparation
+
+The user accepted the controlled local website integration and authorized preparation for the manual end-to-end AWS cloud demonstration without activating cloud access. Proposed a 60-minute window (`2026-12-03 11:15–12:15 UTC` / `16:45–17:45 IST`) with a 45-minute startup gate (`11:15–12:00 UTC`) so the user has ample time to submit the form at `http://127.0.0.1:4300/` and verify participant, submission, and image metadata rows in pgAdmin and both objects in the AWS S3 console prior to scoped cleanup.
+
+## 2026-12-03 — Cloud demonstration window approved
+
+The user approved the `2026-12-03 11:15–12:15 UTC` (`16:45–17:45 IST`) demonstration window, temporary RDS role (`rio_private_photo_test`) and synthetic round (`91001`), restricted SSH access, private service activation, local website adapter startup, manual form submission, pgAdmin and S3 console verification, and scoped cleanup prior to the deadline. Public submissions and port 4000 remain unchanged.
+
+## 2026-12-03 — Proposed protected demo mode for flexible fictional details
+
+The user requested a protected demo mode allowing flexible fictional participant names, ages, addresses, and WhatsApp numbers for the supervisor demonstration instead of the single hardcoded participant fixture, while preserving server-side validation, operator authentication, duplicate prevention, weekly limits, and scoped cleanup. An implementation plan was prepared without modifying the active cloud service or landing page design. Implementation and deployment await explicit user approval.
+
+## 2026-12-03 — Protected flexible demo mode approved for local implementation
+
+The user approved closing the `11:15–12:15 UTC` window and implementing/testing the protected flexible demo mode locally (`RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC=true`), allowing varied fictional names, ages (`>= 18`), relation names, localities, addresses, optional emails, and sample photos while restricting normalized WhatsApp numbers strictly to `+12025550100–+12025550199` and requiring exact-ID cleanup predicates. Fresh cloud activation (`11:55–12:55 UTC` / `17:25–18:25 IST`) awaits explicit approval.
+
+## 2026-12-03 — End-to-end website demonstration verified and reusable procedure documented
+
+The user completed the manual website demonstration during the `11:55–12:55 UTC` window, confirmed the saved RDS rows in pgAdmin and both S3 objects in the AWS S3 console, and confirmed `DBA_CLEANUP_SUCCESS`. Temporary EC2 access and credentials were removed, the default public static export was restored with submissions disabled, and the reusable supervisor demonstration procedure was documented in [[15-Deployment-Plan]] so future approved demos can reuse the staged EC2 release and scripts without recreating infrastructure.

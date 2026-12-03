@@ -45,3 +45,19 @@ The server requires explicit consent and women-only eligibility self-attestation
 | 503 | `REGISTRATION_UNAVAILABLE`, without database details |
 
 The route is mounted only with explicit local development opt-in. Activity is bounded by a per-process 30-attempts-per-minute limit. The route does not accept photos or grant identity or session access. The earlier `/api/v1` contracts are planning references.
+
+## Private Sydney photo test endpoints
+
+These endpoints are available only in the isolated, authenticated development process when both private registration and private S3 uploads are enabled. Registration's JSON response is unchanged.
+
+- `POST /api/private-photo-submissions/grants` accepts JSON `{ "publicId": "<synthetic-participant-reference>" }`. The operator bearer credential is required. The backend verifies the saved participant against the synthetic allowlist and returns a grant scoped to that participant, the configured round and the earlier of ten minutes or the operator deadline.
+- `POST /api/private-photo-submissions` requires the operator bearer credential, the fixed private Origin, `X-RIO-Upload-Grant` and a version-4 UUID in `Idempotency-Key`. Send exactly one `kolam` and one `verification` file as multipart, with no other parts. Both photos must be decodable single-image JPEG or PNG files and no more than 5 MiB or 16 megapixels each. The request cap is 11 MiB. The backend re-encodes both photos and rejects outputs over 5 MiB.
+- A complete entry returns HTTP 201 with a submission `publicId`. Replay the same request ID and same photo pair for HTTP 200 after finalization, or to retry an active reservation after a transient error. HTTP 409 reports a conflicting key, exact duplicate main photo, expired reservation, closed round or full weekly allowance. HTTP 413, 415 and 422 cover oversize, unsupported type and unreadable content. HTTP 503 leaves the reserved manifest available for retry or cleanup if a slot was reserved. An unfinalized entry does not count as a submitted competition entry.
+
+## Controlled local website adapter endpoints
+
+`backend/src/private-website-adapter.ts` binds only to `127.0.0.1` when `ENABLE_PRIVATE_WEBSITE_ADAPTER=true`, serves the static export, and enforces same-origin `Origin` and `Sec-Fetch-Site` checks with `Cache-Control: no-store` and no CORS headers. Operator credentials and upload grants remain exclusively server-side.
+
+- `GET /api/private-test/status` returns `{ "enabled": true }` when the local adapter is active.
+- `POST /api/private-test/registrations` forwards bounded JSON to `/api/registrations` with the server-side operator bearer token and upstream `Origin`, returning `201 { "publicId": "RIO-<uuid>" }` or sanitized `401`/`409`/`422`/`429`/`503` errors.
+- `POST /api/private-test/submissions` validates `Idempotency-Key` (UUID v4) and multipart `publicId`, `kolam`, and `verification` parts (<= 5 MiB JPEG/PNG each, <= 11 MiB total), obtains a scoped `uploadGrant` server-side, and forwards the two photos to `/api/private-photo-submissions`, returning `201`/`200 { "publicId", "participantPublicId" }`.

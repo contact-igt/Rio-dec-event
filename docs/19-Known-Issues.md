@@ -21,7 +21,7 @@ The user reports successful migrator authentication and migration status checks 
 
 Local registration uses self-attestation. Phone ownership, returning identity, final terms, photo evidence and weekly submission processing are still pending. The local per-process rate limit is suitable for this test and is not a production abuse control.
 
-The user confirmed the Sydney runtime privilege reduction, service setup and live RDS readiness. The isolated registration endpoint is implemented locally and registration on RDS remains disabled. Approve the rollout, operator, test window, column grants, synthetic-data retention and DBA cleanup before cloud testing. Public backend exposure, frontend API configuration and S3 application integration remain pending. One-day RDS backup retention limits recovery, and Mumbai access and cutover remain pending. See [[15-Deployment-Plan]].
+The isolated Sydney registration and photo cloud tests passed and the temporary test access was removed. The photo test verified two weekly submissions, four encrypted image objects, recovery from a partial upload and scoped teardown. S3 accepted the exact DELETE calls. A post-delete HEAD returned HTTP 403 with the EC2 role's limited permissions. The bucket owner can independently verify absence using the run prefix and separate probe key in [[15-Deployment-Plan]]. Public backend exposure and website form integration remain pending. One-day RDS backup retention limits recovery, and Mumbai access and cutover remain pending.
 
 ## Resolved pre-commit findings
 

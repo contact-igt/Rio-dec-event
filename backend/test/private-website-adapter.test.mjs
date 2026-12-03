@@ -1,0 +1,631 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, sep } from "node:path";
+import { test } from "node:test";
+import { PrismaPg } from "@prisma/adapter-pg";
+import pg from "pg";
+import sharp from "sharp";
+import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
+import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
+import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
+import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
+import {
+  createPrivateWebsiteAdapterApp,
+  resolvePrivateWebsiteAdapterConfiguration,
+} from "../src/private-website-adapter.ts";
+
+const token = randomBytes(32).toString("base64url");
+const fixture = {
+  fullName: "RIO Synthetic Participant",
+  relation: "RIO Synthetic Relation",
+  age: 30,
+  whatsapp: "+12025550100",
+  locality: "RIO Test Locality",
+  address: "RIO Test Address",
+  accepted: true,
+  eligible: true,
+};
+
+async function listen(t, app) {
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))));
+  await once(server, "listening");
+  const { port } = server.address();
+  return { port, origin: `http://127.0.0.1:${port}` };
+}
+
+test("adapter configuration fails closed and rejects unsafe ports, origins, and tokens", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "rio-adapter-cfg-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "index.html"), "<!doctype html><html><body>ok</body></html>");
+  await writeFile(join(dir, ".env"), "SECRET=nope");
+  const tokenFile = join(dir, "operator-token");
+  await writeFile(tokenFile, `${token}\n`, { mode: 0o600 });
+
+  const valid = {
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    RIO_PRIVATE_ADAPTER_PORT: "4300",
+    RIO_PRIVATE_API_BASE_URL: "http://127.0.0.1:4401",
+    RIO_PRIVATE_OPERATOR_TOKEN: token,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+  };
+
+  assert.equal(resolvePrivateWebsiteAdapterConfiguration(valid).port, 4300);
+  assert.equal(
+    resolvePrivateWebsiteAdapterConfiguration({
+      ...valid,
+      RIO_PRIVATE_OPERATOR_TOKEN: undefined,
+      RIO_PRIVATE_OPERATOR_TOKEN_FILE: tokenFile,
+    }).operatorToken,
+    token,
+  );
+
+  for (const overrides of [
+    { ENABLE_PRIVATE_WEBSITE_ADAPTER: "false" },
+    { ENABLE_PRIVATE_WEBSITE_ADAPTER: undefined },
+    { RIO_PRIVATE_ADAPTER_PORT: "4000" },
+    { RIO_PRIVATE_ADAPTER_PORT: "4001" },
+    { RIO_PRIVATE_ADAPTER_PORT: "4401" },
+    { RIO_PRIVATE_ADAPTER_PORT: "0" },
+    { RIO_PRIVATE_API_BASE_URL: "https://127.0.0.1:4401" },
+    { RIO_PRIVATE_API_BASE_URL: "http://example.com:4401" },
+    { RIO_PRIVATE_API_ORIGIN: "https://example.com" },
+    { RIO_PRIVATE_OPERATOR_TOKEN: "not-valid-token" },
+    { RIO_PRIVATE_OPERATOR_TOKEN: token, RIO_PRIVATE_OPERATOR_TOKEN_FILE: tokenFile },
+    { RIO_PRIVATE_OPERATOR_TOKEN: undefined },
+    { RIO_PRIVATE_WEBSITE_STATIC_DIR: join(dir, "missing") },
+  ]) {
+    assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...valid, ...overrides }));
+  }
+});
+
+test("adapter enforces same-origin security, keeps tokens server-side, and supports safe retry without duplicate registration", async (t) => {
+  const staticDir = await mkdtemp(join(tmpdir(), "rio-adapter-static-"));
+  t.after(() => rm(staticDir, { recursive: true, force: true }));
+  await writeFile(join(staticDir, "index.html"), "<!doctype html><html><body>RIO Static Form</body></html>");
+  await writeFile(join(staticDir, ".secret"), "hidden");
+  await mkdir(join(staticDir, "assets"));
+  await writeFile(join(staticDir, "assets", "app.js"), "console.log('static');");
+
+  const upstreamOrigin = "http://127.0.0.1:4401";
+  const roundId = randomUUID();
+  let expiresAt = Date.now() + 60_000;
+  let registrations = 0;
+  const participants = new Map();
+  const submissionsStore = new Map();
+  const objects = new Map();
+  let failNextVerification = false;
+
+  const pngA = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#303573" } }).png().toBuffer();
+  const pngB = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#456955" } }).png().toBuffer();
+  const jpegA = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#94522d" } }).jpeg().toBuffer();
+
+  const mockParticipants = {
+    async create({ data }) {
+      if (participants.has(data.whatsapp)) {
+        throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+          code: "P2002",
+          clientVersion: "7.10.1",
+        });
+      }
+      registrations++;
+      const row = { id: randomUUID(), ...data };
+      participants.set(data.whatsapp, row);
+      participants.set(data.publicId, row);
+      return { publicId: data.publicId };
+    },
+    async findUnique({ where }) {
+      return participants.get(where.whatsapp ?? where.publicId) ?? null;
+    },
+  };
+
+  // Use a lightweight upstream Express handler matching private-registration-server + privatePhotoRoutes
+  const fakeSubmissions = {
+    async checkParticipant(publicId) {
+      if (!participants.has(publicId)) {
+        const { PrivatePhotoError } = await import("../src/private-photo-submissions.ts");
+        throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
+      }
+      return participants.get(publicId).id;
+    },
+    async submit(participantRef, requestId, photos) {
+      const { PrivatePhotoError } = await import("../src/private-photo-submissions.ts");
+      if (!participants.has(participantRef)) throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
+      const publicId = `RIO-DEMO-${requestId}`;
+      const existing = submissionsStore.get(publicId);
+      if (existing?.status === "SUBMITTED") return { publicId, created: false };
+
+      const mainPhoto = photos.find((p) => p.kind === "MAIN");
+      for (const entry of submissionsStore.values()) {
+        if (entry.participantRef === participantRef && entry.status === "SUBMITTED" &&
+            entry.mainSha === mainPhoto.sha256 && entry.publicId !== publicId) {
+          throw new PrivatePhotoError(409, "DUPLICATE_KOLAM");
+        }
+      }
+      const submittedCount = [...submissionsStore.values()].filter(
+        (entry) => entry.participantRef === participantRef && entry.status === "SUBMITTED",
+      ).length;
+      if (submittedCount >= 2 && !existing) throw new PrivatePhotoError(409, "WEEKLY_LIMIT_REACHED");
+
+      submissionsStore.set(publicId, {
+        publicId,
+        participantRef,
+        status: "RESERVED",
+        mainSha: mainPhoto.sha256,
+      });
+
+      if (failNextVerification) {
+        failNextVerification = false;
+        throw new PrivatePhotoError(503, "UPLOAD_UNAVAILABLE");
+      }
+
+      for (const photo of photos) {
+        objects.set(`${publicId}/${photo.kind}`, photo);
+      }
+      submissionsStore.set(publicId, {
+        publicId,
+        participantRef,
+        status: "SUBMITTED",
+        mainSha: mainPhoto.sha256,
+      });
+      return { publicId, created: true };
+    },
+    async reconcileExpired() { return 0; },
+  };
+
+  const upstreamApp = createPrivateRegistrationApp(
+    mockParticipants,
+    { token, fixtures: new Set([fixture.whatsapp, "+12025550101"]), expiresAt },
+    () => Date.now(),
+    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now }),
+  );
+  const upstream = await listen(t, upstreamApp);
+
+  const adapter = createPrivateWebsiteAdapterApp({
+    upstreamBaseUrl: upstream.origin,
+    upstreamOrigin,
+    operatorToken: token,
+    staticDir,
+  });
+  const local = await listen(t, adapter.app);
+  adapter.setListeningPort(local.port);
+
+  // Static serving & security headers
+  const indexRes = await fetch(`${local.origin}/`);
+  assert.equal(indexRes.status, 200);
+  assert.equal(indexRes.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(indexRes.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(indexRes.headers.get("x-frame-options"), "DENY");
+  const indexHtml = await indexRes.text();
+  assert.ok(!indexHtml.includes(token));
+  assert.equal((await fetch(`${local.origin}/.secret`)).status, 404);
+  assert.equal((await fetch(`${local.origin}/api/unknown`)).status, 404);
+
+  // Status endpoint and cross-site blocks
+  const statusRes = await fetch(`${local.origin}/api/private-test/status`);
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.headers.get("cache-control"), "no-store");
+  assert.equal(statusRes.headers.get("access-control-allow-origin"), null);
+  assert.deepEqual(await statusRes.json(), { enabled: true });
+
+  assert.equal((await fetch(`${local.origin}/api/private-test/status`, {
+    headers: { "Sec-Fetch-Site": "cross-site" },
+  })).status, 403);
+
+  assert.equal((await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "http://evil.example" },
+    body: JSON.stringify(fixture),
+  })).status, 403);
+
+  // Non-fixture synthetic rejection
+  const nonFixture = await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: local.origin },
+    body: JSON.stringify({ ...fixture, fullName: "Wrong Name" }),
+  });
+  assert.equal(nonFixture.status, 422);
+  assert.equal((await nonFixture.json()).code, "SYNTHETIC_FIXTURE_REQUIRED");
+  assert.equal(registrations, 0);
+
+  // Valid registration via adapter
+  const regRes = await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: local.origin },
+    body: JSON.stringify(fixture),
+  });
+  assert.equal(regRes.status, 201);
+  const { publicId } = await regRes.json();
+  assert.match(publicId, /^RIO-[0-9a-f-]{36}$/);
+  assert.equal(registrations, 1);
+
+  const dupReg = await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: local.origin },
+    body: JSON.stringify(fixture),
+  });
+  assert.equal(dupReg.status, 409);
+  assert.equal((await dupReg.json()).code, "ALREADY_REGISTERED");
+  assert.equal(registrations, 1);
+
+  function buildPhotoForm({ main = pngA, mainType = "image/png", verification = jpegA, verType = "image/jpeg", ref = publicId } = {}) {
+    const fd = new FormData();
+    if (ref !== null) fd.append("publicId", ref);
+    if (main !== null) fd.append("kolam", new Blob([main], { type: mainType }), "kolam.png");
+    if (verification !== null) fd.append("verification", new Blob([verification], { type: verType }), "verification.jpg");
+    return fd;
+  }
+
+  // Input validation on submission endpoint
+  assert.equal((await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin },
+    body: buildPhotoForm(),
+  })).status, 400);
+
+  assert.equal((await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+    body: buildPhotoForm({ verification: null }),
+  })).status, 400);
+
+  assert.equal((await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+    body: buildPhotoForm({ ref: null }),
+  })).status, 400);
+
+  assert.equal((await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+    body: buildPhotoForm({ mainType: "image/gif" }),
+  })).status, 415);
+
+  assert.equal((await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+    body: buildPhotoForm({ main: pngA.subarray(0, 32) }),
+  })).status, 422);
+
+  // Simulated 503 failure on first photo upload, followed by safe retry with SAME Idempotency-Key (no re-registration)
+  const retryKey = randomUUID();
+  failNextVerification = true;
+  const failedUpload = await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": retryKey },
+    body: buildPhotoForm(),
+  });
+  assert.equal(failedUpload.status, 503);
+  const failedPayload = await failedUpload.json();
+  assert.equal(failedPayload.code, "UPLOAD_UNAVAILABLE");
+
+  const retriedUpload = await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": retryKey },
+    body: buildPhotoForm(),
+  });
+  assert.equal(retriedUpload.status, 201);
+  const uploadResult = await retriedUpload.json();
+  assert.equal(uploadResult.publicId, `RIO-DEMO-${retryKey}`);
+  assert.equal(uploadResult.participantPublicId, publicId);
+  assert.equal(registrations, 1);
+
+  // Duplicate Kolam rejected
+  const dupKolam = await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+    body: buildPhotoForm(),
+  });
+  assert.equal(dupKolam.status, 409);
+  assert.equal((await dupKolam.json()).code, "DUPLICATE_KOLAM");
+
+  // Second valid submission succeeds, third hits weekly limit
+  const secondSub = await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+    body: buildPhotoForm({ main: pngB }),
+  });
+  assert.equal(secondSub.status, 201);
+  assert.equal(registrations, 1);
+});
+
+const pgBin = process.env.RIO_PRIVATE_TEST_PG_BIN;
+test("adapter completes end-to-end registration, partial failure retry, and RDS metadata persistence on disposable PostgreSQL 17", {
+  skip: pgBin ? false : "Set RIO_PRIVATE_TEST_PG_BIN to the local PostgreSQL 17 bin directory",
+  timeout: 60_000,
+}, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "rio-adapter-pg-"));
+  const data = join(directory, "data");
+  const staticDir = join(directory, "static");
+  await mkdir(staticDir);
+  await writeFile(join(staticDir, "index.html"), "<!doctype html><html><body>ok</body></html>");
+  const passwordFile = join(directory, "bootstrap-password");
+  const password = randomBytes(32).toString("hex");
+  const role = "rio_private_photo_test";
+  const executable = (name) => join(pgBin, process.platform === "win32" ? `${name}.exe` : name);
+  const run = (name, args, stdio = "pipe") => execFileSync(executable(name), args, { stdio, timeout: 35_000 });
+  let started = false;
+  let admin;
+  let prisma;
+  t.after(async () => {
+    try {
+      await prisma?.$disconnect();
+      await admin?.end();
+    } finally {
+      if (started) run("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
+      assert.equal(dirname(directory), tmpdir());
+      assert.ok(directory.includes(`${sep}rio-adapter-pg-`));
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
+  const reservation = createServer().listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const { port: pgPort } = reservation.address();
+  await new Promise((resolve) => reservation.close(resolve));
+  await writeFile(passwordFile, password, { mode: 0o600 });
+  run("initdb", ["-D", data, "-U", "rio_test_owner", "-A", "scram-sha-256", "--pwfile", passwordFile, "--no-locale"]);
+  run("pg_ctl", ["-D", data, "-l", join(directory, "server.log"), "-o", `-h 127.0.0.1 -p ${pgPort}`, "-w", "start"], "ignore");
+  started = true;
+
+  const target = { host: "127.0.0.1", port: pgPort, database: "postgres", password, ssl: false, options: "-c search_path=public" };
+  admin = new pg.Client({ ...target, user: "rio_test_owner" });
+  await admin.connect();
+  await admin.query(await readFile(new URL("../prisma/migrations/20261202000000_initial_core/migration.sql", import.meta.url), "utf8"));
+  await admin.query(`
+    CREATE ROLE ${role} LOGIN PASSWORD '${password}';
+    GRANT CONNECT ON DATABASE postgres TO ${role};
+    GRANT USAGE ON SCHEMA public TO ${role};
+    GRANT SELECT (id, public_id, whatsapp, name, relation_name, age, email, locality, address) ON public.participants TO ${role};
+    GRANT INSERT (id, public_id, whatsapp, name, relation_name, age, email, locality, address, consent_at, created_at, updated_at)
+      ON public.participants TO ${role};
+    GRANT SELECT (id, status, opens_at, closes_at) ON public.rounds TO ${role};
+    GRANT SELECT (id, public_id, participant_id, round_id, slot, status, reservation_expires_at) ON public.submissions TO ${role};
+    GRANT INSERT (id, public_id, participant_id, round_id, slot, status, reservation_expires_at, created_at, updated_at)
+      ON public.submissions TO ${role};
+    GRANT UPDATE (status, reservation_expires_at, submitted_at, updated_at), DELETE ON public.submissions TO ${role};
+    GRANT SELECT (id, submission_id, kind, object_key, content_type, size_bytes) ON public.submission_images TO ${role};
+    GRANT INSERT (id, submission_id, kind, object_key, content_type, size_bytes, created_at, updated_at), DELETE
+      ON public.submission_images TO ${role};
+  `);
+
+  const roundId = randomUUID();
+  const nowMs = Date.now();
+  await admin.query(
+    `INSERT INTO public.rounds (id, number, opens_at, closes_at, status, updated_at)
+     VALUES ($1, 1, $2, $3, 'OPEN', $2)`,
+    [roundId, new Date(nowMs - 60_000), new Date(nowMs + 3_600_000)],
+  );
+
+  prisma = new PrismaClient({ adapter: new PrismaPg({ ...target, user: role, max: 4 }) });
+  const fixtures = new Set([fixture.whatsapp]);
+  const access = { token, fixtures, expiresAt: nowMs + 3_600_000 };
+  const upstreamOrigin = "http://127.0.0.1:4401";
+  const objects = new Map();
+  let failVerification = true;
+
+  const storage = {
+    async put(key, photo) {
+      if (failVerification && photo.kind === "VERIFICATION") {
+        failVerification = false;
+        throw new Error("Simulated transient storage outage");
+      }
+      objects.set(key, photo);
+    },
+    async remove(key) {
+      objects.delete(key);
+    },
+  };
+
+  const submissions = createPrivatePhotoSubmissions({
+    prisma,
+    storage,
+    roundId,
+    allowParticipant: ({ whatsapp }) => fixtures.has(whatsapp),
+  });
+  const backendApp = createPrivateRegistrationApp(
+    prisma.participant,
+    access,
+    Date.now,
+    privatePhotoRoutes(submissions, { ...access, roundId, origin: upstreamOrigin, now: Date.now }),
+  );
+  const backend = await listen(t, backendApp);
+
+  const adapter = createPrivateWebsiteAdapterApp({
+    upstreamBaseUrl: backend.origin,
+    upstreamOrigin,
+    operatorToken: token,
+    staticDir,
+  });
+  const local = await listen(t, adapter.app);
+  adapter.setListeningPort(local.port);
+
+  const regRes = await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: local.origin },
+    body: JSON.stringify(fixture),
+  });
+  assert.equal(regRes.status, 201);
+  const { publicId } = await regRes.json();
+
+  const png = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#303573" } }).png().toBuffer();
+  const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#94522d" } }).jpeg().toBuffer();
+  const makeForm = () => {
+    const fd = new FormData();
+    fd.append("publicId", publicId);
+    fd.append("kolam", new Blob([png], { type: "image/png" }), "kolam.png");
+    fd.append("verification", new Blob([jpeg], { type: "image/jpeg" }), "verification.jpg");
+    return fd;
+  };
+
+  const retryKey = randomUUID();
+  const firstAttempt = await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": retryKey },
+    body: makeForm(),
+  });
+  assert.equal(firstAttempt.status, 503);
+  assert.equal(objects.size, 1);
+
+  const retryAttempt = await fetch(`${local.origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { Origin: local.origin, "Idempotency-Key": retryKey },
+    body: makeForm(),
+  });
+  assert.equal(retryAttempt.status, 201);
+  const retryPayload = await retryAttempt.json();
+  assert.equal(retryPayload.publicId, `RIO-DEMO-${retryKey}`);
+  assert.equal(objects.size, 2);
+
+  const participantRows = await admin.query("SELECT public_id, whatsapp FROM public.participants");
+  assert.equal(participantRows.rowCount, 1);
+  assert.equal(participantRows.rows[0].public_id, publicId);
+
+  const imageRows = await admin.query(
+    `SELECT s.status, s.public_id, i.kind, i.object_key, i.content_type, i.size_bytes
+     FROM public.submissions s JOIN public.submission_images i ON i.submission_id = s.id
+     ORDER BY i.kind`,
+  );
+  assert.equal(imageRows.rowCount, 2);
+  for (const row of imageRows.rows) {
+    assert.equal(row.status, "SUBMITTED");
+    assert.equal(row.public_id, retryPayload.publicId);
+    assert.ok(objects.has(row.object_key));
+  }
+});
+
+test("adapter works with flexible demo mode for varied fictional participant details while enforcing weekly limits and fictional WhatsApp range", async (t) => {
+  const staticDir = await mkdtemp(join(tmpdir(), "rio-adapter-flex-"));
+  t.after(() => rm(staticDir, { recursive: true, force: true }));
+  await writeFile(join(staticDir, "index.html"), "<!doctype html><html><body>ok</body></html>");
+
+  const upstreamOrigin = "http://127.0.0.1:4401";
+  const roundId = randomUUID();
+  const expiresAt = Date.now() + 60_000;
+  const participants = new Map();
+  const submissionsStore = new Map();
+  const png1 = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#303573" } }).png().toBuffer();
+  const png2 = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#456955" } }).png().toBuffer();
+  const png3 = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#66537c" } }).png().toBuffer();
+  const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#94522d" } }).jpeg().toBuffer();
+
+  const mockParticipants = {
+    async create({ data }) {
+      if (participants.has(data.whatsapp)) {
+        throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+          code: "P2002",
+          clientVersion: "7.10.1",
+        });
+      }
+      const row = { id: randomUUID(), ...data };
+      participants.set(data.whatsapp, row);
+      participants.set(data.publicId, row);
+      return { publicId: data.publicId };
+    },
+    async findUnique({ where }) {
+      return participants.get(where.whatsapp ?? where.publicId) ?? null;
+    },
+  };
+
+  const fakeSubmissions = {
+    async checkParticipant(publicId) {
+      const p = participants.get(publicId);
+      if (!p) {
+        const { PrivatePhotoError } = await import("../src/private-photo-submissions.ts");
+        throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
+      }
+      return p.id;
+    },
+    async submit(participantRef, requestId, photos) {
+      const { PrivatePhotoError } = await import("../src/private-photo-submissions.ts");
+      const publicId = `RIO-DEMO-${requestId}`;
+      const mainPhoto = photos.find((p) => p.kind === "MAIN");
+      for (const entry of submissionsStore.values()) {
+        if (entry.participantRef === participantRef && entry.mainSha === mainPhoto.sha256) {
+          throw new PrivatePhotoError(409, "DUPLICATE_KOLAM");
+        }
+      }
+      const count = [...submissionsStore.values()].filter((e) => e.participantRef === participantRef).length;
+      if (count >= 2) throw new PrivatePhotoError(409, "WEEKLY_LIMIT_REACHED");
+      submissionsStore.set(publicId, { publicId, participantRef, mainSha: mainPhoto.sha256 });
+      return { publicId, created: true };
+    },
+    async reconcileExpired() { return 0; },
+  };
+
+  const upstreamApp = createPrivateRegistrationApp(
+    mockParticipants,
+    { token, fixtures: new Set(), expiresAt, flexibleSynthetic: true },
+    () => Date.now(),
+    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now }),
+  );
+  const upstream = await listen(t, upstreamApp);
+
+  const adapter = createPrivateWebsiteAdapterApp({
+    upstreamBaseUrl: upstream.origin,
+    upstreamOrigin,
+    operatorToken: token,
+    staticDir,
+  });
+  const local = await listen(t, adapter.app);
+  adapter.setListeningPort(local.port);
+
+  // Real number outside +120255501xx rejected
+  const nonFictional = await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: local.origin },
+    body: JSON.stringify({
+      fullName: "Kavya Demo",
+      relation: "Ramesh Demo",
+      age: 27,
+      whatsapp: "+919876543210",
+      locality: "Madurai South",
+      address: "18 Fictional Colony",
+      accepted: true,
+      eligible: true,
+    }),
+  });
+  assert.equal(nonFictional.status, 422);
+  assert.equal((await nonFictional.json()).code, "SYNTHETIC_FIXTURE_REQUIRED");
+
+  // Varied fictional details in +120255501xx accepted
+  const regRes = await fetch(`${local.origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: local.origin },
+    body: JSON.stringify({
+      fullName: "Kavya Demo",
+      relation: "Ramesh Demo",
+      age: 27,
+      whatsapp: "+12025550173",
+      email: "kavya.demo@example.com",
+      locality: "Madurai South",
+      address: "18 Fictional Colony",
+      accepted: true,
+      eligible: true,
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const { publicId } = await regRes.json();
+
+  const submitWith = (mainBuf) => {
+    const fd = new FormData();
+    fd.append("publicId", publicId);
+    fd.append("kolam", new Blob([mainBuf], { type: "image/png" }), "kolam.png");
+    fd.append("verification", new Blob([jpeg], { type: "image/jpeg" }), "verif.jpg");
+    return fetch(`${local.origin}/api/private-test/submissions`, {
+      method: "POST",
+      headers: { Origin: local.origin, "Idempotency-Key": randomUUID() },
+      body: fd,
+    });
+  };
+  assert.equal((await submitWith(png1)).status, 201);
+  assert.equal((await submitWith(png2)).status, 201);
+  const third = await submitWith(png3);
+  assert.equal(third.status, 409);
+  assert.equal((await third.json()).code, "WEEKLY_LIMIT_REACHED");
+});

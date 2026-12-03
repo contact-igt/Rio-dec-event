@@ -1,0 +1,197 @@
+import { randomUUID } from "node:crypto";
+import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
+import { privatePhotoKey, privatePhotoPrefix, type PrivatePhotoStorage, type SubmissionPhoto } from "./private-photo-storage.js";
+
+const reservationLifetimeMs = 2 * 60_000;
+const demoSubmissionPrefix = "RIO-DEMO-";
+const transactionOptions = { maxWait: 3000, timeout: 30000 };
+
+export type DemoParticipant = {
+  name: string;
+  relationName: string;
+  age: number;
+  whatsapp: string;
+  email: string | null;
+  locality: string;
+  address: string;
+};
+
+export class PrivatePhotoError extends Error {
+  constructor(readonly status: number, readonly code: string) {
+    super(code);
+  }
+}
+
+export function createPrivatePhotoSubmissions({
+  prisma, storage, roundId, allowParticipant, now = Date.now,
+}: {
+  prisma: PrismaClient;
+  storage: PrivatePhotoStorage;
+  roundId: string;
+  allowParticipant: (participant: DemoParticipant) => boolean;
+  now?: () => number;
+}) {
+  async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
+    const participant = await db.participant.findUnique({
+      where: { publicId },
+      select: { id: true, name: true, relationName: true, age: true, whatsapp: true,
+        email: true, locality: true, address: true },
+    });
+    if (!participant || !allowParticipant(participant)) throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
+    return participant.id;
+  }
+
+  async function requireOpenRound(db: Prisma.TransactionClient) {
+    const at = new Date(now()).toISOString();
+    const round = await db.$queryRaw<{ id: string }[]>`
+      SELECT current_round.id FROM public.rounds AS current_round
+      WHERE current_round.id = ${roundId}::uuid AND current_round.status = 'OPEN'
+        AND current_round.opens_at <= ${at}::timestamptz AND current_round.closes_at > ${at}::timestamptz
+        AND NOT EXISTS (
+          SELECT 1 FROM public.rounds AS other_round
+          WHERE other_round.id <> current_round.id AND other_round.status = 'OPEN'
+            AND other_round.opens_at <= ${at}::timestamptz AND other_round.closes_at > ${at}::timestamptz
+        )
+    `;
+    if (!round.length) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+  }
+
+  async function lockSlotSet(db: Prisma.TransactionClient, participantId: string) {
+    await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-private-uploads:${roundId}:${participantId}`}, 0))::text AS locked`;
+  }
+
+  function manifest(submissionId: string, photos: readonly SubmissionPhoto[]) {
+    return photos.map((photo) => ({
+      submissionId, kind: photo.kind, objectKey: privatePhotoKey(roundId, submissionId, photo),
+      contentType: photo.contentType, sizeBytes: photo.body.length,
+    }));
+  }
+
+  async function reserve(publicId: string, participantId: string, photos: readonly SubmissionPhoto[]) {
+    return prisma.$transaction(async (db) => {
+      await lockSlotSet(db, participantId);
+      const existing = await db.submission.findUnique({
+        where: { publicId },
+        select: { id: true, participantId: true, roundId: true, status: true, reservationExpiresAt: true,
+          images: { select: { kind: true, objectKey: true, contentType: true, sizeBytes: true } } },
+      });
+      if (existing) {
+        const expected = manifest(existing.id, photos);
+        const equal = existing.images.length === expected.length && expected.every((image) =>
+          existing.images.some((stored) => stored.kind === image.kind && stored.objectKey === image.objectKey &&
+            stored.contentType === image.contentType && stored.sizeBytes === image.sizeBytes));
+        if (existing.participantId !== participantId || existing.roundId !== roundId || !equal) {
+          throw new PrivatePhotoError(409, "UPLOAD_KEY_CONFLICT");
+        }
+        return existing.id;
+      }
+
+      await requireOpenRound(db);
+      const used = await db.submission.findMany({ where: { participantId, roundId }, select: { slot: true } });
+      const slot = [1, 2].find((candidate) => used.every((item) => item.slot !== candidate));
+      if (!slot) throw new PrivatePhotoError(409, "WEEKLY_LIMIT_REACHED");
+      const mainPhoto = photos.find((photo) => photo.kind === "MAIN");
+      if (!mainPhoto || photos.length !== 2 || !photos.some((photo) => photo.kind === "VERIFICATION")) {
+        throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
+      }
+      const duplicate = await db.submission.findFirst({
+        where: { participantId, roundId, images: { some: {
+          kind: "MAIN", objectKey: { contains: `/main-${mainPhoto.sha256}.` },
+        } } },
+        select: { id: true },
+      });
+      if (duplicate) throw new PrivatePhotoError(409, "DUPLICATE_KOLAM");
+      const id = randomUUID();
+      await db.submission.create({
+        data: { id, publicId, participantId, roundId, slot,
+          reservationExpiresAt: new Date(now() + reservationLifetimeMs) },
+        select: { id: true },
+      });
+      await db.submissionImage.createMany({ data: manifest(id, photos) });
+      return id;
+    }, transactionOptions);
+  }
+
+  async function submit(participantRef: string, requestId: string, photos: readonly SubmissionPhoto[], grantEndsAt: number) {
+    function requireActiveGrant() {
+      if (now() >= grantEndsAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
+    }
+    requireActiveGrant();
+    const participantId = await eligibleParticipant(prisma, participantRef);
+    const publicId = demoSubmissionPrefix + requestId;
+    let id: string;
+    try {
+      requireActiveGrant();
+      id = await reserve(publicId, participantId, photos);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new PrivatePhotoError(409, "UPLOAD_KEY_CONFLICT");
+      }
+      throw error;
+    }
+
+    // Commit the manifest before any external write so interrupted uploads remain discoverable.
+    return prisma.$transaction(async (db) => {
+      await lockSlotSet(db, participantId);
+      requireActiveGrant();
+      const entry = await db.submission.findUnique({
+        where: { id }, select: { status: true, reservationExpiresAt: true },
+      });
+      if (entry?.status === "SUBMITTED") return { publicId, created: false };
+      if (!entry?.reservationExpiresAt || entry.reservationExpiresAt.getTime() <= now()) {
+        throw new PrivatePhotoError(409, "RESERVATION_EXPIRED");
+      }
+      await requireOpenRound(db);
+      for (const photo of photos) {
+        requireActiveGrant();
+        await storage.put(privatePhotoKey(roundId, id, photo), photo);
+      }
+      await requireOpenRound(db);
+      requireActiveGrant();
+      if (entry.reservationExpiresAt.getTime() <= now()) throw new PrivatePhotoError(409, "RESERVATION_EXPIRED");
+      await db.submission.update({
+        where: { id }, data: { status: "SUBMITTED", submittedAt: new Date(now()), reservationExpiresAt: null },
+        select: { id: true },
+      });
+      return { publicId, created: true };
+    }, transactionOptions);
+  }
+
+  async function reconcileExpired() {
+    const expired = await prisma.submission.findMany({
+      where: { roundId, status: "RESERVED", reservationExpiresAt: { lte: new Date(now()) },
+        publicId: { startsWith: demoSubmissionPrefix } },
+      select: { id: true, participantId: true },
+      orderBy: { reservationExpiresAt: "asc" },
+      take: 5,
+    });
+    let failed = 0;
+    for (const stale of expired) {
+      try {
+        await prisma.$transaction(async (db) => {
+          await lockSlotSet(db, stale.participantId);
+          const entry = await db.submission.findUnique({
+            where: { id: stale.id },
+            select: { status: true, reservationExpiresAt: true, images: { select: { kind: true, objectKey: true } } },
+          });
+          if (entry?.status !== "RESERVED" || !entry.reservationExpiresAt ||
+              entry.reservationExpiresAt.getTime() > now()) return;
+          const prefix = `${privatePhotoPrefix}/${roundId}/${stale.id}/`;
+          if (entry.images.length !== 2 || entry.images.some(({ kind, objectKey }) =>
+            !objectKey.startsWith(prefix) ||
+            !new RegExp(`^${kind.toLowerCase()}-[a-f0-9]{64}\\.(jpg|png)$`).test(objectKey.slice(prefix.length)))) {
+            throw new Error("Unexpected private photo manifest");
+          }
+          for (const image of entry.images) await storage.remove(image.objectKey);
+          await db.submissionImage.deleteMany({ where: { submissionId: stale.id } });
+          await db.submission.deleteMany({ where: { id: stale.id, status: "RESERVED" } });
+        }, transactionOptions);
+      } catch {
+        failed++;
+      }
+    }
+    return failed;
+  }
+
+  return { checkParticipant: (publicId: string) => eligibleParticipant(prisma, publicId), submit, reconcileExpired };
+}
