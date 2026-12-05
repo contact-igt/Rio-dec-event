@@ -112,3 +112,8 @@ The live registration, RDS and S3 checks passed before 17:00 IST. Both applicati
 ## 2026-12-05 — Vercel admin production preparation
 
 **Implemented — Awaiting Review.** Hosted Next proxy configuration, gateway authentication, permanent Sydney reader profile, dedicated image-role validation and systemd template are prepared. Local registration, the public-disabled build, stable admin authentication and PostgreSQL/S3 data model remain preserved. The read-only EC2 check found only loopback listeners on the existing HTTP ports and no HTTPS gateway or permanent service. Company ingress and durable credentials require approved activation before the user deploys Vercel. See [[14-Testing-Plan]], [[15-Deployment-Plan]] and [[21-Development-Log]].
+
+
+## 2026-12-05 — GitHub delivery
+
+The tested implementation commit is $base. Both GitHub branches, feature/admin-panel and development, were verified at this commit before the documentation-only delivery record. Development advanced by fast-forward. Production gateway configuration and the manual Vercel deployment are pending.

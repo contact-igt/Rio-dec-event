@@ -556,3 +556,8 @@ Removed the validity and eligibility gates from the button's disabled condition 
 Added the Vercel server-only HTTPS upstream configuration, exact-origin checks, backend gateway bearer guard, permanent read-only Sydney role profile, dedicated STS image-read role and a systemd boot/recovery template. Preserved existing registration limits, returning proof, public-disabled paths and demo startup. See [[15-Deployment-Plan]] for exact project settings, protected credential setup, remaining approvals and cutover prerequisites.
 
 Prisma, backend type checks and build, 32 backend tests, two admin upstream tests, frontend and admin lint, type checks and builds passed. The browser checks passed on the running private registration adapter with controlled responses and against disposable PostgreSQL/admin fixture data. The gateway fixture returned 401 for an anonymous HTTPS request. The EC2 inspection was read-only and confirmed the temporary admin unit is active on loopback and has no approved HTTPS gateway. No Vercel deployment or AWS activation was performed. The approved Git branches are `feature/admin-panel` and `development` on `rio` and the fetched development base was `fee08e3f12c6a870a0d408de9faff9627d304f4e`.
+
+
+## 2026-12-05 — GitHub delivery
+
+The tested implementation commit is $base. Both GitHub branches, feature/admin-panel and development, were verified at this commit before the documentation-only delivery record. Development advanced by fast-forward. Production gateway configuration and the manual Vercel deployment are pending.
