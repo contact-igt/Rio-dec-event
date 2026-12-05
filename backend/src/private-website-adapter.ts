@@ -10,6 +10,7 @@ const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
+const approvedIpGateway = "https://13.239.85.156";
 const maximumPhotoBytes = 5 * 1024 * 1024;
 const maximumMultipartBytes = 11 * 1024 * 1024;
 
@@ -134,7 +135,8 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     if (!workflow || !indianMobiles || port !== defaultPort || upstreamBaseUrl !== "http://127.0.0.1:4001" ||
         upstreamOrigin !== defaultUpstreamBaseUrl || !gatewayTokenFile || !isAbsolute(gatewayTokenFile) ||
         origin.origin !== gatewayOrigin || origin.protocol !== "https:" || site.protocol !== "https:" ||
-        origin.port || site.port || !dnsName.test(origin.hostname) || !dnsName.test(site.hostname) || origin.origin === site.origin) {
+        origin.port || site.port || (gatewayOrigin !== approvedIpGateway && !dnsName.test(origin.hostname)) ||
+        !dnsName.test(site.hostname) || origin.origin === site.origin) {
       throw new Error("Invalid hosted registration adapter configuration");
     }
     const token = readRdsFile(gatewayTokenFile).replace(/\r?\n$/, "");

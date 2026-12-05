@@ -226,3 +226,7 @@ Use the existing read-only admin API shapes and screens with a separate fixture 
 ## 2026-12-05 — Fictional admin demo dates and contact numbers
 
 The user authorized historical-only fixture activity through December 5, 2026, and masked fictional Indian WhatsApp values. Use a separate demonstration history for the sample entries and keep the actual competition schedule. Preserve the existing fictional-data banner and sample names.
+
+## 2026-12-05 — Use the existing public IP as the demo gateway
+
+Pin the exact Sydney public IPv4 for gateway upstreams, preserving separate HTTPS DNS allowlists for browser origins. Terminate TLS on existing EC2 with an automatically renewed Let's Encrypt IP certificate. Keep the other ports private. The existing address can change on stop/start, so coordinate reissuance and an allowlist update if AWS changes it.

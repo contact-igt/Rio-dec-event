@@ -1,4 +1,7 @@
-export function httpsOrigin(value: string | undefined) {
+const approvedIpGateway = "https://13.239.85.156";
+
+export function httpsOrigin(value: string | undefined, allowApprovedIp = false) {
+  if (allowApprovedIp && value === approvedIpGateway) return value;
   const url = new URL(value ?? "");
   if (url.protocol !== "https:" || url.origin !== value || url.port ||
       !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(url.hostname) ||
@@ -23,7 +26,7 @@ export function resolveAdminUpstream(environment: NodeJS.ProcessEnv) {
     throw new Error("Invalid hosted admin deployment");
   }
   const siteOrigin = httpsOrigin(environment.RIO_ADMIN_SITE_ORIGIN);
-  const backendOrigin = httpsOrigin(environment.RIO_ADMIN_UPSTREAM_ORIGIN);
+  const backendOrigin = httpsOrigin(environment.RIO_ADMIN_UPSTREAM_ORIGIN, true);
   const token = environment.RIO_ADMIN_PROXY_TOKEN;
   if (siteOrigin === backendOrigin || !token || !/^[a-f0-9]{64}$/.test(token)) {
     throw new Error("Invalid hosted admin upstream configuration");

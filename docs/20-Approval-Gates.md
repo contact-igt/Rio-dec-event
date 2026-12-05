@@ -129,3 +129,7 @@ The user authorized restoring a secure fictional-data admin demo, local producti
 ## 2026-12-05 — Standalone fixture correction approved
 
 Approval covers standalone data, targeted tests and delivery to `rio/feature/admin-panel` and `rio/development`. Keep the existing competition start date, UI, authentication and AWS integration.
+
+## 2026-12-05 — EC2 IP gateway approved
+
+The user confirmed both existing Vercel apps are under Invictus Global Tech Pro and approved ingress TCP 80 and 443, free Nginx/Certbot configuration and integration preparation on the existing public IP. No new AWS resource, paid service, Free Plan upgrade, Elastic IP, domain or agent-initiated Vercel deployment is authorized. The public competition registration and downstream features remain gated.

@@ -1303,3 +1303,23 @@ try {
 Save the variables, deploy the admin project manually and open `/login` at its assigned HTTPS origin. Verify the dashboard identifies fictional demo data, the members list shows sample names, an entry shows both sample photos, and logout returns to login. To rotate credentials, generate and replace both secrets and redeploy. The currently deployed version keeps its original variables until replaced. Use the deployment controls to retire older demo deployments if necessary.
 
 The demo uses 30-minute signed, host-only, Secure, HttpOnly, SameSite=Strict cookies and requires the exact configured Origin for login and logout. Sign-in throttling is per warm instance. Logout clears the browser cookie. A copied cookie can remain valid until its expiry. Deploying a new verifier or session key invalidates previous cookies on the new deployment. Fixture records only are served by this mode. Sample photo files are the existing credited public assets. The AWS-backed profile retains its existing authentication and storage.
+
+## 2026-12-05 — IP-only HTTPS gateway on existing Sydney EC2
+
+The user approved the existing public IPv4 `13.239.85.156`, ingress TCP 80 and 443 on the EC2 web security group and a free Let's Encrypt IP certificate. Both Vercel projects use the existing Invictus Global Tech Pro team. Keep the AWS Free Plan and existing RDS, S3, instance and public registration profile. No Elastic IP, domain, paid service or Vercel deployment is required for gateway preparation.
+
+The Nginx HTTP and HTTPS templates are under `backend/deploy/rio-ip-acme.nginx.conf` and `backend/deploy/rio-ip-gateway.nginx.conf`. The HTTP site serves only the ACME challenge webroot. The HTTPS template routes only the hosted admin and approved registration API paths, keeps multipart requests on EC2 and applies upload size, rate and concurrency limits. Activate the HTTPS routes only after the hosted services pass their gateway authentication checks. The old laptop services are unsuitable for direct HTTPS forwarding.
+
+The instance's application role has no EC2 security-group management permission. An authorized console operator must add TCP 80 and 443 from `0.0.0.0/0` to the existing `rio-backend-sg` in Sydney. Preserve the SSH rule and the attached `ec2-rds-1` and `ec2-rds-2` rules. Verify renewal and IP matching after ingress opens.
+
+```bash
+sudo /snap/bin/certbot certonly --dry-run --non-interactive --agree-tos \
+  --register-unsafely-without-email --preferred-profile shortlived --webroot \
+  --webroot-path /var/www/rio-acme --cert-name rio-demo-ip --ip-address 13.239.85.156
+```
+
+Repeat without `--dry-run` for trusted issuance. Check `snap.certbot.renew.timer` and run `sudo /snap/bin/certbot renew --cert-name rio-demo-ip --dry-run --run-deploy-hooks`. The installed deploy hook runs `nginx -t` and reloads Nginx. Use the real certificate's `fullchain.pem` and `privkey.pem` under `/etc/letsencrypt/live/rio-demo-ip/`. Verify the IP SAN and trust chain using an external HTTPS request with standard trust settings. The addresses of the upstream services remain on loopback. The certificate lifetime is 160 hours. If the auto-assigned IP changes, update the reviewed exact IP allowlist, certificate and environment origins together. See [Certbot IP certificates](https://letsencrypt.org/2026/03/11/shorter-certs-certbot) and [renewal behavior](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates).
+
+The exact approved gateway value for `RIO_ADMIN_UPSTREAM_ORIGIN`, `RIO_REGISTRATION_UPSTREAM_ORIGIN` and EC2 `RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN` is `https://13.239.85.156`. Keep the Vercel browser origins separately configured with the actual registration and admin project URLs. Set the other Production values in the Vercel table above. The server-only proxy tokens are staged at `/etc/rio-kolam/admin-live/proxy-token` and `/etc/rio-kolam/demo-website/proxy-token` in mode 0600. The authorized owner can transfer each token from protected storage into its corresponding Vercel secret through the company secure credential workflow. Do not copy secret values to chat or store them in Git.
+
+Before cutover, confirm the existing private IAM permissions and required database roles. The read-only STS readiness probe could not assume the dedicated hosted admin S3 reader role. Keep the local demonstration available until all checks pass. Confirm the two actual Vercel origins, test the gateway on EC2, then deploy in Vercel manually. Retain the baseline service on port 4000 and the existing public registration setting.

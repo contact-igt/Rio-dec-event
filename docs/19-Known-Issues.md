@@ -52,3 +52,7 @@ A read-only EC2 inspection found no HTTPS listener on port 443 and no installed 
 ## 2026-12-05 — Hosted client demo cutover
 
 The replacement admin verifier is staged. Both client URLs and AWS integration acceptance remain blocked by the approved gateway hostname, ingress/TLS configuration, dedicated AWS access and manual Vercel deployment. Existing Stage E remains separate.
+
+## 2026-12-05 — EC2 IP gateway cutover blockers
+
+The EC2 role is denied security-group inspection and the external ACME HTTP endpoint timed out. The owner must apply the approved two IPv4 rules to `rio-backend-sg`. Hosted service activation additionally needs the precise Vercel origins, approved database credentials and verified access to the dedicated hosted admin S3 reader role. Keep the HTTPS proxy disabled until the hosted authentication gates are verified.

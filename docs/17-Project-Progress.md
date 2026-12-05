@@ -131,3 +131,7 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-05 — Standalone demo fixture correction
 
 **Implemented — Awaiting Review.** Standalone sample registrations run from November 18 to 26, and sample submissions appear on November 28 and December 5, 2026, in IST. Fictional WhatsApp values use visibly masked +91 numbers. The competition start remains December 16, 2026, IST. See [[21-Development-Log]] for validation and scope.
+
+## 2026-12-05 — EC2 IP HTTPS gateway preparation
+
+**Implemented in part — Awaiting Review.** On existing Sydney EC2, Nginx and Certbot 5.10.0 are installed. The challenge-only HTTP site, enabled renewal timer and reload hook are verified. Baseline health and loopback listeners remain available. The app code accepts the exact approved upstream IP and the HTTPS template passed syntax validation. Public port 80 still timed out at the last check. Ingress, trusted certificate and live backend cutover are pending. See [[15-Deployment-Plan]].

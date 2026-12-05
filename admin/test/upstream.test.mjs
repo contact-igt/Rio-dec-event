@@ -20,6 +20,8 @@ test("hosted admin requires separate exact HTTPS origins and a server credential
   assert.deepEqual(resolveAdminUpstream(config), {
     base: "https://gateway.example.test/api/admin", siteOrigin: "https://admin.example.test", authorization: `Bearer ${token}`,
   });
+  assert.equal(resolveAdminUpstream({ ...config, RIO_ADMIN_UPSTREAM_ORIGIN: "https://13.239.85.156" }).base,
+    "https://13.239.85.156/api/admin");
   for (const overrides of [
     { VERCEL_ENV: "preview" }, { VERCEL_ENV: undefined }, { RIO_ADMIN_DEPLOYMENT: undefined },
     { RIO_ADMIN_PROXY_TOKEN: "" }, { RIO_ADMIN_PROXY_TOKEN: token.toUpperCase() },
@@ -27,6 +29,8 @@ test("hosted admin requires separate exact HTTPS origins and a server credential
     { RIO_ADMIN_UPSTREAM_ORIGIN: config.RIO_ADMIN_SITE_ORIGIN },
     { RIO_ADMIN_UPSTREAM_ORIGIN: "http://gateway.example.test" },
     { RIO_ADMIN_UPSTREAM_ORIGIN: "https://127.0.0.1" }, { RIO_ADMIN_UPSTREAM_ORIGIN: "https://app.localhost" },
+    { RIO_ADMIN_UPSTREAM_ORIGIN: "https://13.239.85.157" }, { RIO_ADMIN_UPSTREAM_ORIGIN: "https://13.239.85.156:443" },
+    { RIO_ADMIN_SITE_ORIGIN: "https://13.239.85.156" }, { RIO_ADMIN_UPSTREAM_ORIGIN: "https://0x0def559c" },
     { RIO_ADMIN_UPSTREAM_ORIGIN: "https://gateway.example.test:4002" },
     { RIO_ADMIN_UPSTREAM_ORIGIN: "https://user@gateway.example.test" },
     { RIO_ADMIN_UPSTREAM_ORIGIN: "https://gateway.example.test/api/admin" },

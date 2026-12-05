@@ -106,6 +106,24 @@ test("adapter configuration fails closed and rejects unsafe ports, origins, and 
     }).operatorToken,
     token,
   );
+  const gatewayTokenFile = join(dir, "gateway-token");
+  const returningKeyFile = join(dir, "returning-key");
+  await writeFile(gatewayTokenFile, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
+  await writeFile(returningKeyFile, `${randomBytes(32).toString("base64url")}\n`, { mode: 0o600 });
+  const hosted = {
+    ...valid, ...workflow,
+    RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+    RIO_PRIVATE_API_BASE_URL: "http://127.0.0.1:4001",
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://registration.example.invalid",
+    RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN: "https://13.239.85.156",
+    RIO_PRIVATE_WEBSITE_GATEWAY_TOKEN_FILE: gatewayTokenFile,
+    RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE: returningKeyFile,
+  };
+  assert.equal(resolvePrivateWebsiteAdapterConfiguration(hosted).hosted.gatewayOrigin, "https://13.239.85.156");
+  for (const RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN of ["https://127.0.0.1", "https://13.239.85.157", "https://13.239.85.156:443", "http://13.239.85.156"]) {
+    assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...hosted, RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN }));
+  }
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...hosted, RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://13.239.85.156" }));
 
   for (const overrides of [
     { ENABLE_PRIVATE_WEBSITE_ADAPTER: "false" },

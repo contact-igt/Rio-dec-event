@@ -580,3 +580,11 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 
 - Updated `admin/lib/demo-data.ts` with November 18–26 registrations, November 28 and December 5 submissions, and masked +91 demo contact values. Kept the existing sample names, fictional-data banner and December 16 competition start in IST. The UI, authentication and AWS mode were outside the change.
 - Extended `admin/test/standalone.test.mjs` to check every participant and submission date, registration-before-submission order, visible phone masking, masked-number search and the unchanged first round opening. Admin lint, production build, TypeScript and all three Node tests passed.
+
+## 2026-12-05 — Approved IP-only gateway preparation
+
+- Confirmed the existing EC2 public IP and the running loopback-only port 4000, 4001 and 4002 services. The web security group is `rio-backend-sg`. The instance role was denied `ec2:DescribeSecurityGroups`. Requested authorized console action and both exact Vercel origins.
+- Installed free Nginx and Certbot 5.10.0. Verified `nginx -t`, local challenge-file delivery, HTTP 404 on other paths, active automatic renewal timer and reload hook. Created separate root-owned mode-0600 gateway tokens without displaying values. The port 4000 health probe still returned ok.
+- Pinned the approved IP in the admin, registration and adapter gateway settings. Existing HTTPS DNS origins remain supported. Added regression checks for IP canonicalization and rejection of unexpected or private IPs. The inactive HTTPS template passed Nginx syntax testing with a disposable certificate. No application route was exposed.
+- Backend Prisma validation, typecheck, build and all 34 tests passed. Admin lint, typecheck, build and three tests passed. Frontend lint, public static and hosted builds, typecheck and the IP validation test passed.
+- At the last check, external TCP 80 timed out, so no trusted certificate was issued and HTTPS was not enabled. The existing laptop demo remained active. Hosted admin S3-role assumption was unavailable. Both cloud application flows and manual Vercel updates remain pending. No AWS plan, IP allocation, paid resource, IAM grant, database grant or Vercel deployment changed.
