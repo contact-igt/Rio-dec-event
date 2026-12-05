@@ -1,6 +1,8 @@
 import { type NextRequest } from "next/server";
 import { adminCookie, adminUpstream } from "../../../../lib/server-api";
 import { adminImageOrigin } from "../../../../lib/upstream";
+import { demoAccount, demoAuthentication, demoCookie } from "../../../../lib/demo-auth";
+import { demoRead } from "../../../../lib/demo-data";
 
 type Context = { params: Promise<{ path: string[] }> };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
@@ -19,6 +21,13 @@ async function proxy(request: NextRequest, context: Context) {
   const { path } = await context.params;
   if (!allowed(path, request.method)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
   try {
+    if (process.env.RIO_ADMIN_DEPLOYMENT === "demo") {
+      if (request.method === "POST") return await demoAuthentication(request, path[1]);
+      const account = demoAccount(request.cookies.get(demoCookie)?.value);
+      if (!account) return Response.json({ code: "AUTH_REQUIRED" }, { status: 401, headers });
+      if (path[0] === "auth") return Response.json(account, { headers });
+      return demoRead(path, request.nextUrl.searchParams);
+    }
     const upstream = adminUpstream();
     if (upstream.siteOrigin && request.method === "POST" &&
         (request.headers.get("origin") !== upstream.siteOrigin ||

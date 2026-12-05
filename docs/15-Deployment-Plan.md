@@ -1271,3 +1271,35 @@ Create separate Vercel projects from `contact-igt/Rio-dec-event` with production
 | Admin | `RIO_ADMIN_S3_REGION` | Approved private demo bucket region |
 
 JSON registration operations use the protected Vercel function. Photo requests use the exact approved EC2 HTTPS origin, an upload ticket valid for up to five minutes and the existing participant proof. The browser sends the multipart request directly to EC2 so the normal Vercel 4.5 MB body limit does not reduce the existing two-photo allowance. See [Vercel Functions limits](https://vercel.com/docs/functions/limitations).
+
+## 2026-12-05 — Standalone Vercel admin demo
+
+Deploy the `admin` app from `contact-igt/Rio-dec-event`, production branch `feature/admin-panel`. Select Next.js, Node.js 24.x, Root Directory `admin`, Install Command `npm ci`, Build Command `npm run build` and the framework default Output Directory. Use the project's assigned Vercel HTTPS hostname. Use the Production environment and enable Vercel system environment variables. The hosted standalone profile fails closed in Preview and Development environments.
+
+| Production variable | Value |
+| --- | --- |
+| `RIO_ADMIN_DEPLOYMENT` | `demo` |
+| `RIO_ADMIN_SITE_ORIGIN` | Exact assigned Vercel origin such as `https://your-admin-project.vercel.app`, without a path or trailing slash |
+| `RIO_ADMIN_DEMO_EMAIL` | The selected admin email |
+| `RIO_ADMIN_DEMO_PASSWORD_VERIFIER` | The generated verifier value. Mark Sensitive |
+| `RIO_ADMIN_DEMO_SESSION_KEY` | The generated signing key value. Mark Sensitive |
+
+Set these variables in the admin project only. AWS settings and passwords are unnecessary for this profile. The password is entered into the Vercel demo login page during use. Vercel configuration stores the scrypt verifier and signing key. To generate the values from the selected password, use the following in a private PowerShell terminal at the repository root. The helper prompts through PowerShell, receives the password on standard input and prints only the two derived settings. Paste the values to the right of the equals signs directly into Vercel and close the terminal. Avoid screenshots, transcripts, chat and source files.
+
+```powershell
+$rioDemoPassword = Read-Host 'Enter your selected demo admin password' -AsSecureString
+$rioDemoPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($rioDemoPassword)
+try {
+    $previousEncoding = $OutputEncoding
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    [Runtime.InteropServices.Marshal]::PtrToStringBSTR($rioDemoPointer) | node .\admin\scripts\demo-secrets.mjs
+} finally {
+    $OutputEncoding = $previousEncoding
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($rioDemoPointer)
+    $rioDemoPassword.Dispose()
+}
+```
+
+Save the variables, deploy the admin project manually and open `/login` at its assigned HTTPS origin. Verify the dashboard identifies fictional demo data, the members list shows sample names, an entry shows both sample photos, and logout returns to login. To rotate credentials, generate and replace both secrets and redeploy. The currently deployed version keeps its original variables until replaced. Use the deployment controls to retire older demo deployments if necessary.
+
+The demo uses 30-minute signed, host-only, Secure, HttpOnly, SameSite=Strict cookies and requires the exact configured Origin for login and logout. Sign-in throttling is per warm instance. Logout clears the browser cookie. A copied cookie can remain valid until its expiry. Deploying a new verifier or session key invalidates previous cookies on the new deployment. Fixture records only are served by this mode. Sample photo files are the existing credited public assets. The AWS-backed profile retains its existing authentication and storage.

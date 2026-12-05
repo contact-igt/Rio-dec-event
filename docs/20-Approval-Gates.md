@@ -121,3 +121,7 @@ The user approved production-readiness code/configuration templates, tests, docu
 ## 2026-12-05 — Always-available client demo preparation approved
 
 The user approved the demo credential replacement workflow, local implementation and validation, documentation, and verified GitHub delivery to the feature and development branches. This approval supersedes the laptop-only availability requirement for the client demo. AWS DNS, gateway, TLS, ingress, costs, any new IAM/DB permissions and live cutover are pending separate approval. The user owns manual Vercel deployment. Public competition registration and unrelated phases remain pending approval.
+
+## 2026-12-05 — Standalone admin implementation approved
+
+The user authorized restoring a secure fictional-data admin demo, local production-build verification, and delivery to `rio/feature/admin-panel` and `rio/development`. The user will deploy the admin project manually. No registration deployment, AWS changes, purchases, domains or main-branch changes were authorized.

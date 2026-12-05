@@ -1,4 +1,4 @@
-function httpsOrigin(value: string | undefined) {
+export function httpsOrigin(value: string | undefined) {
   const url = new URL(value ?? "");
   if (url.protocol !== "https:" || url.origin !== value || url.port ||
       !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(url.hostname) ||

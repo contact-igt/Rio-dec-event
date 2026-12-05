@@ -218,3 +218,7 @@ The user authorized code, documentation, validation and GitHub integration for m
 ## 2026-12-05 — Always-available client demo
 
 The user authorized preparation of an isolated hosted client demonstration on existing Sydney AWS infrastructure. The user will deploy both Vercel projects manually. Registration is restricted to authorized demo testers and admin access continues to require the existing admin session. The website sends photos directly to the authenticated EC2 HTTPS endpoint to preserve both existing upload size limits. The shared API gateway, hostname, costs and AWS privilege activation remain separate approval gates.
+
+## 2026-12-05 — Standalone admin profile
+
+Use the existing read-only admin API shapes and screens with a separate fixture source. Select the profile explicitly on the Vercel admin project. Store the selected administrator's scrypt verifier and an independent session signer as server-only Vercel variables. Signed cookies allow validation across instances without a database. Throttling is per instance and logout clears the browser cookie. The existing AWS session and authentication remain unchanged.

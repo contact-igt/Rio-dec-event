@@ -123,3 +123,7 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 Status: **Implemented — Awaiting Review** for source and local validation. The hosted registration page and JSON API require tester access. Photo uploads retain their current limits by going directly to the authenticated AWS HTTPS gateway. The admin proxy retains the existing session and requires signed images from the configured private bucket. The dedicated loopback units support startup at boot and restart after failure. The default public registration build and port 4000 baseline were preserved.
 
 The replacement admin verifier is staged on EC2 with root ownership and mode 0600. No cutover or live AWS workflow tests were performed. The approved company hostname, ingress, certificate, database roles, IAM scope and the user’s manual Vercel deployment remain outstanding. See [[15-Deployment-Plan]].
+
+## 2026-12-05 — Standalone admin demo restored
+
+**Implemented — Awaiting Review.** The existing admin UI can now run on Vercel in an opt-in, fixture-only profile. It includes authenticated dashboard counts, members and participant details, submission history, rounds, week-filtered gallery and both credited sample images. The AWS-backed app remains available under its existing profile. No registration or infrastructure changes were made. The next action is the user's manual admin-only deployment with the five server-side settings in [[15-Deployment-Plan]].

@@ -32,3 +32,7 @@ Request approval for the private Sydney run after local review. Ayyappan's modul
 ## 2026-12-05 — Permanent admin release preparation
 
 **Implemented — Awaiting Review locally.** The admin build has an exact-origin HTTPS backend profile, server-only gateway authentication, a durable credential template and a separately pinned read-only Sydney role. The private localhost workflow still works. Company ingress, protected permanent credentials, systemd activation, and manual Vercel deployment remain pending. See [[15-Deployment-Plan]].
+
+## 2026-12-05 — Standalone admin demonstration
+
+**Implemented — Awaiting Review.** The explicit `demo` profile serves fictional participants, submission history, weekly gallery and licensed sample photographs through the same read-only admin routes. The integrated profile continues to require its existing real API and session. Follow [[15-Deployment-Plan]] to provision the chosen demo account and configure the manual Vercel deployment.

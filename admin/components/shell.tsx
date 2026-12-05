@@ -28,7 +28,7 @@ function MenuLinks({ pathname, signOut, onNavigate }: { pathname: string; signOu
   </nav>;
 }
 
-export function Shell({ children, email }: { children: ReactNode; email: string }) {
+export function Shell({ children, email, demo }: { children: ReactNode; email: string; demo?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
@@ -57,7 +57,7 @@ export function Shell({ children, email }: { children: ReactNode; email: string 
       <header className="topbar">
         <div className="breadcrumb">
           <button className="icon-button mobile-menu" type="button" aria-label="Open navigation" onClick={() => setDrawer(true)}><Menu size={21} /></button>
-          <span className="breadcrumb-root">Admin workspace</span><ChevronRight size={14} aria-hidden />
+          <span className="breadcrumb-root">{demo ? "Demo · Fictional data" : "Admin workspace"}</span><ChevronRight size={14} aria-hidden />
           <strong>{active?.name ?? "Administration"}</strong>
         </div>
         <div className="topbar-side">
