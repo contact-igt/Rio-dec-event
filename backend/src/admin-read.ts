@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import type { AdminImageSigner } from "./admin-images.js";
 import { isParticipantId } from "./participant-id.js";
+import { submissionLookup, withSubmissionId } from "./submission-reference.js";
 
 const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
@@ -16,20 +17,28 @@ const personSelect = {
   publicId: true, name: true, age: true, whatsapp: true, email: true, locality: true, createdAt: true,
   _count: { select: { submissions: { where: completed } } },
 } as const;
-const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
-const entryId = new RegExp(`^RIO-(?:DEMO-)?${uuid}$`, "i");
 
-function parameters(request: Request, withRound = false) {
-  const { page = "1", limit = "12", q = "", round, sort } = request.query;
-  if (Object.keys(request.query).some((key) => !["page", "limit", "q", ...(withRound ? ["round", "sort"] : [])].includes(key)) ||
+function parameters(request: Request, withRound = false, judge = false) {
+  const { page = "1", limit = "12", q = "", round, sort, review } = request.query;
+  if (Object.keys(request.query).some((key) => !["page", "limit", "q", ...(withRound ? ["round", "sort"] : []), ...(judge ? ["review"] : [])].includes(key)) ||
       typeof page !== "string" || !/^[1-9]\d{0,3}$/.test(page) ||
       typeof limit !== "string" || !/^(?:[1-9]|[12]\d|30)$/.test(limit) ||
       typeof q !== "string" || q.length > 100 || /[\u0000-\u001f]/.test(q) ||
       (sort !== undefined && (!withRound || (sort !== "newest" && sort !== "oldest"))) ||
-      (round !== undefined && (!withRound || typeof round !== "string" || !/^[1-9]\d{0,8}$/.test(round)))) {
+      (round !== undefined && (!withRound || typeof round !== "string" || !/^[1-9]\d{0,8}$/.test(round))) ||
+      (review !== undefined && (!judge || (review !== "reviewed" && review !== "pending")))) {
     return undefined;
   }
-  return { page: Number(page), limit: Number(limit), q: q.trim(), round: round ? Number(round) : undefined, sort };
+  return { page: Number(page), limit: Number(limit), q: q.trim(), round: round ? Number(round) : undefined, sort, review };
+}
+
+function scope(response: Response) {
+  const judge = response.locals.judgeScope as { rounds: string[]; finalized: string[] } | undefined;
+  const submissions = { ...completed, ...(judge ? { roundId: { in: judge.rounds } } : {}) };
+  const rounds = { ...competitionWeeks, ...(judge ? { id: { in: judge.rounds } } : {}) };
+  const person = judge ? { ...personSelect, age: false, whatsapp: false, email: false, locality: false,
+    _count: { select: { submissions: { where: submissions } } } } as const : personSelect;
+  return { judge, submissions, rounds, person };
 }
 
 function missing(response: Response) { return response.status(404).json({ code: "NOT_FOUND" }); }
@@ -53,21 +62,23 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
       return { participants, submissions, rounds, recent };
     }, { isolationLevel: "RepeatableRead" });
     const currentRound = activeWeek(rounds);
-    return response.json({ participants, submissions, rounds, recent, currentRound });
+    return response.json({ participants, submissions, rounds, recent: recent.map(withSubmissionId), currentRound });
   });
 
   router.get("/participants", async (request, response) => {
     const options = parameters(request);
     if (!options) return invalid(response);
     const { q, page, limit } = options;
+    const access = scope(response);
     const phone = q.replace(/[\s()+-]/g, "");
-    const where: Prisma.ParticipantWhereInput = q ? { OR: [
-      { name: { contains: q, mode: "insensitive" } }, { publicId: { contains: q, mode: "insensitive" } },
-      ...(/^\d+$/.test(phone) ? [{ whatsapp: { contains: phone } }] : []),
-    ] } : {};
+    const where: Prisma.ParticipantWhereInput = {
+      ...(access.judge ? { submissions: { some: access.submissions } } : {}),
+      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { publicId: { contains: q, mode: "insensitive" } },
+        ...(!access.judge && /^\d+$/.test(phone) ? [{ whatsapp: { contains: phone } }] : [])] } : {}),
+    };
     const { total, rows } = await db.$transaction(async (transaction) => {
       const total = await transaction.participant.count({ where });
-      const rows = await transaction.participant.findMany({ where, select: personSelect, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit, skip: (page - 1) * limit });
+      const rows = await transaction.participant.findMany({ where, select: access.person, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit, skip: (page - 1) * limit });
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
     return response.json({ total, rows, page, limit });
@@ -79,19 +90,20 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
     if (!options) return invalid(response);
     if (!isParticipantId(id)) return missing(response);
     const { page, limit } = options;
+    const access = scope(response);
     const person = await db.participant.findUnique({
-      where: { publicId: id },
+      where: { publicId: id, ...(access.judge ? { submissions: { some: access.submissions } } : {}) },
       select: {
-        ...personSelect, relationName: true, address: true, consentAt: true,
+        ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge,
         submissions: {
-          where: completed, orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+          where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
           take: limit, skip: (page - 1) * limit, select: entrySelect,
         },
       },
     });
     if (!person) return missing(response);
     const rounds = await db.round.findMany({
-      where: competitionWeeks,
+      where: access.rounds,
       orderBy: { number: "asc" },
       select: {
         ...roundSelect,
@@ -103,25 +115,29 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
       week: number, completed: _count.submissions,
       remaining: number === currentRound ? Math.max(0, 2 - _count.submissions) : null,
     }));
-    return response.json({ ...person, weeks, page, limit });
+    return response.json({ ...person, submissions: person.submissions.map(withSubmissionId), weeks, page, limit });
   });
 
   router.get("/rounds", async (_request, response) => {
     const rows = await db.round.findMany({
-      where: competitionWeeks, orderBy: { number: "asc" },
+      where: scope(response).rounds, orderBy: { number: "asc" },
       select: { ...roundSelect, _count: { select: { submissions: { where: completed } } } },
     });
     return response.json({ rows, currentRound: activeWeek(rows) });
   });
 
   router.get("/submissions", async (request, response) => {
-    const options = parameters(request, true);
+    const access = scope(response);
+    const options = parameters(request, true, Boolean(access.judge));
     if (!options) return invalid(response);
-    const { page, limit, q, round, sort } = options;
+    const { page, limit, q, round, sort, review } = options;
+    const reference = q ? submissionLookup(q) : undefined;
     const direction = sort === "oldest" ? "asc" : "desc";
     const where: Prisma.SubmissionWhereInput = {
-      ...completed, ...(round ? { round: { number: round } } : {}),
+      ...access.submissions, ...(round ? { round: { number: round } } : {}),
+      ...(access.judge && review ? { id: review === "reviewed" ? { in: access.judge.finalized } : { notIn: access.judge.finalized } } : {}),
       ...(q ? { OR: [
+        ...(reference ? [reference] : []),
         { publicId: { contains: q, mode: "insensitive" } },
         { participant: { name: { contains: q, mode: "insensitive" } } },
         { participant: { publicId: { contains: q, mode: "insensitive" } } },
@@ -129,18 +145,22 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
     };
     const { total, rows } = await db.$transaction(async (transaction) => {
       const total = await transaction.submission.count({ where });
-      const rows = await transaction.submission.findMany({ where, select: entrySelect, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
+      const rows = await transaction.submission.findMany({ where, select: { ...entrySelect, id: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
-    return response.json({ total, rows, page, limit });
+    const finalized = new Set(access.judge?.finalized);
+    return response.json({ total, rows: rows.map(({ id, ...entry }) => ({ ...withSubmissionId(entry),
+      ...(access.judge ? { reviewStatus: finalized.has(id) ? "Reviewed" : "Pending" } : {}) })), page, limit });
   });
 
   router.get("/submissions/:id", async (request, response) => {
     const id = request.params.id;
-    if (!entryId.test(id)) return missing(response);
+    const lookup = submissionLookup(id);
+    if (!lookup) return missing(response);
+    const access = scope(response);
     const entry = await db.submission.findFirst({
-      where: { publicId: id, ...completed },
-      select: { ...entrySelect, id: true, roundId: true, participant: { select: { ...personSelect, relationName: true, address: true, consentAt: true } } },
+      where: { ...lookup, ...access.submissions },
+      select: { ...entrySelect, id: true, roundId: true, participant: { select: { ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge } } },
     });
     if (!entry || !entry.submittedAt) return missing(response);
     const { id: rowId, roundId, ...record } = entry;
@@ -154,15 +174,16 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
       select: { publicId: true },
     });
     const [previous, next] = await Promise.all([neighbor(true), neighbor(false)]);
-    return response.json({ ...record, previous: previous?.publicId ?? null, next: next?.publicId ?? null });
+    return response.json({ ...withSubmissionId(record), previous: previous?.publicId ?? null, next: next?.publicId ?? null });
   });
 
   router.get("/submissions/:id/images/:kind", async (request, response) => {
     const { id, kind } = request.params;
-    if (!entryId.test(id) || (kind !== "MAIN" && kind !== "VERIFICATION")) return missing(response);
+    const lookup = submissionLookup(id);
+    if (!lookup || (kind !== "MAIN" && kind !== "VERIFICATION")) return missing(response);
     if (!signImage) return response.status(503).json({ code: "IMAGE_STORAGE_UNAVAILABLE" });
     const image = await db.submissionImage.findFirst({
-      where: { kind, submission: { ...completed, publicId: id } },
+      where: { kind, submission: { ...scope(response).submissions, ...lookup } },
       select: { objectKey: true, kind: true, contentType: true, submission: { select: { id: true, roundId: true } } },
     });
     if (!image) return missing(response);

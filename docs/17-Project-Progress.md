@@ -139,3 +139,7 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-05 — Phase 1 sequential registration IDs
 
 **Implemented — Awaiting Review.** New and backfilled participants have one permanent `RIO001`-style ID, and existing returning codes remain valid. Registration confirmation, admin members, gallery, details, dashboard, search and demo fixtures use the updated ID. The migration and 35 backend tests passed on disposable PostgreSQL 17. Prisma found no schema drift. Both app builds and their checks passed. Target migration and coordinated rollout remain pending. The HTTPS gateway is unchanged. Future judging requirements are recorded separately in [[02-Client-Requirements]].
+
+## 2026-12-05 — Short entries, judges and independent scoring
+
+**Implemented — Awaiting Review locally.** Registration and gallery show short entry references with legacy paths preserved. The existing admin app supports separate judge login, judge management, protected assigned-round reads, draft and finalized scoring, audit history, provisional/final averages and the highest final entry per participant/week. The scoring database role stays separate. The standalone fixture profile still works. Tests and builds passed. Trusted EC2 HTTPS and renewal passed. Hosted API readiness remains pending the Vercel origins, migrations, dedicated roles and controlled live acceptance described in [[15-Deployment-Plan]].

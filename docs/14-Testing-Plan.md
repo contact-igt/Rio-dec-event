@@ -184,3 +184,10 @@ Browser tests against disposable PostgreSQL and an offline S3 fixture passed for
 ## 2026-12-05 — Standalone admin verification
 
 Admin ESLint, production build, TypeScript and all three Node checks passed. The standalone integration test ran the built Next server with fictional credentials, no configured AWS API and Vercel Production metadata. It verified login, malformed and tampered sessions, expiry, throttling, dashboard, search, pagination, weekly history, gallery sorting, both bundled photo asset responses and logout. Chromium verified the dashboard, member search and detail, submission history, gallery entry and sign-out using a local origin shim. Exact-origin rejection was tested separately against the actual API. No Vercel or AWS deployment was performed.
+
+## 2026-12-05 — Registration, judges and averages verification
+
+- Disposable PostgreSQL verified concurrent participant allocation, private returning codes, photo validation and retry, idempotent short submission references, weekly limits and unchanged image metadata. All three migrations deployed, status was current and Prisma reported no schema difference.
+- The scoring integration used a separate PostgreSQL role. It verified two judge accounts, duplicate email rejection, independent login, cross-role and cross-week denial, contact redaction, signed photo authorization, `85/100` and `95/100` averaging to `90.00`, provisional missing-score behavior, score history, immutable finalization, concurrent duplicate review protection, account deactivation/reset and highest-entry selection within the same week.
+- Chromium used the actual built admin UI with controlled local API responses. Judge login opened Scoring, a direct Judges-page URL redirected back, and the 390 px scoring form totaled 85 and displayed the finalized state. The API/database tests verify actual persistence separately.
+- AWS verification covered publicly trusted TLS, the EC2 IP SAN, fail-closed application paths, Certbot renewal simulation and the intact baseline. No live registration, score, photo or migration was executed. Vercel still requires operator deployment.

@@ -56,3 +56,7 @@ The replacement admin verifier is staged. Both client URLs and AWS integration a
 ## 2026-12-05 — EC2 IP gateway cutover blockers
 
 The EC2 role is denied security-group inspection and the external ACME HTTP endpoint timed out. The owner must apply the approved two IPv4 rules to `rio-backend-sg`. Hosted service activation additionally needs the precise Vercel origins, approved database credentials and verified access to the dedicated hosted admin S3 reader role. Keep the HTTPS proxy disabled until the hosted authentication gates are verified.
+
+## 2026-12-05 — Hosted application cutover after trusted TLS
+
+Ingress and certificate renewal now pass. App paths intentionally return 404 at the gateway during preparation. Remaining requirements are the two exact Vercel production origins, the authorized RDS migration window and credentialed DBA session, least-privilege hosted PostgreSQL roles, and a working dedicated hosted admin S3 reader role. Cloud writes and manual Vercel deployment remain pending.

@@ -81,6 +81,7 @@ test("production standalone admin authenticates and serves only fictional worksp
     assert.ok(participant);
     assert.ok(Date.parse(entry.submittedAt) >= Date.parse(participant.createdAt));
     assert.ok(Date.parse(entry.submittedAt) < endOfSampleDay);
+    assert.equal(entry.submissionId, `${participant.publicId}-W${entry.round.number}-0${entry.slot}`);
   }
   const results = await (await api("/participants?q=Asha", cookie)).json();
   assert.equal(results.total, 1);
@@ -88,6 +89,8 @@ test("production standalone admin authenticates and serves only fictional worksp
   assert.equal(person.publicId, "RIO001");
   assert.equal((await (await api("/participants?q=rio001", cookie)).json()).total, 1);
   assert.equal((await (await api("/submissions?q=rio001", cookie)).json()).total, 3);
+  assert.equal((await (await api("/submissions?q=rio001-w2-02", cookie)).json()).total, 1);
+  assert.equal((await api("/auth/judge-login", "", { method: "POST", headers: { Origin: site, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).status, 404);
   assert.equal(person.submissions.length, 3);
   assert.deepEqual(person.weeks[1], { week: 2, completed: 2, remaining: 0 });
   const gallery = await (await api("/submissions?round=2&sort=oldest", cookie)).json();

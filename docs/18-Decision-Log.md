@@ -234,3 +234,7 @@ Pin the exact Sydney public IPv4 for gateway upstreams, preserving separate HTTP
 ## 2026-12-05 — Sequential registration ID and future judging
 
 Use a PostgreSQL bigint sequence and keep UUID primary keys. Allocate existing registration IDs deterministically and preserve former references for signed returning codes. Show one lifelong registration ID in the registration and admin views. The meeting also requested multiple judge creation, separate roles, individual scores, average score per entry and highest-score selection. Record those as future requirements only.
+
+## 2026-12-05 — Independent score and short entry references
+
+Use existing participant, round and slot uniqueness for short entry references while preserving existing idempotency and storage identifiers. Maintain one separate judging database connection. Reuse the existing admin authentication service and give judges distinct password accounts and sessions. Require the roster to be fixed after the first saved review. An entry can show a provisional average from finalized scores and becomes final only after all required judges finalize. Highlight each highest final entry while keeping tied entries visible for later review.

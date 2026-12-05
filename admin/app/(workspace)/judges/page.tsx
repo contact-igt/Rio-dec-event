@@ -1,0 +1,103 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import { DataState, RoundTabs, useAdminData } from "../../../components/live";
+import { Modal, PageHeading } from "../../../components/ui";
+import { AdminError, adminRequest, type Round } from "../../../lib/api";
+
+type Judge = { id: string; name: string; email: string; active: boolean };
+type Week = { locked: boolean; judgeIds: string[]; rows: { publicId: string; submissionId?: string; participantId: string;
+  completed: number; pending: number; average: number | null; status: string; highest: boolean }[] };
+
+async function post(path: string, payload: object) {
+  return adminRequest(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+}
+
+export default function Judges() {
+  const judges = useAdminData<{ rows: Judge[] }>("/judges");
+  const rounds = useAdminData<{ rows: Round[]; currentRound: number | null }>("/rounds");
+  const [selected, setSelected] = useState<number>();
+  const week = selected ?? rounds.data?.currentRound ?? rounds.data?.rows[0]?.number;
+  const assignment = useAdminData<Week>(week ? `/judging/weeks/${week}` : null);
+  const [reset, setReset] = useState<Judge>();
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function action(work: () => Promise<unknown>, onSuccess: () => void, success: string) {
+    if (pending) return;
+    setPending(true); setMessage(""); setError("");
+    try { await work(); onSuccess(); setMessage(success); }
+    catch (failure) {
+      const status = failure instanceof AdminError ? failure.status : 503;
+      setError(status === 409 ? "The email is already in use or the required judge set is locked."
+        : status === 422 ? "Check the account details, password confirmation or active judge selection." : "Could not save the changes. Try again.");
+    } finally { setPending(false); }
+  }
+  function saveJudge(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const password = values.get("password");
+    const confirmPassword = values.get("confirmPassword");
+    if (password !== confirmPassword) { setError("The passwords do not match."); return; }
+    void action(() => reset ? post(`/judges/${reset.id}`, { action: "password", password, confirmPassword }) : post("/judges", {
+      name: values.get("name"), email: values.get("email"), password, confirmPassword, active: values.has("active"),
+    }), () => { form.reset(); setReset(undefined); judges.refresh(); }, reset ? "Password reset. Previous judge sessions have ended." : "Judge created.");
+  }
+  const passwordFields = <><label>Initial password<input name="password" type="password" minLength={14} maxLength={256} required autoComplete="new-password" /></label>
+    <label>Confirm password<input name="confirmPassword" type="password" minLength={14} maxLength={256} required autoComplete="new-password" /></label></>;
+
+  return <>
+    <PageHeading title="Judges">Manage individual accounts, weekly assignments and scoring progress.</PageHeading>
+    {message && <p role="status">{message}</p>}{error && <p className="field-error" role="alert">{error}</p>}
+    <section className="panel inset"><h2>Create judge</h2>
+      <form method="post" action="/api/admin/judges" className="form-stack" onSubmit={saveJudge}>
+        <label>Judge name<input name="name" required maxLength={120} /></label>
+        <label>Email address<input name="email" type="email" required maxLength={254} /></label>
+        {passwordFields}
+        <label className="check-row"><input name="active" type="checkbox" defaultChecked /> Active account</label>
+        <button className="button button--primary" disabled={pending}>Create judge</button>
+      </form>
+    </section>
+    <section className="panel table-panel"><div className="section-header"><h2>Judge accounts</h2></div>
+      {!judges.data ? <DataState error={judges.error} retry={judges.refresh} /> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Judge accounts">
+        <table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+          {judges.data.rows.map((judge) => <tr key={judge.id}><th scope="row">{judge.name}</th><td>{judge.email}</td><td>{judge.active ? "Active" : "Inactive"}</td><td>
+            <button className="text-link" disabled={pending} onClick={() => void action(() => post(`/judges/${judge.id}`, { action: "status", active: !judge.active }), judges.refresh, judge.active ? "Judge deactivated." : "Judge activated.")}>{judge.active ? "Deactivate" : "Activate"}</button>{" · "}
+            <button className="text-link" disabled={pending} onClick={() => { setError(""); setReset(judge); }}>Reset password</button>
+          </td></tr>)}
+        </tbody></table>
+      </div>}
+    </section>
+    <section className="panel inset"><h2>Weekly judging and scores</h2>
+      {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />}
+      {week && (!assignment.data ? <DataState error={assignment.error} retry={assignment.refresh} /> : <>
+        <p>{assignment.data.locked ? "Required judges are locked because scoring has started." : "Choose the required judges before scoring begins."}</p>
+        <form method="post" className="form-stack" key={`${week}:${assignment.data.judgeIds.join(",")}`} onSubmit={(event) => {
+          event.preventDefault();
+          const judgeIds = new FormData(event.currentTarget).getAll("judge");
+          void action(() => post(`/judging/weeks/${week}`, { judgeIds }), assignment.refresh, "Required judges saved.");
+        }}><fieldset className="form-stack" disabled={pending || assignment.data.locked}>
+          {(judges.data?.rows ?? []).map((judge) => <label className="check-row" key={judge.id}><input name="judge" type="checkbox" value={judge.id}
+            defaultChecked={assignment.data?.judgeIds.includes(judge.id) && (judge.active || assignment.data.locked)} disabled={!judge.active} /> {judge.name}{judge.active ? "" : " (inactive)"}</label>)}
+          <button className="button button--primary">Save required judges</button>
+        </fieldset></form>
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Weekly scoring results">
+          <table><thead><tr><th>Registration ID</th><th>Submission ID</th><th>Completed</th><th>Pending</th><th>Average</th><th>Status</th></tr></thead>
+            <tbody>{assignment.data.rows.map((entry) => <tr key={entry.publicId}><th scope="row">{entry.participantId}</th>
+              <td><Link className="text-link" href={`/gallery/${entry.submissionId ?? entry.publicId}`}>{entry.submissionId ?? entry.publicId}</Link></td>
+              <td>{entry.completed}</td><td>{entry.pending}</td><td>{entry.average?.toFixed(2) ?? "—"}</td>
+              <td>{entry.status.toLowerCase()}{entry.highest ? " · Highest final score" : ""}</td></tr>)}</tbody></table>
+        </div>
+      </>)}
+    </section>
+    {reset && <Modal title={`Reset password for ${reset.name}`} onClose={() => setReset(undefined)}>
+      <form method="post" action={`/api/admin/judges/${reset.id}`} className="form-stack" onSubmit={saveJudge}>
+        {passwordFields}{error && <p className="field-error" role="alert">{error}</p>}
+        <button className="button button--primary" disabled={pending}>Set new password</button>
+      </form>
+    </Modal>}
+  </>;
+}

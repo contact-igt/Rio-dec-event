@@ -661,16 +661,25 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     assert.equal((await lookup(member.returningCode)).remaining, 2);
     const first = await submit(member.returningCode, true, failedKey);
     assert.equal(first.status, 201);
-    assert.equal((await first.json()).remaining, 1);
+    const firstReceipt = await first.json();
+    assert.equal(firstReceipt.remaining, 1);
+    assert.equal(firstReceipt.submissionId, `${member.publicId}-W1-01`);
+    const replay = await submit(member.returningCode, true, failedKey);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).submissionId, firstReceipt.submissionId);
     const second = await submit(member.returningCode, true, randomUUID(), alternate);
     assert.equal(second.status, 201);
-    assert.equal((await second.json()).remaining, 0);
+    const secondReceipt = await second.json();
+    assert.equal(secondReceipt.remaining, 0);
+    assert.equal(secondReceipt.submissionId, `${member.publicId}-W1-02`);
     assert.equal((await submit(member.returningCode)).status, 409);
     instant = boundary;
     assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 2 });
     const next = await submit(member.returningCode);
     assert.equal(next.status, 201);
-    assert.equal((await next.json()).week, 2);
+    const nextReceipt = await next.json();
+    assert.equal(nextReceipt.week, 2);
+    assert.equal(nextReceipt.submissionId, `${member.publicId}-W2-01`);
     const submitAsMigrated = (reference) => {
       const form = makeForm();
       form.set("publicId", reference);

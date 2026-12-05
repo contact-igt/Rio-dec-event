@@ -1,0 +1,219 @@
+import { Router, json, type RequestHandler } from "express";
+import { createAdminAccount, type StaffIdentity } from "./admin-auth.js";
+import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
+import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
+
+export const rubric = [
+  { key: "creativity", label: "Creativity and Originality", maximum: 25 },
+  { key: "precision", label: "Precision and Neatness", maximum: 25 },
+  { key: "symmetry", label: "Symmetry and Balance", maximum: 20 },
+  { key: "skill", label: "Complexity and Skill", maximum: 15 },
+  { key: "appeal", label: "Overall Visual Appeal", maximum: 15 },
+] as const;
+
+const judgeSelect = { id: true, name: true, email: true, active: true } as const;
+const scoreSelect = { judgeId: true, marks: true, total: true, comments: true, finalizedAt: true, updatedAt: true, version: true } as const;
+const entrySelect = { id: true, publicId: true, roundId: true, slot: true, participant: { select: { publicId: true } }, round: { select: { number: true } } } as const;
+const judgeId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const staffFrom = (response: import("express").Response) => response.locals.staff as StaffIdentity;
+const problem = (response: import("express").Response, status: number, code: string) => response.status(status).json({ code });
+
+class JudgingConflict extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
+
+export function judgeAuthentication(db: PrismaClient) {
+  return {
+    async account(email: string) {
+      const judge = await db.judge.findUnique({ where: { email }, select: { id: true, active: true, sessionVersion: true, salt: true, passwordHash: true } });
+      if (!judge?.active || !/^[a-f0-9]{32}$/.test(judge.salt) || !/^[a-f0-9]{128}$/.test(judge.passwordHash)) return null;
+      return { email, id: judge.id, version: judge.sessionVersion, salt: Buffer.from(judge.salt, "hex"), hash: Buffer.from(judge.passwordHash, "hex") };
+    },
+    async active(id: string, version: number) {
+      return Boolean(await db.judge.findFirst({ where: { id, active: true, sessionVersion: version }, select: { id: true } }));
+    },
+  };
+}
+
+export function judgeReadScope(db: PrismaClient): RequestHandler {
+  return async (request, response, next) => {
+    const staff = staffFrom(response);
+    if (staff.role === "JUDGE") {
+      if (!/^\/(participants|rounds|submissions)(\/|$)/.test(request.path) || request.method !== "GET") {
+        return problem(response, 403, "FORBIDDEN");
+      }
+      const [assignments, finalized] = await Promise.all([
+        db.judgingAssignment.findMany({ where: { judgeId: staff.id }, select: { roundId: true } }),
+        request.path === "/submissions" ? db.judgeScore.findMany({ where: { judgeId: staff.id, finalizedAt: { not: null } }, select: { submissionId: true } }) : [],
+      ]);
+      response.locals.judgeScope = { rounds: assignments.map(({ roundId }) => roundId), finalized: finalized.map(({ submissionId }) => submissionId) };
+    }
+    next();
+  };
+}
+
+async function lockWeek(db: Prisma.TransactionClient, roundId: string) {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-judging-week:${roundId}`}, 0))::text AS locked`;
+}
+
+function scoreInput(input: unknown) {
+  if (!input || typeof input !== "object") return undefined;
+  const { marks, comments, finalize, version } = input as Record<string, unknown>;
+  if (!marks || typeof marks !== "object" || Array.isArray(marks) || Object.keys(marks).length !== rubric.length ||
+      typeof comments !== "string" || comments.length > 2000 || comments.includes("\0") || typeof finalize !== "boolean" ||
+      typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) return undefined;
+  const values: Record<string, number> = {};
+  for (const criterion of rubric) {
+    const value = (marks as Record<string, unknown>)[criterion.key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > criterion.maximum) return undefined;
+    values[criterion.key] = value;
+  }
+  return { marks: values, comments: comments.trim(), finalize, version, total: Object.values(values).reduce((a, b) => a + b, 0) };
+}
+
+function scoreSummary(required: number, scores: { total: number; finalizedAt: Date | null }[]) {
+  const finalized = scores.filter(({ finalizedAt }) => finalizedAt !== null);
+  const sum = finalized.reduce((total, score) => total + score.total, 0);
+  const average = finalized.length ? Math.round(sum * 100 / finalized.length) / 100 : null;
+  return { required, completed: finalized.length, pending: required - finalized.length, average,
+    status: required === 0 ? "UNASSIGNED" : finalized.length === required ? "FINAL" : "PROVISIONAL",
+    sum };
+}
+
+export function judgingApi(db: PrismaClient, adminEmail: string) {
+  const router = Router();
+  const admin: RequestHandler = (_request, response, next) => staffFrom(response).role === "ADMIN" ? next() : problem(response, 403, "FORBIDDEN");
+  const body = json({ limit: "8kb", inflate: false });
+  router.get("/judges", admin, async (_request, response) => response.json({
+    rows: await db.judge.findMany({ select: judgeSelect, orderBy: [{ name: "asc" }, { id: "asc" }] }),
+  }));
+  router.post("/judges", admin, body, async (request, response) => {
+    const { name, email, password, confirmPassword, active } = request.body ?? {};
+    if (typeof name !== "string" || !name.trim() || name.length > 120 || name.includes("\0") ||
+        typeof email !== "string" || email.includes("\0") || email.trim().toLowerCase() === adminEmail ||
+        typeof password !== "string" || password !== confirmPassword || typeof active !== "boolean") return problem(response, 422, "INVALID_JUDGE");
+    const account = await createAdminAccount(email, password).catch(() => null);
+    if (!account) return problem(response, 422, "INVALID_JUDGE");
+    const created = await db.judge.create({ data: { name: name.trim(), email: account.email, active,
+      salt: account.salt.toString("hex"), passwordHash: account.hash.toString("hex") }, select: judgeSelect });
+    return response.status(201).json(created);
+  });
+  router.post("/judges/:id", admin, body, async (request, response) => {
+    const { id } = request.params;
+    const { action, active, password, confirmPassword } = request.body ?? {};
+    if (typeof id !== "string" || !judgeId.test(id)) return problem(response, 404, "NOT_FOUND");
+    if (action === "status" && typeof active === "boolean") {
+      return response.json(await db.judge.update({ where: { id }, data: { active, sessionVersion: { increment: 1 } }, select: judgeSelect }));
+    }
+    if (action !== "password" || typeof password !== "string" || password !== confirmPassword) return problem(response, 422, "INVALID_JUDGE");
+    const account = await createAdminAccount(adminEmail, password).catch(() => null);
+    if (!account) return problem(response, 422, "INVALID_JUDGE");
+    return response.json(await db.judge.update({ where: { id }, data: { salt: account.salt.toString("hex"),
+      passwordHash: account.hash.toString("hex"), sessionVersion: { increment: 1 } }, select: judgeSelect }));
+  });
+
+  function weekFor(number: string | string[]) {
+    return typeof number === "string" && /^[1-3]$/.test(number) ? db.round.findUnique({ where: { number: Number(number) }, select: { id: true } }) : null;
+  }
+  router.post("/judging/weeks/:week", admin, body, async (request, response) => {
+    const round = await weekFor(request.params.week);
+    if (!round) return problem(response, 404, "NOT_FOUND");
+    const { judgeIds } = request.body ?? {};
+    if (!Array.isArray(judgeIds) || judgeIds.length === 0 || judgeIds.length > 50 || new Set(judgeIds).size !== judgeIds.length ||
+        judgeIds.some((id) => typeof id !== "string" || !judgeId.test(id))) return problem(response, 422, "INVALID_ROSTER");
+    await db.$transaction(async (tx) => {
+      await lockWeek(tx, round.id);
+      const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id } });
+      if (week?.lockedAt) throw new JudgingConflict(409, "ROSTER_LOCKED");
+      const judges = await tx.judge.count({ where: { id: { in: judgeIds }, active: true } });
+      if (judges !== judgeIds.length) throw new JudgingConflict(422, "INVALID_ROSTER");
+      if (!week) await tx.judgingWeek.create({ data: { roundId: round.id } });
+      await tx.judgingAssignment.deleteMany({ where: { roundId: round.id } });
+      await tx.judgingAssignment.createMany({ data: judgeIds.map((id) => ({ roundId: round.id, judgeId: id })) });
+    });
+    return response.status(204).end();
+  });
+  router.get("/judging/weeks/:week", admin, async (request, response) => {
+    const round = await weekFor(request.params.week);
+    if (!round) return problem(response, 404, "NOT_FOUND");
+    const { week, entries } = await db.$transaction(async (tx) => {
+      const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id }, include: { assignments: { select: { judgeId: true } } } });
+      const ids = week?.assignments.map(({ judgeId }) => judgeId) ?? [];
+      const entries = await tx.submission.findMany({ where: { roundId: round.id, status: "SUBMITTED" }, select: {
+        ...entrySelect, judgeScores: { where: { judgeId: { in: ids } }, select: { total: true, finalizedAt: true } },
+      } });
+      return { week, entries };
+    }, { isolationLevel: "RepeatableRead" });
+    const count = week?.assignments.length ?? 0;
+    const scores = entries.map((entry) => ({ publicId: entry.publicId,
+      submissionId: shortSubmissionId(entry.participant.publicId, entry.round.number, entry.slot),
+      participantId: entry.participant.publicId, ...scoreSummary(count, entry.judgeScores) }));
+    const best = new Map<string, number>();
+    for (const entry of scores) if (entry.status === "FINAL") best.set(entry.participantId, Math.max(best.get(entry.participantId) ?? -1, entry.sum));
+    return response.json({ locked: Boolean(week?.lockedAt), judgeIds: week?.assignments.map(({ judgeId }) => judgeId) ?? [],
+      rows: scores.map(({ sum, ...entry }) => ({ ...entry, highest: entry.status === "FINAL" && best.get(entry.participantId) === sum })) });
+  });
+
+  router.get("/judging/entries/:reference", async (request, response) => {
+    const lookup = typeof request.params.reference === "string" ? submissionLookup(request.params.reference) : undefined;
+    if (!lookup) return problem(response, 404, "NOT_FOUND");
+    const staff = staffFrom(response);
+    const result = await db.$transaction(async (tx) => {
+      const entry = await tx.submission.findFirst({ where: { ...lookup, status: "SUBMITTED" }, select: entrySelect });
+      if (!entry) throw new JudgingConflict(404, "NOT_FOUND");
+      if (staff.role === "JUDGE") {
+        const assigned = await tx.judgingAssignment.findUnique({ where: { roundId_judgeId: { roundId: entry.roundId, judgeId: staff.id } } });
+        if (!assigned) throw new JudgingConflict(404, "NOT_FOUND");
+        const mine = await tx.judgeScore.findUnique({ where: { submissionId_judgeId: { submissionId: entry.id, judgeId: staff.id } }, select: scoreSelect });
+        return { rubric, mine };
+      }
+      const roster = await tx.judgingAssignment.findMany({ where: { roundId: entry.roundId }, select: { judgeId: true, judge: { select: { name: true } } } });
+      const scores = await tx.judgeScore.findMany({ where: { submissionId: entry.id, judgeId: { in: roster.map((judge) => judge.judgeId) } }, select: scoreSelect });
+      const { sum: _sum, ...summary } = scoreSummary(roster.length, scores);
+      return { rubric, summary, judges: roster.map(({ judgeId: id, judge }) => ({ name: judge.name, score: scores.find((score) => score.judgeId === id) ?? null })) };
+    }, { isolationLevel: "RepeatableRead" });
+    return response.json(result);
+  });
+  router.post("/judging/entries/:reference", (request, response, next) => staffFrom(response).role === "JUDGE" ? next() : problem(response, 403, "FORBIDDEN"), body,
+    async (request, response) => {
+      const staff = staffFrom(response);
+      if (staff.role !== "JUDGE") return problem(response, 403, "FORBIDDEN");
+      const input = scoreInput(request.body);
+      if (!input) return problem(response, 422, "INVALID_SCORE");
+      const lookup = typeof request.params.reference === "string" ? submissionLookup(request.params.reference) : undefined;
+      if (!lookup) return problem(response, 404, "NOT_FOUND");
+      const score = await db.$transaction(async (tx) => {
+        const entry = await tx.submission.findFirst({ where: { ...lookup, status: "SUBMITTED" }, select: { id: true, roundId: true } });
+        if (!entry) throw new JudgingConflict(404, "NOT_FOUND");
+        await lockWeek(tx, entry.roundId);
+        const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM public.judges
+          WHERE id = ${staff.id}::uuid AND active AND session_version = ${staff.version} FOR UPDATE`;
+        if (!active.length) throw new JudgingConflict(401, "AUTH_REQUIRED");
+        const assigned = await tx.judgingAssignment.findUnique({ where: { roundId_judgeId: { roundId: entry.roundId, judgeId: staff.id } } });
+        if (!assigned) throw new JudgingConflict(404, "NOT_FOUND");
+        const identity = { submissionId: entry.id, judgeId: staff.id };
+        const previous = await tx.judgeScore.findUnique({ where: { submissionId_judgeId: identity }, select: { id: true, version: true, finalizedAt: true } });
+        if (previous?.finalizedAt) throw new JudgingConflict(409, "SCORE_FINALIZED");
+        if ((previous?.version ?? 0) !== input.version) throw new JudgingConflict(409, "SCORE_CHANGED");
+        const now = new Date();
+        await tx.judgingWeek.updateMany({ where: { roundId: entry.roundId, lockedAt: null }, data: { lockedAt: now } });
+        const version = input.version + 1;
+        const { marks, total, comments } = input;
+        const data = { marks, total, comments, version, finalizedAt: input.finalize ? now : null };
+        const saved = previous
+          ? await tx.judgeScore.update({ where: { id: previous.id }, data, select: { id: true, ...scoreSelect } })
+          : await tx.judgeScore.create({ data: { ...identity, ...data }, select: { id: true, ...scoreSelect } });
+        await tx.judgeScoreRevision.create({ data: { scoreId: saved.id, marks, total, comments, version, finalized: input.finalize }, select: { scoreId: true } });
+        const { id: _id, ...result } = saved;
+        return result;
+      });
+      return response.json(score);
+    });
+  router.use(((error, _request, response, next) => {
+    if (error instanceof JudgingConflict) return problem(response, error.status, error.code);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return problem(response, 409, "DUPLICATE_RECORD");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return problem(response, 404, "NOT_FOUND");
+    next(error);
+  }) satisfies import("express").ErrorRequestHandler);
+  return router;
+}

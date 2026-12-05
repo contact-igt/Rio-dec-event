@@ -52,6 +52,7 @@ model Round {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   submissions Submission[]
+  judgingWeek JudgingWeek?
 
   @@map("rounds")
 }
@@ -70,10 +71,80 @@ model Submission {
   participant          Participant      @relation(fields: [participantId], references: [id], onDelete: Restrict)
   round                Round            @relation(fields: [roundId], references: [id], onDelete: Restrict)
   images               SubmissionImage[]
+  judgeScores          JudgeScore[]
 
   @@unique([participantId, roundId, slot])
   @@index([roundId, status])
   @@map("submissions")
+}
+
+model Judge {
+  id             String              @id @default(uuid()) @db.Uuid
+  name           String
+  email          String              @unique
+  salt           String
+  passwordHash   String              @map("password_hash")
+  active         Boolean             @default(true)
+  sessionVersion Int                 @default(1) @map("session_version")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  assignments    JudgingAssignment[]
+  scores         JudgeScore[]
+
+  @@map("judges")
+}
+
+model JudgingWeek {
+  roundId     String              @id @map("round_id") @db.Uuid
+  lockedAt    DateTime?           @map("locked_at") @db.Timestamptz(3)
+  round       Round               @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  assignments JudgingAssignment[]
+
+  @@map("judging_weeks")
+}
+
+model JudgingAssignment {
+  roundId String      @map("round_id") @db.Uuid
+  judgeId String      @map("judge_id") @db.Uuid
+  week    JudgingWeek @relation(fields: [roundId], references: [roundId], onDelete: Restrict)
+  judge   Judge       @relation(fields: [judgeId], references: [id], onDelete: Restrict)
+
+  @@id([roundId, judgeId])
+  @@index([judgeId])
+  @@map("judging_assignments")
+}
+
+model JudgeScore {
+  id           String               @id @default(uuid()) @db.Uuid
+  submissionId String               @map("submission_id") @db.Uuid
+  judgeId      String               @map("judge_id") @db.Uuid
+  marks        Json
+  total        Int
+  comments     String
+  version      Int
+  finalizedAt  DateTime?            @map("finalized_at") @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  submission   Submission           @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  judge        Judge                @relation(fields: [judgeId], references: [id], onDelete: Restrict)
+  revisions    JudgeScoreRevision[]
+
+  @@unique([submissionId, judgeId])
+  @@index([judgeId, finalizedAt])
+  @@map("judge_scores")
+}
+
+model JudgeScoreRevision {
+  scoreId    String     @map("score_id") @db.Uuid
+  version    Int
+  marks      Json
+  total      Int
+  comments   String
+  finalized  Boolean
+  recordedAt DateTime   @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  score      JudgeScore @relation(fields: [scoreId], references: [id], onDelete: Restrict)
+
+  @@id([scoreId, version])
+  @@map("judge_score_revisions")
 }
 
 model SubmissionImage {

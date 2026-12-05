@@ -49,8 +49,8 @@ export default function DashboardPage() {
         {data.recent.length ? <div className="table-scroll" role="region" aria-label="Recent submissions" tabIndex={0}>
           <table><thead><tr><th>Participant</th><th>Registration ID</th><th>Submission ID</th><th>Week</th><th>Submitted (IST)</th><th>Entry</th></tr></thead>
             <tbody>{data.recent.map((entry) => <tr key={entry.publicId}>
-              <th scope="row">{entry.participant.name}</th><td>{entry.participant.publicId}</td><td>{entry.publicId}</td><td>Week {entry.round.number}</td>
-              <td>{dateTime(entry.submittedAt)}</td><td><Link className="text-link" href={`/gallery/${entry.publicId}`}>View <span className="sr-only">{entry.publicId}</span></Link></td>
+              <th scope="row">{entry.participant.name}</th><td>{entry.participant.publicId}</td><td>{entry.submissionId ?? entry.publicId}</td><td>Week {entry.round.number}</td>
+              <td>{dateTime(entry.submittedAt)}</td><td><Link className="text-link" href={`/gallery/${entry.submissionId ?? entry.publicId}`}>View <span className="sr-only">{entry.submissionId ?? entry.publicId}</span></Link></td>
             </tr>)}</tbody>
           </table>
         </div> : <EmptyState title="No completed submissions yet" />}

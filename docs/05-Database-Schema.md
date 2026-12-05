@@ -20,7 +20,7 @@ The first four tables are verified on local PostgreSQL after the initial migrati
 | notifications | id, recipient_ref, channel, event_key unique, status, provider_message_id, attempts |
 | outbox_jobs | id, event_key unique, payload_ref, status, attempts |
 | audit_logs | actor, action, target, timestamp, safe metadata |
-Allocate entry slot transactionally, count only finalized entries or active reservations per approved policy; expire abandoned reservations. Handle concurrent submissions and idempotent retries. Validate score 0–10. Index round/status, participant/round, hashes and job status. No raw OTP or API secrets. Define retention and deletion with client.
+Allocate entry slot transactionally, count only finalized entries or active reservations per approved policy; expire abandoned reservations. Handle concurrent submissions and idempotent retries. Validate each manual criterion and a total from 0 to 100. Index round/status, participant/round, hashes and job status. No raw OTP or API secrets. Define retention and deletion with client.
 ```mermaid
 erDiagram
  PARTICIPANT ||--o{ SUBMISSION : submits
@@ -45,3 +45,7 @@ The applied SQL checks age, normalized WhatsApp syntax, positive round number, o
 Migration `20261205000000_participant_registration_ids` keeps `participants.id` as the UUID primary key and all submission and image relationships unchanged. It backfills `public_id` in registration timestamp order, breaking ties by UUID. Each former value is kept in the unique nullable `legacy_public_id` column for returning-code verification. Submission references and S3 keys stay as stored. An owned PostgreSQL bigint sequence and the existing unique constraint allocate concurrency-safe IDs with at least three digits. Failed or rolled-back writes can leave gaps.
 
 The migration grants sequence `USAGE` to known existing registration writers that already have participant insert access, and legacy-column `SELECT` only to the private photo writers. A writer provisioned later needs those grants as applicable. Read-only admin accounts need no new permissions.
+
+## 2026-12-05 — Judging persistence
+
+Migration `20261205010000_judging` adds `judges`, `judging_weeks`, `judging_assignments`, `judge_scores` and append-only `judge_score_revisions`. Each judge has an individual salted scrypt verifier and session revision number. The unique entry/judge pair guards against duplicate scores. A PostgreSQL trigger rejects changes to finalized scores. A transaction locks each required roster before recording the first draft. The dedicated judging connection has narrowly scoped grants in `backend/deploy/judging-grants.sql`; the existing admin reader requires no new privileges.

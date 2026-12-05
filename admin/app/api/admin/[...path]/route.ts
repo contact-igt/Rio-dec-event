@@ -6,12 +6,14 @@ import { demoRead } from "../../../../lib/demo-data";
 
 type Context = { params: Promise<{ path: string[] }> };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
-const adminId = /^RIO-(?:DEMO-)?[a-f0-9-]{36}$/i;
+const adminId = /^RIO(?:-(?:DEMO-)?[a-f0-9-]{36}|\d{3,19}-W[1-3]-0[12])$/i;
 const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36})$/;
 
 function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
-  if (method === "POST") return path.length === 2 && group === "auth" && (id === "login" || id === "logout");
+  if (group === "judges") return path.length === 1 || (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
+  if (group === "judging") return path.length === 3 && ((id === "weeks" && /^[1-3]$/.test(images)) || (id === "entries" && adminId.test(images)));
+  if (method === "POST") return path.length === 2 && group === "auth" && ["login", "judge-login", "logout"].includes(id);
   if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);
   if (path.length === 2) return (group === "auth" && id === "me") || (group === "participants" && participantId.test(id)) ||
     (group === "submissions" && adminId.test(id));
@@ -24,6 +26,7 @@ async function proxy(request: NextRequest, context: Context) {
   if (!allowed(path, request.method)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
   try {
     if (process.env.RIO_ADMIN_DEPLOYMENT === "demo") {
+      if (path[0] === "judges" || path[0] === "judging" || path[1] === "judge-login") return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
       if (request.method === "POST") return await demoAuthentication(request, path[1]);
       const account = demoAccount(request.cookies.get(demoCookie)?.value);
       if (!account) return Response.json({ code: "AUTH_REQUIRED" }, { status: 401, headers });

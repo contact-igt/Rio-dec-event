@@ -161,9 +161,9 @@ export function privatePhotoRoutes(
     const { participantRef, roundId: authorizedRound, grantEndsAt } = grant.verify(request.get("X-RIO-Upload-Grant"));
     const round = await current();
     if (round.id !== authorizedRound) throw new PrivatePhotoError(409, "ROUND_CLOSED");
-    const result = await round.service.submit(participantRef, request.get("Idempotency-Key")!, photos, grantEndsAt);
+    const result = await round.service.submit(participantRef, request.get("Idempotency-Key")!, photos, grantEndsAt, round.number);
     const status = openRound ? { week: round.number, remaining: await round.service.remainingAfterSubmission(participantRef) } : {};
-    response.status(result.created ? 201 : 200).json({ publicId: result.publicId, ...status });
+    response.status(result.created ? 201 : 200).json({ publicId: result.publicId, submissionId: result.submissionId, ...status });
   });
   const reportError: ErrorRequestHandler = (error, _request, response, _next) => {
     if (error instanceof PrivatePhotoError) response.status(error.status).json({ code: error.code });

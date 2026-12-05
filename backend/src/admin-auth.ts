@@ -9,6 +9,11 @@ const retryWindow = 15 * 60_000;
 const cookieName = "rio_admin_session";
 
 export type AdminAccount = { email: string; salt: Buffer; hash: Buffer };
+export type StaffIdentity = { role: "ADMIN"; email: string } | { role: "JUDGE"; email: string; id: string; version: number };
+type JudgeAuthentication = {
+  account(email: string): Promise<(AdminAccount & { id: string; version: number }) | null>;
+  active(id: string, version: number): Promise<boolean>;
+};
 
 function derive(password: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -47,24 +52,19 @@ function sessionKey(request: Request) {
   return /^[\da-f]{64}$/.test(token) ? createHash("sha256").update(token).digest("hex") : undefined;
 }
 
-export function adminAuth(account: AdminAccount, origin: string, now = Date.now) {
+export function adminAuth(account: AdminAccount, origin: string, now = Date.now, judges?: JudgeAuthentication) {
   const router = Router();
-  const sessions = new Map<string, number>();
+  const sessions = new Map<string, { expires: number; staff: StaffIdentity }>();
   const cookie: CookieOptions = { httpOnly: true, secure: new URL(origin).protocol === "https:", sameSite: "strict", path: "/" };
-  let nextWindow = 0;
-  let attempts = 0;
   let inFlight = 0;
-  function validSession(request: Request) {
-    const key = sessionKey(request);
-    if (key && (sessions.get(key) ?? 0) > now()) return key;
-    if (key) sessions.delete(key);
-    return undefined;
-  }
+  const limits = { ADMIN: { end: 0, attempts: 0 }, JUDGE: { end: 0, attempts: 0 } };
+  const judgeLimits = new Map<string, { end: number; attempts: number }>();
+  const loginPaths = judges ? ["/auth/login", "/auth/judge-login"] : "/auth/login";
   function sameOrigin(request: Request) {
     const site = request.get("Sec-Fetch-Site");
     return request.get("Origin") === origin && (!site || site === "same-origin");
   }
-  router.post("/auth/login", (request, response, next) => {
+  router.post(loginPaths, (request, response, next) => {
     if (!sameOrigin(request)) return response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
     if (!request.is("application/json")) return response.status(415).json({ code: "JSON_REQUIRED" });
     next();
@@ -75,29 +75,40 @@ export function adminAuth(account: AdminAccount, origin: string, now = Date.now)
       return response.status(400).json({ code: "INVALID_INPUT" });
     }
     const nowMs = now();
-    if (nowMs >= nextWindow) { nextWindow = nowMs + retryWindow; attempts = 0; }
-    if (attempts >= 5 || inFlight >= 2) {
-      response.set("Retry-After", inFlight >= 2 ? "2" : String(Math.ceil((nextWindow - nowMs) / 1000)));
+    const judgeLogin = request.path === "/auth/judge-login";
+    const normalized = email.trim().toLowerCase();
+    const limit = judgeLogin ? limits.JUDGE : limits.ADMIN;
+    if (nowMs >= limit.end) { limit.end = nowMs + retryWindow; limit.attempts = 0; if (judgeLogin) judgeLimits.clear(); }
+    const personLimit = judgeLogin ? judgeLimits.get(normalized) ?? { end: limit.end, attempts: 0 } : limit;
+    if (personLimit.attempts >= 5 || limit.attempts >= (judgeLogin ? 60 : 5) || inFlight >= 2) {
+      response.set("Retry-After", inFlight >= 2 ? "2" : String(Math.ceil((limit.end - nowMs) / 1000)));
       return response.status(429).json({ code: "LOGIN_RATE_LIMITED" });
     }
-    attempts++;
+    limit.attempts++;
+    if (judgeLogin) { personLimit.attempts++; judgeLimits.set(normalized, personLimit); }
     inFlight++;
-    let matched: boolean;
+    let staff: StaffIdentity | undefined;
     try {
-      const hash = await derive(password, account.salt);
-      matched = timingSafeEqual(hash, account.hash) && email.trim().toLowerCase() === account.email;
+      const judge = judgeLogin ? await judges?.account(normalized) : undefined;
+      const selected = judge ?? account;
+      const hash = await derive(password, selected.salt);
+      if (timingSafeEqual(hash, selected.hash) && normalized === selected.email) {
+        if (judge) staff = { role: "JUDGE", email: judge.email, id: judge.id, version: judge.version };
+        else if (!judgeLogin) staff = { role: "ADMIN", email: account.email };
+      }
     } finally {
       inFlight--;
     }
-    if (!matched) return response.status(401).json({ code: "INVALID_CREDENTIALS" });
+    if (!staff) return response.status(401).json({ code: "INVALID_CREDENTIALS" });
+    if (judgeLogin) judgeLimits.delete(normalized);
     const old = sessionKey(request);
     if (old) sessions.delete(old);
-    for (const [key, endsAt] of sessions) if (endsAt <= now()) sessions.delete(key);
+    for (const [key, session] of sessions) if (session.expires <= now()) sessions.delete(key);
     if (sessions.size >= 64) return response.status(429).json({ code: "SESSION_LIMIT" });
     const token = randomBytes(32).toString("hex");
-    sessions.set(createHash("sha256").update(token).digest("hex"), now() + lifetime);
+    sessions.set(createHash("sha256").update(token).digest("hex"), { expires: now() + lifetime, staff });
     response.cookie(cookieName, token, { ...cookie, maxAge: lifetime });
-    return response.json({ email: account.email, role: "ADMIN" });
+    return response.json({ email: staff.email, role: staff.role });
   });
   router.post("/auth/logout", (request, response) => {
     if (!sameOrigin(request)) return response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
@@ -106,11 +117,24 @@ export function adminAuth(account: AdminAccount, origin: string, now = Date.now)
     response.clearCookie(cookieName, cookie);
     return response.status(204).end();
   });
-  router.use((request, response, next) => {
-    if (!validSession(request)) return response.status(401).json({ code: "AUTH_REQUIRED" });
+  router.use(async (request, response, next) => {
+    const key = sessionKey(request);
+    const session = key ? sessions.get(key) : undefined;
+    if (!session || session.expires <= now() ||
+        (session.staff.role === "JUDGE" && !await judges?.active(session.staff.id, session.staff.version))) {
+      if (key) sessions.delete(key);
+      return response.status(401).json({ code: "AUTH_REQUIRED" });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD" && !sameOrigin(request)) {
+      return response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
+    }
+    response.locals.staff = session.staff;
     next();
   });
-  router.get("/auth/me", (_request, response) => response.json({ email: account.email, role: "ADMIN" }));
+  router.get("/auth/me", (_request, response) => {
+    const { email, role } = response.locals.staff as StaffIdentity;
+    return response.json({ email, role, ...(judges ? { judging: true } : {}) });
+  });
   return router;
 }
 

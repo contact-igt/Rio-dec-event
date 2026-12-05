@@ -40,3 +40,7 @@ Request approval for the private Sydney run after local review. Ayyappan's modul
 ## 2026-12-05 — Future multi-judge access
 
 The meeting requested creation of multiple judge accounts by authorized administrators, separate administrator and judge roles, and individual per-entry score recording by each judge. Judge account administration, permissions and score storage are pending approval. The current phase only changes the participant registration ID used in member and gallery views.
+
+## 2026-12-05 — Role-based admin and judge workflow
+
+The same admin application contains Judge Management, separate judge login, assigned-round Members and Gallery, review progress and Scoring. The server restricts pages and APIs by role, filters assigned rounds and omits participant contacts from judge reads. Admins manage accounts and rosters and see individual criteria, comments and averages. Judges edit only their own drafts and finalize independently. The standalone fixture mode remains available. RDS migration, hosted permissions and live cutover are pending their approval.

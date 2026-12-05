@@ -10,14 +10,14 @@
   --muted: #565c77;
   --line: #dce0ee;
   --white: #fff;
-  --body-font: "Montserrat Variable", Arial, sans-serif;
-  --heading-font: "Mulish Variable", Arial, sans-serif;
+  --body-font: "Montserrat Variable", Montserrat, system-ui, sans-serif;
+  --heading-font: "Proxima Nova", "Mulish Variable", Mulish, "Montserrat Variable", Montserrat, sans-serif;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font: 500 14px/1.55 var(--body-font); color: var(--ink); background: var(--background); }
+body { margin: 0; font: 400 14px/1.6 var(--body-font); color: var(--ink); background: var(--background); }
 h1, h2, h3, p, figure { margin: 0; }
-h1, h2, h3 { font-family: var(--heading-font); line-height: 1.18; color: var(--dark); font-weight: 850; }
+h1, h2, h3 { font-family: var(--heading-font); line-height: 1.1; color: var(--dark); font-weight: 800; }
 h1 { font-size: clamp(1.95rem, 3vw, 2.6rem); letter-spacing: -.035em; }
 h2 { font-size: 1.23rem; letter-spacing: -.018em; }
 h3 { font-size: 1.05rem; }
@@ -186,6 +186,8 @@ select { padding-right: 8px; }
 .form-stack label > span { display: inline; }
 .form-stack .button { justify-self: start; }
 .form-stack textarea { resize: vertical; }
+.form-stack .check-row { display: flex; align-items: center; gap: 8px; }
+.form-stack .check-row input { min-height: 0; width: 16px; height: 16px; accent-color: var(--navy); }
 .field-error { color: #a2274d; font-weight: 700; font-size: .76rem; }
 .feedback { color: #245b44; font-size: .77rem; font-weight: 750; }
 .future-note h2 { font-size: .98rem; }

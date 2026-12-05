@@ -137,3 +137,7 @@ The user confirmed both existing Vercel apps are under Invictus Global Tech Pro 
 ## 2026-12-05 — Phase 1 registration ID correction authorized
 
 The user authorized the sequential ID correction, non-destructive migration preparation, disposable database validation and delivery to `rio/feature/admin-panel` and `rio/development`. Target database migration and live rollout remain separate. Multi-judge management, role permissions, scoring, selecting winners, rankings and AI remain pending approval.
+
+## 2026-12-05 — Registration and independent judging workflow
+
+The user authorized implementation and verification of the short submission IDs, restricted live integration, separate admin and judge roles, judge account management, independent scoring and weekly average and highest-entry reporting. Existing live database migration and DBA access gates still apply. The user confirmed ingress had been saved and will configure and deploy Vercel manually. Public registration, final winners, result publication, AI, certificates, notification features and purchases remain outside scope.

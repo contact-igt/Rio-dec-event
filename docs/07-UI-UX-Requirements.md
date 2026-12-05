@@ -61,3 +61,7 @@ When mobile and round checks succeed, show any remaining profile, consent or pho
 ## 2026-12-05 — Validate when Submit Entry is clicked
 
 Keep Submit Entry clickable while the form is being filled or an entry is unavailable. On click, show each field's error beside its control and show the applicable closed-round or weekly-limit message. Disable the button only during a registration or upload request. Retain the existing protected workflow and design.
+
+## 2026-12-05 — Verified typography for the judging workflow
+
+Chromium inspected the [official hospital site](https://www.riochildrenshospital.com/) at 1280 px and 390 px. Both widths loaded Montserrat and Mulish. The declared heading stack is Proxima Nova, Mulish, Montserrat and sans-serif. Headings use weight 800 and line-height 1.1. Desktop/mobile hero headings were 54.4/34 px, section headings 42/28 px, and hero body text 19/18 px at weight 400 with 32.3/28.8 px line-height. Hero heading letter spacing was −1.904 px on desktop and normal on mobile, and hero paragraph top margins were 24/22 px. Section titles were centered and hero content was start-aligned. Admin and judge pages use the verified family fallback, weights and line-height. Their established dashboard heading sizes, alignment, spacing and colours preserve the approved admin design. The campaign layout is unchanged.

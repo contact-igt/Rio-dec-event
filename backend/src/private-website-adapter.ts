@@ -695,6 +695,7 @@ export function createPrivateWebsiteAdapterApp(
           typeof uploadPayload?.publicId === "string" && uploadPayload.publicId.startsWith("RIO-")) {
         response.status(uploadResponse.status).json({
           publicId: uploadPayload.publicId,
+          ...(typeof uploadPayload.submissionId === "string" ? { submissionId: uploadPayload.submissionId } : {}),
           participantPublicId: parsed.publicId,
           ...(config.participantWorkflow ? { week: uploadPayload.week, remaining: uploadPayload.remaining } : {}),
         });

@@ -1,4 +1,5 @@
 export type ImageKind = "MAIN" | "VERIFICATION";
+export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; judging?: boolean };
 export type Round = {
   number: number; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
   _count: { submissions: number };
@@ -9,9 +10,10 @@ export type Person = {
 };
 export type PersonDetail = Person & { relationName: string; address: string; consentAt: string };
 export type Entry = {
-  publicId: string; participant: { publicId: string; name: string }; round: { number: number }; slot: number;
-  submittedAt: string; status: "SUBMITTED"; images: { kind: ImageKind }[];
+  publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number }; slot: number;
+  submittedAt: string; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending"; images: { kind: ImageKind }[];
 };
+export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
 export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDetail; previous: string | null; next: string | null };
 export type ParticipantDetail = PersonDetail & {
   submissions: Entry[]; page: number; limit: number;

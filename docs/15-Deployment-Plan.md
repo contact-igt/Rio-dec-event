@@ -1329,3 +1329,31 @@ Before cutover, confirm the existing private IAM permissions and required databa
 The new migration is separate from the initial migration and the HTTPS gateway. It needs a coordinated release for the registration writer, website adapter and admin readers because older releases expect the long participant ID. In the separately approved rollout window, confirm a recoverable database point, take a count-only preflight of participants, submissions and images, and pause only affected registration/demo writers. Keep the port 4000 health service, Nginx and certificate configuration in place.
 
 Use the existing, protected PostgreSQL migration credential workflow and `npm run db:migrate` with the reviewed release. Verify the existing record counts and internal keys, that the new sequence starts above all backfilled IDs, and that only the authorized writers have sequence usage. Verify a previously issued returning code and both linked photos with an approved sample. Activate the compatible writer, adapter and admin release together after checks. Keep the public competition registration disabled. This change does not apply the migration to RDS or to the persistent local development database.
+
+## 2026-12-05 — Restricted live registration and judging cutover
+
+The existing EC2 IPv4 now serves a trusted Let's Encrypt IP certificate. The current certificate expires December 12, 2026 UTC. Certbot's staging issuance, trusted issuance and renewal dry run with the Nginx reload hook passed. The renewal timer is active. The HTTPS preflight listener returns 404 to application routes while the hosted profiles are pending. Keep the older loopback-only services and port 4000 baseline available during preparation.
+
+1. Supply both exact Vercel Production HTTPS origins. Name the authorized demonstration operator and confirm the existing RDS migration window and DBA access. Use the existing protected credentials workflow. The read-only RDS probe confirmed neither the sequential participant migration nor the judging migration is applied and the three hosted login roles are absent. Existing laptop roles remain valid.
+2. Use the reviewed release and the established `npm run db:migrate` workflow for `20261205000000_participant_registration_ids` and `20261205010000_judging`. Coordinate with the old private writers because the former UUID-based registration writer is incompatible with the new format constraint. Verify row counts, linked photos and an existing returning code.
+3. Provision the scoped hosted photo writer and admin reader described above, plus the separate `rio_judging_writer`. Create the judging role with NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEROLE, NOCREATEDB, NOREPLICATION and NOBYPASSRLS. Apply `backend/deploy/judging-grants.sql` as the authorized migration owner. Use masked `\password rio_judging_writer`, then authorize login. Keep the password in a root-owned mode-0600 credential file. Verify the dedicated admin image role can be assumed from EC2 before exposing the hosted admin.
+4. Configure the approved EC2 services with exact browser origins and verified RDS TLS. The admin unit requires `RIO_ENABLE_JUDGING=true` and `RIO_JUDGING_DB_PASSWORD_FILE=%d/judging-db-password` in its systemd override, plus a `LoadCredential=judging-db-password:<protected-root-file>` mapping. Keep the ordinary admin connection read-only. With active protected services on 4001, 4002 and 4300, replace the fail-closed HTTPS preflight Nginx virtual host with the reviewed `rio-ip-gateway.nginx.conf` and validate/reload. Check missing bearer, bad origin, unauthorized image and forbidden role requests before testing.
+5. Maintain the existing two Vercel projects and deploy manually. Set variables only for Production, with Vercel system metadata enabled. Use `feature/admin-panel`, Next.js, Node 24, existing install/build commands and framework-managed output. The roots remain `frontend` and `admin`.
+
+| Vercel project | Key | Value |
+| --- | --- | --- |
+| Registration | `RIO_REGISTRATION_DEPLOYMENT` | `vercel` |
+| Registration | `NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM` | `true` |
+| Registration | `RIO_REGISTRATION_SITE_ORIGIN` | Exact registration Production HTTPS origin |
+| Registration | `RIO_REGISTRATION_UPSTREAM_ORIGIN` | `https://13.239.85.156` |
+| Registration | `RIO_REGISTRATION_PROXY_TOKEN` | Secret matching protected EC2 website adapter token |
+| Registration | `RIO_DEMO_ACCESS_USER` | Authorized tester username |
+| Registration | `RIO_DEMO_ACCESS_PASSWORD` | Secret separate tester password, 24–128 non-space ASCII characters |
+| Admin | `RIO_ADMIN_DEPLOYMENT` | `vercel` |
+| Admin | `RIO_ADMIN_SITE_ORIGIN` | Exact admin Production HTTPS origin |
+| Admin | `RIO_ADMIN_UPSTREAM_ORIGIN` | `https://13.239.85.156` |
+| Admin | `RIO_ADMIN_PROXY_TOKEN` | Secret matching the distinct EC2 admin token |
+| Admin | `RIO_ADMIN_S3_BUCKET` | `rio-kolam-submissions-dev-sydney` |
+| Admin | `RIO_ADMIN_S3_REGION` | `ap-southeast-2` |
+
+The root-managed admin verifier, PostgreSQL passwords, AWS role credentials and judging password stay on EC2. The administrator signs in at `/login` and creates the test judges at `/judges`. Share initial judge passwords through the approved secure channel. Judges sign in at `/judge-login`. Set the required week roster before any draft is saved. Verify the full consented demo with two photos per entry, one short participant ID, short entry references, protected image reads, two independent scores, provisional and final averages, and the highest eligible weekly entry. Keep public competition registration disabled.

@@ -7,6 +7,7 @@ import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } fro
 import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
+import { judgeAuthentication, judgeReadScope, judgingApi } from "./judging.js";
 
 const databaseRole = "rio_admin_reader";
 export const adminReadOnlyOptions = "-c search_path=public -c timezone=UTC -c default_transaction_read_only=on -c statement_timeout=5000";
@@ -58,7 +59,7 @@ function requireGateway(token: string): RequestHandler {
 }
 
 export function createAdminApp(options: {
-  db: PrismaClient; account: AdminAccount; origin: string; now?: () => number; signImage?: AdminImageSigner; gatewayToken?: string;
+  db: PrismaClient; judging?: PrismaClient; account: AdminAccount; origin: string; now?: () => number; signImage?: AdminImageSigner; gatewayToken?: string;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -67,7 +68,9 @@ export function createAdminApp(options: {
     next();
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
-  app.use("/api/admin", adminAuth(options.account, options.origin, options.now), adminReadApi(options.db, options.signImage));
+  app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging)));
+  if (options.judging) app.use("/api/admin", judgingApi(options.judging, options.account.email), judgeReadScope(options.judging));
+  app.use("/api/admin", adminReadApi(options.db, options.signImage));
   app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     const status = [400, 413, 415].includes(error.status) ? error.status : 503;
@@ -88,10 +91,19 @@ function start(environment: NodeJS.ProcessEnv) {
     ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole, resolveDemoPhotoTarget(environment))
     : undefined;
   const db = new PrismaClient({ adapter: new PrismaPg({ ...config, max: 4, connectionTimeoutMillis: 5000 }) });
-  const app = createAdminApp({ db, account, origin, signImage, gatewayToken: token });
+  const judgingFlag = environment.RIO_ENABLE_JUDGING;
+  if (judgingFlag !== undefined && judgingFlag !== "false" && judgingFlag !== "true") throw new Error("Invalid judging flag");
+  const judging = judgingFlag === "true" ? new PrismaClient({ adapter: new PrismaPg({
+    ...(environment.RIO_ADMIN_DB_MODE === "local" ? (() => {
+      const password = readRdsFile(environment.RIO_JUDGING_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
+      if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid judging credential");
+      return { ...config, user: "rio_judging_writer", password, options: "-c search_path=public -c timezone=UTC" };
+    })() : sydneyRdsDatabase(environment, "rio_judging_writer")), max: 3, connectionTimeoutMillis: 5000,
+  }) }) : undefined;
+  const app = createAdminApp({ db, judging, account, origin, signImage, gatewayToken: token });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
-  function shutdown() { server.close(() => { void db.$disconnect().catch(() => { process.exitCode = 1; }); }); }
+  function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
 }

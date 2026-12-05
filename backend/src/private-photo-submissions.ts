@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { privatePhotoKey, privatePhotoPrefix, type PrivatePhotoStorage, type SubmissionPhoto } from "./private-photo-storage.js";
 import { legacyParticipantId } from "./participant-id.js";
+import { shortSubmissionId } from "./submission-reference.js";
 
 const reservationLifetimeMs = 2 * 60_000;
 const demoSubmissionPrefix = "RIO-DEMO-";
@@ -33,12 +34,12 @@ export function createPrivatePhotoSubmissions({
   now?: () => number;
 }) {
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
-    const select = { id: true, name: true, relationName: true, age: true, whatsapp: true,
+    const select = { id: true, publicId: true, name: true, relationName: true, age: true, whatsapp: true,
       email: true, locality: true, address: true } as const;
     const participant = await db.participant.findUnique({ where: { publicId }, select }) ??
       (legacyParticipantId.test(publicId) ? await db.participant.findUnique({ where: { legacyPublicId: publicId }, select }) : null);
     if (!participant || !allowParticipant(participant)) throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
-    return participant.id;
+    return participant;
   }
 
   async function memberStatus(whatsapp: string, reference?: string) {
@@ -56,7 +57,7 @@ export function createPrivatePhotoSubmissions({
   }
 
   async function remainingAfterSubmission(reference: string) {
-    const participantId = await eligibleParticipant(prisma, reference);
+    const { id: participantId } = await eligibleParticipant(prisma, reference);
     const completed = await prisma.submission.count({ where: { participantId, roundId, status: "SUBMITTED" } });
     return Math.max(0, 2 - completed);
   }
@@ -92,7 +93,7 @@ export function createPrivatePhotoSubmissions({
       await lockSlotSet(db, participantId);
       const existing = await db.submission.findUnique({
         where: { publicId },
-        select: { id: true, participantId: true, roundId: true, status: true, reservationExpiresAt: true,
+        select: { id: true, slot: true, participantId: true, roundId: true, status: true, reservationExpiresAt: true,
           images: { select: { kind: true, objectKey: true, contentType: true, sizeBytes: true } } },
       });
       if (existing) {
@@ -103,7 +104,7 @@ export function createPrivatePhotoSubmissions({
         if (existing.participantId !== participantId || existing.roundId !== roundId || !equal) {
           throw new PrivatePhotoError(409, "UPLOAD_KEY_CONFLICT");
         }
-        return existing.id;
+        return { id: existing.id, slot: existing.slot };
       }
 
       await requireOpenRound(db);
@@ -128,21 +129,21 @@ export function createPrivatePhotoSubmissions({
         select: { id: true },
       });
       await db.submissionImage.createMany({ data: manifest(id, photos) });
-      return id;
+      return { id, slot };
     }, transactionOptions);
   }
 
-  async function submit(participantRef: string, requestId: string, photos: readonly SubmissionPhoto[], grantEndsAt: number) {
+  async function submit(participantRef: string, requestId: string, photos: readonly SubmissionPhoto[], grantEndsAt: number, week?: number) {
     function requireActiveGrant() {
       if (now() >= grantEndsAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
     }
     requireActiveGrant();
-    const participantId = await eligibleParticipant(prisma, participantRef);
+    const { id: participantId, publicId: registrationId } = await eligibleParticipant(prisma, participantRef);
     const publicId = demoSubmissionPrefix + requestId;
-    let id: string;
+    let reservation: { id: string; slot: number };
     try {
       requireActiveGrant();
-      id = await reserve(publicId, participantId, photos);
+      reservation = await reserve(publicId, participantId, photos);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new PrivatePhotoError(409, "UPLOAD_KEY_CONFLICT");
@@ -150,6 +151,8 @@ export function createPrivatePhotoSubmissions({
       throw error;
     }
 
+    const { id, slot } = reservation;
+    const submissionId = week === undefined ? undefined : shortSubmissionId(registrationId, week, slot);
     // Commit the manifest before any external write so interrupted uploads remain discoverable.
     return prisma.$transaction(async (db) => {
       await lockSlotSet(db, participantId);
@@ -157,7 +160,7 @@ export function createPrivatePhotoSubmissions({
       const entry = await db.submission.findUnique({
         where: { id }, select: { status: true, reservationExpiresAt: true },
       });
-      if (entry?.status === "SUBMITTED") return { publicId, created: false };
+      if (entry?.status === "SUBMITTED") return { publicId, submissionId, created: false };
       if (!entry?.reservationExpiresAt || entry.reservationExpiresAt.getTime() <= now()) {
         throw new PrivatePhotoError(409, "RESERVATION_EXPIRED");
       }
@@ -173,7 +176,7 @@ export function createPrivatePhotoSubmissions({
         where: { id }, data: { status: "SUBMITTED", submittedAt: new Date(now()), reservationExpiresAt: null },
         select: { id: true },
       });
-      return { publicId, created: true };
+      return { publicId, submissionId, created: true };
     }, transactionOptions);
   }
 

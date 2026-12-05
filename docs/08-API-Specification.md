@@ -99,3 +99,9 @@ The production Vercel server uses a configured HTTPS gateway and supplies its ow
 ## 2026-12-05 — Participant registration identifiers
 
 The existing participant `publicId` response field now contains a sequential registration ID, such as `RIO001` or `RIO1000`. The participant details and search endpoints use this same value. A submission's `publicId` is still a separate reference. The returning flow requires the existing normalized WhatsApp and signed private code. Valid legacy codes map the old private reference to the current registration ID after verification. A sequential ID on its own grants no access.
+
+## 2026-12-05 — Short submissions and protected judging API
+
+The same upload, gallery, dashboard and history responses add `submissionId` for the display reference derived from participant registration ID, round number and the saved slot. The existing `publicId` remains a stable submission identifier for retries and old links. Lookup and signed image routes accept both forms. The registration and returning-proof validations are unchanged.
+
+The existing gateway adds `POST /auth/judge-login`, administrator-only `GET/POST /judges`, `POST /judges/:id`, and `GET/POST /judging/weeks/:week`. `GET /judging/entries/:reference` returns full scoring details to administrators and only the judge's own score to assigned judges. `POST /judging/entries/:reference` is judge-only, verifies assignment, validates marks, compares an optimistic version and appends a draft or finalized snapshot in the same transaction. Judge gallery reads support reviewed/pending filters and show only assigned round data. Contacts, addresses and relation names are omitted at the API.

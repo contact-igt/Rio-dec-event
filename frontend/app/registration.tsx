@@ -503,7 +503,7 @@ export function Registration({ id }: { id: "registration" }) {
       if ((uploadResponse.status === 201 || uploadResponse.status === 200) &&
           typeof uploadResult?.publicId === "string" && uploadResult.publicId.startsWith("RIO-")) {
         submissionLock.current = "saved";
-        setSubmissionId(uploadResult.publicId);
+        setSubmissionId(typeof uploadResult.submissionId === "string" ? uploadResult.submissionId : uploadResult.publicId);
         setPublicId(registeredParticipantRef.current);
         if (typeof uploadResult.week === "number" && typeof uploadResult.remaining === "number") {
           setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning });

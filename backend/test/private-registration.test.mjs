@@ -14,6 +14,7 @@ import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createPrivateRegistrationApp, resolvePrivateRegistrationConfiguration } from "../src/private-registration-server.ts";
 import { exercisePrivatePhotoUploads } from "../test-support/private-photo-checks.mjs";
 import { exerciseAdminReads } from "../test-support/admin-read-checks.mjs";
+import { exerciseJudging } from "../test-support/judging-checks.mjs";
 
 const token = randomBytes(32).toString("base64url");
 const fixture = {
@@ -224,6 +225,7 @@ test("private registration succeeds and deduplicates with only the required Post
     () => exercisePrivatePhotoUploads(admin, target, publicId, result.rows[1].public_id));
   await t.test("isolated admin reads actual completed registration and photo data with a read-only role",
     (adminTest) => exerciseAdminReads(adminTest, admin, target, publicId));
+  await t.test("separate judges score assigned entries with a restricted PostgreSQL role", (judgeTest) => exerciseJudging(judgeTest, admin, target));
   await t.test("concurrent registrations allocate distinct IDs across RIO999", async (sequenceTest) => {
     await admin.query("SELECT setval('public.participant_registration_id_seq', 998)");
     const writer = new PrismaClient({ adapter: new PrismaPg({ ...target, user: role, max: 2 }) });

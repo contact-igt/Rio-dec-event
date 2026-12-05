@@ -4,16 +4,20 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { PageHeading, Status } from "./ui";
-import { dateTime, type EntryDetail as Entry, type ImageKind } from "../lib/api";
+import { dateTime, entryReference, type EntryDetail as Entry, type ImageKind } from "../lib/api";
+import { useWorkspaceProfile } from "./shell";
+import { JudgingScore } from "./judging-score";
 
 const photoKinds: ImageKind[] = ["MAIN", "VERIFICATION"];
 
 export function EntryDetail({ id }: { id: string }) {
+  const profile = useWorkspaceProfile();
+  const judge = profile?.role === "JUDGE";
   const { data: entry, error, refresh } = useAdminData<Entry>(`/submissions/${id}`);
   const person = entry?.participant;
   return <>
     <Link className="text-link back-link" href="/gallery"><ArrowLeft size={17} /> Back to gallery</Link>
-    <PageHeading title={id} action={entry && <Status value="Submitted" />}>
+    <PageHeading title={entry ? entryReference(entry) : id} action={entry && <Status value="Submitted" />}>
       {entry && person ? `${person.name} · Week ${entry.round.number} · Slot ${entry.slot}` : "Entry details"}
     </PageHeading>
     {!entry || !person ? <DataState error={error} retry={refresh} /> : <div className="review-layout">
@@ -29,16 +33,16 @@ export function EntryDetail({ id }: { id: string }) {
           <div><dt>Participant</dt><dd>{person.name}</dd></div><div><dt>Registration ID</dt><dd>{person.publicId}</dd></div>
           <div><dt>Week and slot</dt><dd>Week {entry.round.number}, slot {entry.slot}</dd></div>
           <div><dt>Submitted (IST)</dt><dd>{dateTime(entry.submittedAt)}</dd></div>
-          <div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>
-          <div><dt>Locality</dt><dd>{person.locality}</dd></div>
+          {!judge && <><div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>
+          <div><dt>Locality</dt><dd>{person.locality}</dd></div></>}
         </dl></section>
-        <section className="panel inset"><h2>Manual review</h2>
+        {profile?.judging ? <JudgingScore id={id} judge={judge} /> : <section className="panel inset"><h2>Manual review</h2>
           <p className="muted small">Scoring and review storage are pending approval.</p>
           <fieldset className="form-stack" disabled>
             <label>Marks <input type="number" /></label><label>Remarks <textarea rows={3} /></label>
             <button className="button button--primary">Save review</button>
           </fieldset>
-        </section>
+        </section>}
       </div>
     </div>}
     {entry && <div className="entry-navigation">

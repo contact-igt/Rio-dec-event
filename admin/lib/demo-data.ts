@@ -18,6 +18,7 @@ const entries: Entry[] = participants.flatMap(({ publicId, name }, index): Entry
   const rounds = index < 4 ? [1, 2, ...(index === 0 ? [2] : [])] : [2];
   return rounds.map((number, attempt): Entry => ({
     publicId: `RIO-DEMO-00000000-0000-4000-8000-${String((index + 1) * 10 + attempt).padStart(12, "0")}`,
+    submissionId: `${publicId}-W${number}-0${attempt === 2 ? 2 : 1}`,
     participant: { publicId, name }, round: { number }, slot: attempt === 2 ? 2 : 1, status: "SUBMITTED",
     submittedAt: `${number === 1 ? "2026-11-28" : "2026-12-05"}T05:${30 + index * 3 + attempt}:00.000Z`,
     images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
@@ -89,10 +90,10 @@ export function demoRead(path: string[], query: URLSearchParams) {
     const options = listOptions(query, true);
     if (!options) return invalid();
     const rows = entries.filter((entry) => (!options.round || entry.round.number === options.round) &&
-      [entry.publicId, entry.participant.publicId, entry.participant.name].some((value) => value.toLowerCase().includes(options.q)));
+      [entry.publicId, entry.submissionId ?? "", entry.participant.publicId, entry.participant.name].some((value) => value.toLowerCase().includes(options.q)));
     return Response.json(pageOf(options.sort === "oldest" ? rows.reverse() : rows, options), { headers });
   }
-  const entry = entries.find((candidate) => candidate.publicId === id);
+  const entry = entries.find((candidate) => candidate.publicId === id || candidate.submissionId === id);
   if (!entry) return missing();
   if (kind) {
     const image = kind === "VERIFICATION" ? imageCredits[2] : imageCredits[entry.slot % 2];

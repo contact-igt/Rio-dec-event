@@ -33,7 +33,7 @@ function readRdsCa(path: string | undefined) {
 
 export function sydneyRdsDatabase(
   environment: NodeJS.ProcessEnv,
-  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" | "rio_demo_photo_writer" = "rio_runtime",
+  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" | "rio_demo_photo_writer" | "rio_judging_writer" = "rio_runtime",
 ) {
   const host = environment.RIO_RDS_HOST;
   const demo = environment.RIO_RDS_STAGE === "client-demo";
@@ -43,7 +43,7 @@ export function sydneyRdsDatabase(
     ? new RegExp(`^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*\\.${region}\\.rds\\.amazonaws\\.com$`)
     : undefined;
   if (environment.NODE_ENV !== "production" || !host || host !== host.trim() ||
-      (demo ? !target?.test(host) || !["rio_demo_photo_writer", "rio_admin_live_reader"].includes(user)
+      (demo ? !target?.test(host) || !["rio_demo_photo_writer", "rio_admin_live_reader", "rio_judging_writer"].includes(user)
         : environment.RIO_RDS_STAGE !== "sydney-development" || !sydneyEndpoint.test(host) || user === "rio_demo_photo_writer") ||
       environment.DATABASE_URL?.trim() || environment.MIGRATION_DATABASE_URL?.trim() ||
       environment.FRONTEND_ORIGIN?.trim() || environment.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
@@ -59,6 +59,7 @@ export function sydneyRdsDatabase(
     rio_demo_photo_writer: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
     rio_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
     rio_admin_live_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
+    rio_judging_writer: environment.RIO_JUDGING_DB_PASSWORD_FILE,
   };
   const passwordFile = passwordFiles[user];
   const password = readRdsFile(passwordFile).replace(/\r?\n$/, "");
