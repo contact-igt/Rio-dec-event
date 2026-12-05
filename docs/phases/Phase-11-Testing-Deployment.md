@@ -10,3 +10,7 @@ No production deploy without approval; no claiming unrun tests passed.
 Evidence recorded, critical issues resolved, senior/client sign-off obtained.
 ## Handoff
 Report changed files, commands and actual test results, unresolved decisions and manual setup. Update progress; stop before next phase.
+
+## 2026-12-05 — Hosted client demonstration
+
+The hosted profiles and loopback service units are separate from the public baseline. The replacement admin verifier is staged. See [[15-Deployment-Plan]] for the approval sequence, Vercel variables and acceptance checks. Live cutover and cloud validation are pending approval.

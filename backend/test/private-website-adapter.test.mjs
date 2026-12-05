@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -38,6 +38,41 @@ async function listen(t, app) {
   const { port } = server.address();
   return { port, origin: `http://127.0.0.1:${port}` };
 }
+
+test("hosted demo requires its proxy bearer and an origin-bound unexpired upload request", async (t) => {
+  const site = "https://registration.example.invalid";
+  const gateway = "https://gateway.example.invalid";
+  const proxyToken = randomBytes(32).toString("hex");
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { app } = createPrivateWebsiteAdapterApp({
+    adapterOrigin: site, upstreamBaseUrl: "http://127.0.0.1:4001", upstreamOrigin: "http://127.0.0.1:4401",
+    operatorToken: token, staticDir: ".", indianMobiles: true, participantWorkflow: true,
+    hosted: { gatewayOrigin: gateway, token: proxyToken, returningKey: randomBytes(32).toString("base64url") },
+  }, () => assert.fail("Unauthorized or malformed requests must never reach the private API"));
+  const { origin } = await listen(t, app);
+  const status = `${origin}/api/private-test/status`;
+  const upload = `${origin}/api/private-test/submissions`;
+  assert.equal((await fetch(status)).status, 401);
+  const capability = await fetch(status, { headers: { Authorization: `Bearer ${proxyToken}` } });
+  assert.equal(capability.status, 200);
+  assert.equal(capability.headers.get("cache-control"), "no-store");
+  const { uploadOrigin, uploadTicket } = await capability.json();
+  assert.equal(uploadOrigin, gateway);
+  const preflight = await fetch(upload, { method: "OPTIONS", headers: { Origin: site } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), site);
+  const submit = (ticket, requestOrigin = site) => fetch(upload, {
+    method: "POST", headers: { Origin: requestOrigin, "X-RIO-Demo-Ticket": ticket },
+  });
+  assert.equal((await submit(uploadTicket, "https://wrong.example.invalid")).status, 403);
+  assert.equal((await submit("")).status, 401);
+  const deadline = now;
+  const expiredSignature = createHmac("sha256", proxyToken).update(`RIO registration upload:${deadline}`).digest("base64url");
+  assert.equal((await submit(`${deadline}.${expiredSignature}`)).status, 401);
+  assert.equal((await submit(uploadTicket)).status, 400);
+  assert.equal((await fetch(`${origin}/`)).status, 404);
+});
 
 test("adapter configuration fails closed and rejects unsafe ports, origins, and tokens", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "rio-adapter-cfg-"));

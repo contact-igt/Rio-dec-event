@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import { normalizePrivateDemoMobile } from "./registration.js";
+import { readRdsFile } from "./backend-config.js";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
@@ -34,6 +35,7 @@ export type PrivateWebsiteAdapterConfig = {
   staticDir: string;
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
+  hosted?: { gatewayOrigin: string; token: string; returningKey: string };
 };
 
 type ParsedSubmissionForm = {
@@ -108,7 +110,6 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   } catch {
     hasIndex = false;
   }
-  if (!hasIndex) throw new Error("Static export directory is missing index.html");
   const workflow = environment.RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW === "true";
   const mobileFlag = environment.RIO_PRIVATE_WEBSITE_INDIAN_MOBILES;
   const indianMobiles = mobileFlag === "true";
@@ -122,6 +123,29 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     if (!workflow || url.protocol !== "https:" || url.origin !== configuredOrigin) throw new Error("Invalid private HTTPS adapter origin");
     adapterOrigin = url.origin;
   }
+  const gatewayOrigin = environment.RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN;
+  const gatewayTokenFile = environment.RIO_PRIVATE_WEBSITE_GATEWAY_TOKEN_FILE;
+  let hosted: PrivateWebsiteAdapterConfig["hosted"];
+  const returningKeyFile = environment.RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE;
+  if (gatewayOrigin !== undefined || gatewayTokenFile !== undefined || returningKeyFile !== undefined) {
+    const origin = new URL(gatewayOrigin ?? "");
+    const site = new URL(adapterOrigin);
+    const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+    if (!workflow || !indianMobiles || port !== defaultPort || upstreamBaseUrl !== "http://127.0.0.1:4001" ||
+        upstreamOrigin !== defaultUpstreamBaseUrl || !gatewayTokenFile || !isAbsolute(gatewayTokenFile) ||
+        origin.origin !== gatewayOrigin || origin.protocol !== "https:" || site.protocol !== "https:" ||
+        origin.port || site.port || !dnsName.test(origin.hostname) || !dnsName.test(site.hostname) || origin.origin === site.origin) {
+      throw new Error("Invalid hosted registration adapter configuration");
+    }
+    const token = readRdsFile(gatewayTokenFile).replace(/\r?\n$/, "");
+    const returningKey = readRdsFile(returningKeyFile).replace(/\r?\n$/, "");
+    if (!/^[a-f0-9]{64}$/.test(token) || !/^[A-Za-z0-9_-]{43}$/.test(returningKey) ||
+        Buffer.from(returningKey, "base64url").toString("base64url") !== returningKey || returningKey === operatorToken) {
+      throw new Error("Invalid hosted registration credentials");
+    }
+    hosted = { gatewayOrigin, token, returningKey };
+  }
+  if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
 
   return {
     host: "127.0.0.1",
@@ -133,6 +157,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     staticDir,
     participantWorkflow: workflow,
     indianMobiles,
+    hosted,
   };
 }
 
@@ -337,7 +362,17 @@ export function createPrivateWebsiteAdapterApp(
   app.disable("etag");
 
   let expectedOrigin = config.adapterOrigin;
-  const codeSecret = createHmac("sha256", config.operatorToken).update("RIO fictional participant returning proof").digest();
+  const hosted = config.hosted;
+  function equalSecret(actual: string, expected: string) {
+    const input = Buffer.from(actual);
+    const secret = Buffer.from(expected);
+    return input.length === secret.length && timingSafeEqual(input, secret);
+  }
+  function uploadTicket(deadline: number) {
+    const signature = createHmac("sha256", hosted!.token).update(`RIO registration upload:${deadline}`).digest("base64url");
+    return `${deadline}.${signature}`;
+  }
+  const codeSecret = createHmac("sha256", hosted?.returningKey ?? config.operatorToken).update("RIO fictional participant returning proof").digest();
   function codeFor(publicId: string, phone: string) {
     const proof = createHmac("sha256", codeSecret).update(publicId + ":" + phone).digest("base64url");
     return `${publicId}.${proof}`;
@@ -368,6 +403,10 @@ export function createPrivateWebsiteAdapterApp(
   const requireSameOrigin: RequestHandler = (request, response, next) => {
     response.set("Cache-Control", "no-store");
     response.set("X-Content-Type-Options", "nosniff");
+    if (hosted && !equalSecret(request.get("Authorization") ?? "", `Bearer ${hosted.token}`)) {
+      response.status(401).json({ code: "TEST_ACCESS_REQUIRED" });
+      return;
+    }
     const fetchSite = request.get("Sec-Fetch-Site");
     if (fetchSite && fetchSite !== "same-origin") {
       response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
@@ -383,6 +422,33 @@ export function createPrivateWebsiteAdapterApp(
     next();
   };
 
+  const uploadPath = "/api/private-test/submissions";
+  const allowHostedUpload: RequestHandler = (request, response, next) => {
+    if (!hosted) return requireSameOrigin(request, response, next);
+    response.vary("Origin").set("Cache-Control", "no-store");
+    if (request.get("Origin") !== expectedOrigin) {
+      response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
+      return;
+    }
+    response.set("Access-Control-Allow-Origin", expectedOrigin!);
+    if (request.method === "OPTIONS") {
+      response.set("Access-Control-Allow-Methods", "POST");
+      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket");
+      response.status(204).end();
+      return;
+    }
+    const ticket = request.get("X-RIO-Demo-Ticket") ?? "";
+    const match = /^(\d{13})\.[A-Za-z0-9_-]{43}$/.exec(ticket);
+    const deadline = Number(match?.[1]);
+    const now = Date.now();
+    if (!match || deadline <= now || deadline > now + 300_000 || !equalSecret(ticket, uploadTicket(deadline))) {
+      response.status(401).json({ code: "TEST_ACCESS_REQUIRED", message: "Demo access expired. Try again." });
+      return;
+    }
+    next();
+  };
+  if (hosted) app.options(uploadPath, allowHostedUpload);
+
   app.use((_request, response, next) => {
     response.set("X-Content-Type-Options", "nosniff");
     response.set("Referrer-Policy", "no-referrer");
@@ -392,7 +458,8 @@ export function createPrivateWebsiteAdapterApp(
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
     response.json({ enabled: true, ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
-      ...(config.indianMobiles ? { indianMobiles: true } : {}) });
+      ...(config.indianMobiles ? { indianMobiles: true } : {}),
+      ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Date.now() + 300_000) } : {}) });
   });
 
   if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
@@ -527,8 +594,8 @@ export function createPrivateWebsiteAdapterApp(
   );
 
   app.post(
-    "/api/private-test/submissions",
-    requireSameOrigin,
+    uploadPath,
+    allowHostedUpload,
     (request, response, next) => {
       if (!uuidV4Pattern.test(request.get("Idempotency-Key") ?? "")) {
         response.status(400).json({ code: "UPLOAD_KEY_REQUIRED", message: "Missing or invalid upload retry key." });
@@ -653,7 +720,7 @@ export function createPrivateWebsiteAdapterApp(
     response.set("Cache-Control", "no-store").status(404).json({ code: "NOT_FOUND" });
   });
 
-  app.use(express.static(config.staticDir, { index: "index.html", dotfiles: "deny", extensions: false }));
+  if (!hosted) app.use(express.static(config.staticDir, { index: "index.html", dotfiles: "deny", extensions: false }));
   app.use((_request, response) => {
     response.status(404).send("Not found");
   });

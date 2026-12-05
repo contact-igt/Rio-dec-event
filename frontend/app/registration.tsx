@@ -459,10 +459,27 @@ export function Registration({ id }: { id: "registration" }) {
 
       let uploadResponse: Response;
       try {
-        uploadResponse = await fetch("/api/private-test/submissions", {
+        let uploadUrl = "/api/private-test/submissions";
+        let uploadTicket: string | undefined;
+        const hosted = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
+        if (hosted) {
+          const status = await fetch("/api/private-test/status", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+          const payload = await readJsonSafely(status);
+          if (!status.ok || typeof payload?.uploadOrigin !== "string" || typeof payload.uploadTicket !== "string") {
+            throw new Error("Demo upload authorization unavailable");
+          }
+          const origin = new URL(payload.uploadOrigin);
+          if (origin.protocol !== "https:" || origin.origin !== payload.uploadOrigin) throw new Error("Invalid demo upload origin");
+          uploadUrl = `${origin.origin}${uploadUrl}`;
+          uploadTicket = payload.uploadTicket;
+        }
+        uploadResponse = await fetch(uploadUrl, {
           method: "POST",
+          credentials: hosted ? "omit" : "same-origin",
+          redirect: "error",
           headers: {
             "Idempotency-Key": idempotencyKey,
+            ...(uploadTicket ? { "X-RIO-Demo-Ticket": uploadTicket } : {}),
             ...(participantProof.current ? {
               "X-RIO-Participant-Code": participantProof.current.code,
               "X-RIO-Participant-Mobile": participantProof.current.mobile,

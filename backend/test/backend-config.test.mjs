@@ -9,7 +9,7 @@ import { connect, createServer, rootCertificates } from "node:tls";
 import { after, before, test } from "node:test";
 import pg from "pg";
 import { createApp } from "../src/app.ts";
-import { resolveBackendConfiguration } from "../src/backend-config.ts";
+import { resolveBackendConfiguration, sydneyRdsDatabase } from "../src/backend-config.ts";
 import { resolvePrivateRegistrationConfiguration } from "../src/private-registration-server.ts";
 import { resolveAdminDatabase, resolveAdminWebConfiguration } from "../src/admin-server.ts";
 
@@ -79,6 +79,21 @@ test("RDS rejects ambiguous profiles and unsupported target addresses", () => {
   ]) {
     assert.throws(() => resolveBackendConfiguration({ ...environment, ...overrides }));
   }
+});
+
+test("client demo RDS uses only dedicated roles and an explicit regional AWS target", () => {
+  const demo = {
+    ...environment, RIO_RDS_STAGE: "client-demo", RIO_RDS_REGION: "ap-south-1", RIO_RDS_DATABASE: "demo_kolam",
+    RIO_RDS_HOST: "demo-instance.synthetic.ap-south-1.rds.amazonaws.com",
+    RIO_RDS_RUNTIME_PASSWORD_FILE: undefined, RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
+  };
+  const database = sydneyRdsDatabase(demo, "rio_demo_photo_writer");
+  assert.equal(database.database, "demo_kolam");
+  assert.equal(database.ssl.rejectUnauthorized, true);
+  assert.throws(() => resolveBackendConfiguration(demo));
+  assert.throws(() => sydneyRdsDatabase({ ...demo, RIO_RDS_REGION: "ap-southeast-2" }, "rio_demo_photo_writer"));
+  assert.throws(() => sydneyRdsDatabase({ ...demo, PGHOST: "127.0.0.1" }, "rio_demo_photo_writer"));
+  assert.throws(() => sydneyRdsDatabase({ ...demo, RIO_RDS_HOST: "a.b.ap-south-1.rds.amazonaws.com.example.test" }, "rio_demo_photo_writer"));
 });
 
 test("RDS rejects URL, driver environment, and insecure TLS overrides", () => {

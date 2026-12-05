@@ -30,3 +30,12 @@ export function resolveAdminUpstream(environment: NodeJS.ProcessEnv) {
   }
   return { base: `${backendOrigin}/api/admin`, siteOrigin, authorization: `Bearer ${token}` };
 }
+
+export function adminImageOrigin(environment: NodeJS.ProcessEnv) {
+  const bucket = environment.RIO_ADMIN_S3_BUCKET ?? "rio-kolam-submissions-dev-sydney";
+  const region = environment.RIO_ADMIN_S3_REGION ?? "ap-southeast-2";
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region)) {
+    throw new Error("Invalid admin image origin");
+  }
+  return `https://${bucket}.s3.${region}.amazonaws.com`;
+}

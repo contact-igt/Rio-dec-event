@@ -1,0 +1,43 @@
+import { demoAccessDenial, demoHeaders, registrationDemoConfig } from "../../../../lib/demo-access";
+
+type Context = { params: Promise<{ path: string[] }> };
+
+async function proxy(request: Request, { params }: Context) {
+  const { path } = await params;
+  const [operation] = path;
+  const post = request.method === "POST";
+  if (path.length !== 1 || (post ? !["member-status", "registrations"].includes(operation) : operation !== "status")) {
+    return new Response(null, { status: 404, headers: demoHeaders });
+  }
+  try {
+    const config = registrationDemoConfig();
+    const denial = demoAccessDenial(request, config);
+    if (denial) return denial;
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if ((fetchSite && fetchSite !== "same-origin") || (post && request.headers.get("origin") !== config.site)) {
+      return new Response(null, { status: 403, headers: demoHeaders });
+    }
+    const headers = new Headers({ Authorization: `Bearer ${config.token}` });
+    if (post) {
+      if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415, headers: demoHeaders });
+      headers.set("Origin", config.site);
+      headers.set("Content-Type", "application/json");
+    }
+    const body = post ? await request.text() : undefined;
+    if (body !== undefined && Buffer.byteLength(body) > 16_384) return new Response(null, { status: 413, headers: demoHeaders });
+    const response = await fetch(`${config.upstream}/api/private-test/${operation}`, {
+      method: request.method, headers, body, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000),
+    });
+    const outgoing = new Headers(demoHeaders);
+    const type = response.headers.get("content-type");
+    const retry = response.headers.get("retry-after");
+    if (type) outgoing.set("content-type", type);
+    if (retry) outgoing.set("retry-after", retry);
+    return new Response(response.body, { status: response.status, headers: outgoing });
+  } catch {
+    return Response.json({ code: "REGISTRATION_UNAVAILABLE" }, { status: 503, headers: demoHeaders });
+  }
+}
+
+export const GET = proxy;
+export const POST = proxy;

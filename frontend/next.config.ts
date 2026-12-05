@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
-  output: "export",
+  ...(process.env.RIO_REGISTRATION_DEPLOYMENT === "vercel"
+    ? { pageExtensions: ["demo.ts", "ts", "tsx", "js", "jsx"], env: { NEXT_PUBLIC_RIO_HOSTED_DEMO: "true" } }
+    : { output: "export", pageExtensions: ["tsx", "js", "jsx"] }),
   ...(process.env.NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM === "true" &&
     process.env.RIO_ISOLATE_PRIVATE_WEBSITE_EXPORT === "true" ? { distDir: "out-private" } : {}),
   agentRules: false,

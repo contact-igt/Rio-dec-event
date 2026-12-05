@@ -1,12 +1,11 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { fromInstanceMetadata, fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { privatePhotoPrefix } from "./private-photo-storage.js";
+import { privatePhotoPrefix, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 
 export type AdminImage = { kind: "MAIN" | "VERIFICATION"; objectKey: string; contentType: string };
 export type AdminImageSigner = (image: AdminImage, roundId: string, submissionId: string) => Promise<string>;
 export const adminImageLifetimeSeconds = 60;
-const bucket = "rio-kolam-submissions-dev-sydney";
 
 export function adminLiveImageRole(owner: string, role: string | undefined) {
   if (!/^\d{12}$/.test(owner) || role !== `arn:aws:iam::${owner}:role/rio-kolam-admin-image-reader`) {
@@ -26,20 +25,20 @@ export function adminImageKey({ kind, objectKey, contentType }: AdminImage, roun
   return objectKey;
 }
 
-export function createAdminImageSigner(owner: string, client?: S3Client, readRole?: string): AdminImageSigner {
+export function createAdminImageSigner(owner: string, client?: S3Client, readRole?: string, target = resolveDemoPhotoTarget({})): AdminImageSigner {
   if (!/^\d{12}$/.test(owner)) throw new Error("Invalid Sydney bucket owner");
   const ec2 = fromInstanceMetadata({ timeout: 1000, maxRetries: 1, ec2MetadataV1Disabled: true });
   const storage = client ?? new S3Client({
-    region: "ap-southeast-2",
+    region: target.region,
     credentials: readRole ? fromTemporaryCredentials({
       masterCredentials: ec2,
-      clientConfig: { region: "ap-southeast-2", ignoreConfiguredEndpointUrls: true },
+      clientConfig: { region: target.region, ignoreConfiguredEndpointUrls: true },
       params: { RoleArn: adminLiveImageRole(owner, readRole), RoleSessionName: "rio-admin-image-reader" },
     }) : ec2,
     ignoreConfiguredEndpointUrls: true,
   });
   return (image, roundId, submissionId) => getSignedUrl(storage, new GetObjectCommand({
-    Bucket: bucket, Key: adminImageKey(image, roundId, submissionId),
+    Bucket: target.bucket, Key: adminImageKey(image, roundId, submissionId),
     ExpectedBucketOwner: owner, ResponseCacheControl: "private, no-store",
   }), { expiresIn: adminImageLifetimeSeconds, hoistableHeaders: new Set(["x-amz-expected-bucket-owner"]) });
 }

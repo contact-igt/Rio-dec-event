@@ -117,3 +117,9 @@ The live registration, RDS and S3 checks passed before 17:00 IST. Both applicati
 ## 2026-12-05 — GitHub delivery
 
 The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Both GitHub branches, feature/admin-panel and development, were verified at this commit before the documentation-only delivery record. Development advanced by fast-forward. Production gateway configuration and the manual Vercel deployment are pending.
+
+## 2026-12-05 — Always-available client demo preparation
+
+Status: **Implemented — Awaiting Review** for source and local validation. The hosted registration page and JSON API require tester access. Photo uploads retain their current limits by going directly to the authenticated AWS HTTPS gateway. The admin proxy retains the existing session and requires signed images from the configured private bucket. The dedicated loopback units support startup at boot and restart after failure. The default public registration build and port 4000 baseline were preserved.
+
+The replacement admin verifier is staged on EC2 with root ownership and mode 0600. No cutover or live AWS workflow tests were performed. The approved company hostname, ingress, certificate, database roles, IAM scope and the user’s manual Vercel deployment remain outstanding. See [[15-Deployment-Plan]].

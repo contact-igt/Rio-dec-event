@@ -33,11 +33,18 @@ function readRdsCa(path: string | undefined) {
 
 export function sydneyRdsDatabase(
   environment: NodeJS.ProcessEnv,
-  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" = "rio_runtime",
+  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" | "rio_demo_photo_writer" = "rio_runtime",
 ) {
   const host = environment.RIO_RDS_HOST;
-  if (environment.NODE_ENV !== "production" || environment.RIO_RDS_STAGE !== "sydney-development" ||
-      !host || !sydneyEndpoint.test(host) || host !== host.trim() ||
+  const demo = environment.RIO_RDS_STAGE === "client-demo";
+  const region = environment.RIO_RDS_REGION ?? "";
+  const database = demo ? environment.RIO_RDS_DATABASE ?? "" : "rio_kolam";
+  const target = demo && /^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region) && /^[a-z][a-z0-9_]{0,62}$/.test(database)
+    ? new RegExp(`^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*\\.${region}\\.rds\\.amazonaws\\.com$`)
+    : undefined;
+  if (environment.NODE_ENV !== "production" || !host || host !== host.trim() ||
+      (demo ? !target?.test(host) || !["rio_demo_photo_writer", "rio_admin_live_reader"].includes(user)
+        : environment.RIO_RDS_STAGE !== "sydney-development" || !sydneyEndpoint.test(host) || user === "rio_demo_photo_writer") ||
       environment.DATABASE_URL?.trim() || environment.MIGRATION_DATABASE_URL?.trim() ||
       environment.FRONTEND_ORIGIN?.trim() || environment.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
       Object.entries(environment).some(([name, value]) => value && pgOverride.test(name))) {
@@ -49,6 +56,7 @@ export function sydneyRdsDatabase(
     rio_runtime: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
     rio_private_registration_test: environment.RIO_PRIVATE_RDS_PASSWORD_FILE,
     rio_private_photo_test: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
+    rio_demo_photo_writer: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
     rio_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
     rio_admin_live_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
   };
@@ -58,7 +66,7 @@ export function sydneyRdsDatabase(
 
   // Structured pg options keep URL parameters from replacing TLS or the approved target.
   return {
-    host, port: 5432, user, database: "rio_kolam", password,
+    host, port: 5432, user, database, password,
     options: "-c search_path=public",
     ssl: { ca, rejectUnauthorized: true },
   };

@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { adminCookie, adminUpstream } from "../../../../lib/server-api";
+import { adminImageOrigin } from "../../../../lib/upstream";
 
 type Context = { params: Promise<{ path: string[] }> };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
@@ -47,7 +48,7 @@ async function proxy(request: NextRequest, context: Context) {
     if (retry) outgoing.set("retry-after", retry);
     if (response.status === 302 && path.length === 4) {
       const location = new URL(response.headers.get("location") ?? "");
-      if (location.origin !== "https://rio-kolam-submissions-dev-sydney.s3.ap-southeast-2.amazonaws.com" ||
+      if (location.origin !== adminImageOrigin(process.env) || location.username || location.password ||
           !location.pathname.startsWith("/private-photo-tests/") || !location.searchParams.has("X-Amz-Signature")) {
         return Response.json({ code: "ADMIN_UNAVAILABLE" }, { status: 503, headers });
       }

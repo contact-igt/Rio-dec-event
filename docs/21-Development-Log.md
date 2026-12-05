@@ -561,3 +561,10 @@ Prisma, backend type checks and build, 32 backend tests, two admin upstream test
 ## 2026-12-05 — GitHub delivery
 
 The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Both GitHub branches, feature/admin-panel and development, were verified at this commit before the documentation-only delivery record. Development advanced by fast-forward. Production gateway configuration and the manual Vercel deployment are pending.
+
+## 2026-12-05 — Always-available client demo preparation
+
+- Staged the operator-chosen admin verifier through a masked EC2 prompt. A read-only SSH check confirmed root:root mode 0600. The existing Stage E unit and login remain in place.
+- Added the opt-in hosted registration route and tester gate under `frontend`, the isolated hosted adapter and configurable RDS/S3 development targets in `backend`, and the configurable signed-image origin in `admin`. Added the two dedicated systemd unit templates. No migration changed.
+- Backend Prisma validation, generation, typecheck and build passed. All 34 backend checks passed, including disposable PostgreSQL 17, TLS, authorized-origin upload and exact-deadline rejection. Admin lint, typecheck, build and both upstream tests passed. Frontend lint, typecheck, default static build and Vercel-profile build passed. A local hosted smoke test observed 401 without tester access, 200 with access, 404 on a wrong host, 401 without access to status and 404 for an attempted multipart request through Vercel.
+- The gateway, external DNS/TLS, new database and IAM grants, service cutover, Vercel deployments and live hosted registration/admin verification remain pending. Recorded provider settings and the approval sequence in [[15-Deployment-Plan]]. No demo records were deleted.

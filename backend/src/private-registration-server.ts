@@ -5,7 +5,7 @@ import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
-import { createPrivatePhotoStorage } from "./private-photo-storage.js";
+import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
 
 const port = 4001;
@@ -65,14 +65,14 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   if (uploadMode !== undefined && uploadMode !== "false" && uploadMode !== "true") {
     throw new Error("Invalid private photo upload opt-in");
   }
-  let uploads: { roundId?: string; bucketOwner: string } | undefined;
+  let uploads: { roundId?: string; bucketOwner: string; storage: ReturnType<typeof resolveDemoPhotoTarget> } | undefined;
   if (uploadMode === "true") {
     const roundId = environment.RIO_PRIVATE_PHOTO_ROUND_ID;
     const bucketOwner = environment.RIO_PRIVATE_PHOTO_BUCKET_OWNER;
     if ((dynamicRounds ? Boolean(roundId) : !roundId || !privatePhotoUuid.test(roundId)) ||
         !bucketOwner || !/^\d{12}$/.test(bucketOwner) ||
         environment.RIO_PRIVATE_RDS_PASSWORD_FILE) throw new Error("Invalid private photo upload configuration");
-    uploads = { roundId, bucketOwner };
+    uploads = { roundId, bucketOwner, storage: resolveDemoPhotoTarget(environment) };
   }
   const flexibleFlag = environment.RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC;
   if (flexibleFlag !== undefined && flexibleFlag !== "false" && flexibleFlag !== "true") {
@@ -83,7 +83,9 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
     throw new Error("Flexible demo mode requires private photo uploads");
   }
   if (dynamicRounds && (!uploads || !flexibleSynthetic)) throw new Error("Dynamic rounds require the fictional photo workflow");
-  const database = sydneyRdsDatabase(environment, uploads ? "rio_private_photo_test" : "rio_private_registration_test");
+  const demo = environment.RIO_RDS_STAGE === "client-demo";
+  if (demo && (!uploads || !manualLifecycle || !indianMobiles)) throw new Error("Invalid hosted members demo profile");
+  const database = sydneyRdsDatabase(environment, demo ? "rio_demo_photo_writer" : uploads ? "rio_private_photo_test" : "rio_private_registration_test");
 
   const token = readRdsFile(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE).replace(/\r?\n$/, "");
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) {
@@ -163,7 +165,7 @@ function start() {
     adapter: new PrismaPg({ ...config.database, options: "-c search_path=public -c timezone=UTC",
       connectionTimeoutMillis: 2000, query_timeout: 2000, max: 2 }),
   });
-  const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner);
+  const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner, undefined, config.uploads.storage);
   const serviceFor = (roundId: string) => createPrivatePhotoSubmissions({
     prisma,
     storage: storage!,

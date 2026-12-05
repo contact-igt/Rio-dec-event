@@ -1,0 +1,26 @@
+[Unit]
+Description=RIO private client demo registration and photo API
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=rio-kolam-demo-photo
+WorkingDirectory=/opt/rio-kolam/demo-current
+EnvironmentFile=/etc/rio-kolam/demo-photo/service.env
+LoadCredential=db-password:/etc/rio-kolam/demo-photo/db-password
+LoadCredential=operator-token:/etc/rio-kolam/demo-shared/operator-token
+Environment=RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE=%d/db-password
+Environment=RIO_PRIVATE_REGISTRATION_TOKEN_FILE=%d/operator-token
+ExecStart=/usr/bin/node dist/private-registration-server.js
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

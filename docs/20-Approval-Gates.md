@@ -117,3 +117,7 @@ The user approved click-time field validation, request-only button disabling, an
 ## 2026-12-05 — Admin Vercel preparation and GitHub delivery
 
 The user approved production-readiness code/configuration templates, tests, documentation and safe pushes to `rio/feature/admin-panel` and `rio/development`. They will deploy Vercel manually. External gateway, DNS, certificates, security group changes, permanent AWS credentials and privilege activation, live cutover and any costs remain pending separate approval. Public registration, main, judging and scoring remain outside scope.
+
+## 2026-12-05 — Always-available client demo preparation approved
+
+The user approved the demo credential replacement workflow, local implementation and validation, documentation, and verified GitHub delivery to the feature and development branches. This approval supersedes the laptop-only availability requirement for the client demo. AWS DNS, gateway, TLS, ingress, costs, any new IAM/DB permissions and live cutover are pending separate approval. The user owns manual Vercel deployment. Public competition registration and unrelated phases remain pending approval.

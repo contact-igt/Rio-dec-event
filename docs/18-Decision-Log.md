@@ -214,3 +214,7 @@ The user approved replacing the pre-submit disable gate with click-time inline v
 ## 2026-12-05 — Hosted admin transport
 
 The user authorized code, documentation, validation and GitHub integration for manual Vercel deployment. Use independently scoped server-to-server identity over HTTPS, unchanged browser session semantics, a durable root-managed account, separate read-only RDS login and approved IAM object-read role. A single Sydney service can recover via systemd and administrators can sign in again after a session expires or a process restarts. Company DNS, TLS termination, firewall/IAM/DB provisioning and live cutover need approval. Start with an existing approved gateway where possible.
+
+## 2026-12-05 — Always-available client demo
+
+The user authorized preparation of an isolated hosted client demonstration on existing Sydney AWS infrastructure. The user will deploy both Vercel projects manually. Registration is restricted to authorized demo testers and admin access continues to require the existing admin session. The website sends photos directly to the authenticated EC2 HTTPS endpoint to preserve both existing upload size limits. The shared API gateway, hostname, costs and AWS privilege activation remain separate approval gates.

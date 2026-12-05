@@ -6,6 +6,7 @@ import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
 import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
+import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
 
 const databaseRole = "rio_admin_reader";
 export const adminReadOnlyOptions = "-c search_path=public -c timezone=UTC -c default_transaction_read_only=on -c statement_timeout=5000";
@@ -77,11 +78,14 @@ export function createAdminApp(options: {
 }
 
 function start(environment: NodeJS.ProcessEnv) {
+  if (environment.RIO_RDS_STAGE === "client-demo" && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
+    throw new Error("Hosted demo requires the authenticated read-only admin profile");
+  }
   const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
   const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE);
   const config = resolveAdminDatabase(environment);
   const signImage = environment.RIO_ADMIN_DB_MODE === "sydney-development" || imageRole
-    ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole)
+    ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole, resolveDemoPhotoTarget(environment))
     : undefined;
   const db = new PrismaClient({ adapter: new PrismaPg({ ...config, max: 4, connectionTimeoutMillis: 5000 }) });
   const app = createAdminApp({ db, account, origin, signImage, gatewayToken: token });

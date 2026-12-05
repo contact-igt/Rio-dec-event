@@ -3,8 +3,18 @@ import {
 } from "@aws-sdk/client-s3";
 import { fromInstanceMetadata } from "@aws-sdk/credential-providers";
 
-const bucket = "rio-kolam-submissions-dev-sydney";
+const sydneyPhotoTarget = { bucket: "rio-kolam-submissions-dev-sydney", region: "ap-southeast-2" };
 export const privatePhotoPrefix = "private-photo-tests";
+
+export function resolveDemoPhotoTarget(environment: NodeJS.ProcessEnv) {
+  if (environment.RIO_RDS_STAGE !== "client-demo") return sydneyPhotoTarget;
+  const bucket = environment.RIO_DEMO_S3_BUCKET ?? "";
+  const region = environment.RIO_DEMO_S3_REGION ?? "";
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region)) {
+    throw new Error("Invalid demo photo storage target");
+  }
+  return { bucket, region };
+}
 
 export type SubmissionPhoto = {
   kind: "MAIN" | "VERIFICATION";
@@ -25,14 +35,16 @@ export function privatePhotoKey(roundId: string, submissionId: string, photo: Su
 
 export function createPrivatePhotoStorage(
   expectedBucketOwner: string,
-  client: Pick<S3Client, "send"> = new S3Client({
-    region: "ap-southeast-2",
+  configuredClient?: Pick<S3Client, "send">,
+  storage = sydneyPhotoTarget,
+): PrivatePhotoStorage {
+  const client = configuredClient ?? new S3Client({
+    region: storage.region,
     credentials: fromInstanceMetadata({ timeout: 1000, maxRetries: 1, ec2MetadataV1Disabled: true }),
     ignoreConfiguredEndpointUrls: true,
     maxAttempts: 1,
-  }),
-): PrivatePhotoStorage {
-  const target = { Bucket: bucket, ExpectedBucketOwner: expectedBucketOwner };
+  });
+  const target = { Bucket: storage.bucket, ExpectedBucketOwner: expectedBucketOwner };
   let versionCheck: Promise<void> | undefined;
   const options = () => ({ abortSignal: AbortSignal.timeout(4000) });
 

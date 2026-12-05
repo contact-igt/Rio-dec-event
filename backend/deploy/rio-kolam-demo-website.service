@@ -1,0 +1,28 @@
+[Unit]
+Description=RIO client demo registration website adapter
+Requires=rio-kolam-demo-photo.service
+After=rio-kolam-demo-photo.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=rio-kolam-demo-website
+WorkingDirectory=/opt/rio-kolam/demo-current
+EnvironmentFile=/etc/rio-kolam/demo-website/service.env
+LoadCredential=operator-token:/etc/rio-kolam/demo-shared/operator-token
+LoadCredential=proxy-token:/etc/rio-kolam/demo-website/proxy-token
+LoadCredential=returning-key:/etc/rio-kolam/demo-website/returning-key
+Environment=RIO_PRIVATE_OPERATOR_TOKEN_FILE=%d/operator-token
+Environment=RIO_PRIVATE_WEBSITE_GATEWAY_TOKEN_FILE=%d/proxy-token
+Environment=RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE=%d/returning-key
+ExecStart=/usr/bin/node dist/private-website-adapter.js
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

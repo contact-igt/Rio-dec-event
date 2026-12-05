@@ -48,3 +48,7 @@ For the restored laptop-only Sydney run, the old Stage E lockout and expired ver
 ## 2026-12-05 — Permanent admin deployment blockers
 
 A read-only EC2 inspection found no HTTPS listener on port 443 and no installed permanent admin service. Still required are an approved gateway hostname and ingress, durable masked AWS credentials and permission verification, service cutover and a live cross-environment smoke check after manual Vercel deployment. The current I/O limits are documented in [[15-Deployment-Plan]].
+
+## 2026-12-05 — Hosted client demo cutover
+
+The replacement admin verifier is staged. Both client URLs and AWS integration acceptance remain blocked by the approved gateway hostname, ingress/TLS configuration, dedicated AWS access and manual Vercel deployment. Existing Stage E remains separate.
