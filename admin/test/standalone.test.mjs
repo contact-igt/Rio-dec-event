@@ -58,10 +58,29 @@ test("production standalone admin authenticates and serves only fictional worksp
   assert.equal(dashboard.participants, 9);
   assert.equal(dashboard.submissions, 13);
   assert.equal(dashboard.currentRound, 2);
+  assert.equal(dashboard.rounds[0].opensAt, "2026-12-15T18:30:00.000Z");
   assert.equal((await api("/participants?page=1&page=2", cookie)).status, 400);
   const people = await (await api("/participants?limit=8", cookie)).json();
   assert.equal(people.rows.length, 8);
   assert.equal(people.total, 9);
+  const allPeople = await (await api("/participants?limit=30", cookie)).json();
+  const endOfSampleDay = Date.parse("2026-12-06T00:00:00+05:30");
+  for (const sample of allPeople.rows) {
+    assert.match(sample.name, / \(Sample\)$/);
+    assert.match(sample.whatsapp, /^\+91 XXXXX X\d{4}$/);
+    assert.ok(Date.parse(sample.createdAt) < endOfSampleDay);
+  }
+  const phoneResults = await (await api(`/participants?q=${encodeURIComponent("+91 XXXXX X1201")}`, cookie)).json();
+  assert.equal(phoneResults.total, 1);
+  assert.equal(phoneResults.rows[0].name, "Asha (Sample)");
+  const allEntries = await (await api("/submissions?limit=30", cookie)).json();
+  assert.equal(allEntries.rows.length, dashboard.submissions);
+  for (const entry of allEntries.rows) {
+    const participant = allPeople.rows.find((sample) => sample.publicId === entry.participant.publicId);
+    assert.ok(participant);
+    assert.ok(Date.parse(entry.submittedAt) >= Date.parse(participant.createdAt));
+    assert.ok(Date.parse(entry.submittedAt) < endOfSampleDay);
+  }
   const results = await (await api("/participants?q=Asha", cookie)).json();
   assert.equal(results.total, 1);
   const person = await (await api(`/participants/${results.rows[0].publicId}`, cookie)).json();

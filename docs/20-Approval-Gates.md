@@ -125,3 +125,7 @@ The user approved the demo credential replacement workflow, local implementation
 ## 2026-12-05 — Standalone admin implementation approved
 
 The user authorized restoring a secure fictional-data admin demo, local production-build verification, and delivery to `rio/feature/admin-panel` and `rio/development`. The user will deploy the admin project manually. No registration deployment, AWS changes, purchases, domains or main-branch changes were authorized.
+
+## 2026-12-05 — Standalone fixture correction approved
+
+Approval covers standalone data, targeted tests and delivery to `rio/feature/admin-panel` and `rio/development`. Keep the existing competition start date, UI, authentication and AWS integration.

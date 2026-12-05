@@ -222,3 +222,7 @@ The user authorized preparation of an isolated hosted client demonstration on ex
 ## 2026-12-05 — Standalone admin profile
 
 Use the existing read-only admin API shapes and screens with a separate fixture source. Select the profile explicitly on the Vercel admin project. Store the selected administrator's scrypt verifier and an independent session signer as server-only Vercel variables. Signed cookies allow validation across instances without a database. Throttling is per instance and logout clears the browser cookie. The existing AWS session and authentication remain unchanged.
+
+## 2026-12-05 — Fictional admin demo dates and contact numbers
+
+The user authorized historical-only fixture activity through December 5, 2026, and masked fictional Indian WhatsApp values. Use a separate demonstration history for the sample entries and keep the actual competition schedule. Preserve the existing fictional-data banner and sample names.

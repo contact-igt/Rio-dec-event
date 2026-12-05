@@ -4,10 +4,10 @@ import { imageCredits } from "./data";
 
 const currentRound = 2;
 const participants: PersonDetail[] = ["Asha", "Divya", "Janani", "Kavya", "Lakshmi", "Meera", "Nila", "Priya", "Revathi"].map((name, index) => {
-  const timestamp = `2026-12-${16 + index}T05:30:00.000Z`;
+  const timestamp = new Date(Date.UTC(2026, 10, 18 + index, 5, 30)).toISOString();
   return {
     publicId: `RIO-00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-    name: `${name} (Sample)`, age: 24 + 2 * index, whatsapp: `+1202555010${index}`,
+    name: `${name} (Sample)`, age: 24 + 2 * index, whatsapp: `+91 XXXXX X${1201 + index}`,
     email: `${name.toLowerCase()}@example.invalid`, locality: ["Sample North", "Sample Central", "Sample South"][index % 3],
     relationName: "Fictional contact", address: `${index + 1} Sample Street`, createdAt: timestamp, consentAt: timestamp,
     _count: { submissions: 0 },
@@ -19,7 +19,7 @@ const entries: Entry[] = participants.flatMap(({ publicId, name }, index): Entry
   return rounds.map((number, attempt): Entry => ({
     publicId: `RIO-DEMO-00000000-0000-4000-8000-${String((index + 1) * 10 + attempt).padStart(12, "0")}`,
     participant: { publicId, name }, round: { number }, slot: attempt === 2 ? 2 : 1, status: "SUBMITTED",
-    submittedAt: new Date(Date.UTC(2026, 11, number === 1 ? 20 : 27, 5, 30 + index * 3 + attempt)).toISOString(),
+    submittedAt: `${number === 1 ? "2026-11-28" : "2026-12-05"}T05:${30 + index * 3 + attempt}:00.000Z`,
     images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
   }));
 }).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
@@ -70,9 +70,9 @@ export function demoRead(path: string[], query: URLSearchParams) {
     if (!options) return invalid();
     if (!id) {
       const { q } = options;
-      const digits = q.replace(/[\s()+-]/g, "");
+      const phone = q.replace(/[\s()+-]/g, "");
       const people = [...participants].reverse().filter((person) => person.name.toLowerCase().includes(q) || person.publicId.toLowerCase().includes(q) ||
-        (/^\d+$/.test(digits) && person.whatsapp.includes(digits)));
+        (/^(?=.*\d)[\dx]+$/.test(phone) && person.whatsapp.toLowerCase().replace(/[+\s]/g, "").includes(phone)));
       return Response.json(pageOf(people.map(publicPerson), options), { headers });
     }
     const person = participants.find((candidate) => candidate.publicId === id);

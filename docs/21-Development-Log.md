@@ -575,3 +575,8 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 - Added masked password verifier provisioning, exact-origin sign-in and logout, per-instance throttling and cross-instance validation of 30-minute signed cookies. Configuration examples contain placeholders only. The selected password, verifier and session key were not used in local tests or committed.
 - Admin lint, Next.js production build, typecheck and all three Node tests passed. The production-server test covered locked routes, invalid credentials, oversize input, wrong Origin, signing and expiry, rate limits, pagination, linked history, two local photo endpoints and logout. Chromium exercised login, dashboard, participant search, participant detail and history, gallery entry and logout against the local production build. The in-process hosting test also verified both image responses. No deployment was performed.
 - Build settings and the masked PowerShell workflow are in [[15-Deployment-Plan]]. The implementation is ready for user review and manual Vercel deployment.
+
+## 2026-12-05 — Standalone fixture correction
+
+- Updated `admin/lib/demo-data.ts` with November 18–26 registrations, November 28 and December 5 submissions, and masked +91 demo contact values. Kept the existing sample names, fictional-data banner and December 16 competition start in IST. The UI, authentication and AWS mode were outside the change.
+- Extended `admin/test/standalone.test.mjs` to check every participant and submission date, registration-before-submission order, visible phone masking, masked-number search and the unchanged first round opening. Admin lint, production build, TypeScript and all three Node tests passed.

@@ -127,3 +127,7 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-05 — Standalone admin demo restored
 
 **Implemented — Awaiting Review.** The existing admin UI can now run on Vercel in an opt-in, fixture-only profile. It includes authenticated dashboard counts, members and participant details, submission history, rounds, week-filtered gallery and both credited sample images. The AWS-backed app remains available under its existing profile. No registration or infrastructure changes were made. The next action is the user's manual admin-only deployment with the five server-side settings in [[15-Deployment-Plan]].
+
+## 2026-12-05 — Standalone demo fixture correction
+
+**Implemented — Awaiting Review.** Standalone sample registrations run from November 18 to 26, and sample submissions appear on November 28 and December 5, 2026, in IST. Fictional WhatsApp values use visibly masked +91 numbers. The competition start remains December 16, 2026, IST. See [[21-Development-Log]] for validation and scope.
