@@ -21,6 +21,8 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     GRANT CONNECT ON DATABASE postgres TO ${role};
     GRANT USAGE ON SCHEMA public TO ${role};
     GRANT SELECT (id, public_id, whatsapp, name, relation_name, age, email, locality, address) ON public.participants TO ${role};
+    GRANT SELECT (legacy_public_id) ON public.participants TO ${role};
+    GRANT USAGE ON SEQUENCE public.participant_registration_id_seq TO ${role};
     GRANT INSERT (id, public_id, whatsapp, name, relation_name, age, email, locality, address, consent_at, created_at, updated_at)
       ON public.participants TO ${role};
     GRANT SELECT (id, status, opens_at, closes_at) ON public.rounds TO ${role};

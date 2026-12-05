@@ -230,3 +230,7 @@ The user authorized historical-only fixture activity through December 5, 2026, a
 ## 2026-12-05 — Use the existing public IP as the demo gateway
 
 Pin the exact Sydney public IPv4 for gateway upstreams, preserving separate HTTPS DNS allowlists for browser origins. Terminate TLS on existing EC2 with an automatically renewed Let's Encrypt IP certificate. Keep the other ports private. The existing address can change on stop/start, so coordinate reissuance and an allowlist update if AWS changes it.
+
+## 2026-12-05 — Sequential registration ID and future judging
+
+Use a PostgreSQL bigint sequence and keep UUID primary keys. Allocate existing registration IDs deterministically and preserve former references for signed returning codes. Show one lifelong registration ID in the registration and admin views. The meeting also requested multiple judge creation, separate roles, individual scores, average score per entry and highest-score selection. Record those as future requirements only.

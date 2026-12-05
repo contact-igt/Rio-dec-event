@@ -26,7 +26,7 @@ export default function Gallery() {
       {round && <div className="round-period"><CalendarDays size={18} aria-hidden /><div><strong>Week {round.number}</strong><span>{shortDate(round.opensAt)} – {shortDate(round.closesAt)}</span></div></div>}
     </div>}
     <div className="panel filter-bar">
-      <SearchField value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search name, participant ID or entry ID" />
+      <SearchField value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search name, registration ID or entry ID" />
       <button className="button button--quiet" onClick={() => { setSearch(""); setSelectedWeek(undefined); setSort("newest"); setPage(1); }}>Clear filters</button>
     </div>
     <div className="gallery-meta"><p role="status"><strong>{entries.data ? `${entries.data.total} ${entries.data.total === 1 ? "entry" : "entries"}` : "Completed entries"}</strong><span>{week ? `Week ${week}` : "All weeks"}</span></p>
@@ -37,7 +37,7 @@ export default function Gallery() {
         <article className="entry-card panel" key={entry.publicId}>
           <PrivatePhoto id={entry.publicId} kind="MAIN" available={entry.images.some((image) => image.kind === "MAIN")} />
           <div className="entry-body"><div className="entry-code"><span>{entry.publicId}</span><Status value="Submitted" /></div>
-            <h2>{entry.participant.name}</h2><p className="muted small">Week {entry.round.number} · {shortDate(entry.submittedAt)}</p>
+            <h2>{entry.participant.name}</h2><p className="muted small">Registration ID {entry.participant.publicId} · Week {entry.round.number} · {shortDate(entry.submittedAt)}</p>
             <Link className="button button--secondary" href={`/gallery/${entry.publicId}`}>View entry <ArrowUpRight size={16} /><span className="sr-only"> {entry.publicId}</span></Link>
           </div>
         </article>,

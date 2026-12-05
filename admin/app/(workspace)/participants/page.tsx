@@ -11,7 +11,7 @@ function Details({ person, onClose }: { person: Person; onClose(): void }) {
   const { data, error, refresh } = useAdminData<ParticipantDetail>(`/participants/${person.publicId}?page=${page}&limit=5`);
   return <Modal title={person.name} onClose={onClose}>
     {!data ? <DataState error={error} retry={refresh} /> : <>
-      <p className="muted">{data.publicId}</p>
+      <p className="muted">Registration ID {data.publicId}</p>
       <dl className="detail-grid">
         <div><dt>Father’s or husband’s name</dt><dd>{data.relationName}</dd></div>
         <div><dt>Age</dt><dd>{data.age}</dd></div><div><dt>WhatsApp</dt><dd>{data.whatsapp}</dd></div>
@@ -48,13 +48,13 @@ export default function Participants() {
     </PageHeading>
     <section className="panel table-panel">
       <div className="filter-bar">
-        <SearchField value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search name, participant ID or WhatsApp" />
+        <SearchField value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search name, registration ID or WhatsApp" />
         <button className="button button--quiet" type="button" onClick={() => { setSearch(""); setPage(1); }}>Clear search</button>
       </div>
       {!data ? <DataState error={error} retry={refresh} /> : <>
         <div role="status" className="results-caption">{data.total} {data.total === 1 ? "participant" : "participants"}</div>
         {data.rows.length ? <div className="table-scroll" role="region" aria-label="Participant records" tabIndex={0}>
-          <table><thead><tr><th>Full name</th><th>Participant ID</th><th>Age</th><th>WhatsApp</th><th>Email</th><th>Locality</th><th>Registered</th><th>Entries</th><th>Details</th></tr></thead>
+          <table><thead><tr><th>Full name</th><th>Registration ID</th><th>Age</th><th>WhatsApp</th><th>Email</th><th>Locality</th><th>Registered</th><th>Entries</th><th>Details</th></tr></thead>
             <tbody>{data.rows.map((person) => <tr key={person.publicId}>
               <th scope="row">{person.name}</th><td>{person.publicId}</td><td>{person.age}</td><td>{person.whatsapp}</td><td>{person.email ?? "—"}</td>
               <td>{person.locality}</td><td>{shortDate(person.createdAt)}</td><td>{person._count.submissions}</td>

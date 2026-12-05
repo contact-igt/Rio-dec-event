@@ -63,3 +63,7 @@ Stop both local servers with Ctrl+C. The opt-ins are shell-scoped. Production mo
 ## 2026-12-04 — Consented Indian mobiles in the private demonstration
 
 The operator-only, manual-lifecycle Sydney registration workflow accepts +91 or ten-digit Indian mobile input. The full form is visible by default, lookup runs automatically, and the private returning code still authorizes existing participants before chances and photo submission are available. Consent, age 18–60, exactly two photographs and two successful entries per round remain required. Public registration is still disabled. See [[14-Testing-Plan]] and [[15-Deployment-Plan]].
+
+## 2026-12-05 — Phase 1 registration ID correction
+
+The existing form and API show a single sequential registration ID across weeks. The new migration backfills historical references and retains a private alias for previously issued returning codes. UUID joins, weekly limits and photo objects remain intact. Validate the target separately before a coordinated application rollout. See [[05-Database-Schema]] and [[15-Deployment-Plan]].

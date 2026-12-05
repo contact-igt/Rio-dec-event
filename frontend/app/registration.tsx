@@ -7,7 +7,12 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 
 const maximumPhotoBytes = 5 * 1024 * 1024;
 const maximumCombinedPhotoBytes = 10.5 * 1024 * 1024;
-const participantIdPattern = /^RIO-[0-9a-f-]{36}$/;
+const participantIdPattern = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[0-9a-f-]{36})$/;
+
+function completeReturningCode(value: string) {
+  const [reference, proof, extra] = value.split(".");
+  return extra === undefined && participantIdPattern.test(reference) && /^[a-zA-Z0-9_-]{43}$/.test(proof ?? "");
+}
 const profileFields = ["fullName", "relation", "locality", "address"] as const;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const weeklyLimitMessage = "Weekly limit reached. You can submit again when the next week opens.";
@@ -250,7 +255,7 @@ export function Registration({ id }: { id: "registration" }) {
   const currentMember = member?.mobile === mobile ? member : undefined;
   const isReturning = workflow ? currentMember?.registered ?? returning : returning;
   const code = returningCode.trim();
-  const lookupCode = currentMember?.registered && code.length === 84 ? code : "";
+  const lookupCode = currentMember?.registered && completeReturningCode(code) ? code : "";
   const verifiedMember = currentMember?.code === lookupCode ? currentMember : undefined;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
   const checkingMobile = workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
@@ -554,7 +559,7 @@ export function Registration({ id }: { id: "registration" }) {
       if (workflow && isReturning) {
         const returningInput = form.elements.namedItem("returning-code");
         const enteredCode = returningInput instanceof HTMLInputElement ? returningInput.value.trim() : "";
-        if (enteredCode.length !== 84) issues["returning-code"] = "Enter your complete private returning code.";
+        if (!completeReturningCode(enteredCode)) issues["returning-code"] = "Enter your complete private returning code.";
         else if (activeLookupError?.reason === "PARTICIPANT_AUTH_REQUIRED") {
           issues["returning-code"] = activeLookupError.message;
         } else if (enteredCode !== lookupCode || (!verifiedMember?.publicId && !activeLookupError)) {
@@ -589,10 +594,10 @@ export function Registration({ id }: { id: "registration" }) {
         <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>Thank you for registering!</h2>
         <p>Your registration was successful. No competition entry was submitted.</p>
         <dl className="registration-reference">
-          <dt>Participant ID</dt>
+          <dt>Registration ID</dt>
           <dd>{publicId}</dd>
         </dl>
-        <p>Please keep your participant ID for future reference.</p>
+        <p>Please keep your registration ID for future reference.</p>
       </section>
     );
   }
@@ -603,7 +608,7 @@ export function Registration({ id }: { id: "registration" }) {
         <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Your entry was submitted!" : "Thank you for registering!"}</h2>
         <p>Both photographs were submitted successfully{receipt ? ` for Week ${receipt.week}` : ""}.</p>
         <dl className="registration-reference">
-          <dt>Participant ID</dt>
+          <dt>Registration ID</dt>
           <dd>{publicId}</dd>
           <dt>Submission ID</dt>
           <dd>{submissionId}</dd>
@@ -681,7 +686,7 @@ export function Registration({ id }: { id: "registration" }) {
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
             <dl ref={partialConfirmation} tabIndex={-1}>
-              <dt>Participant ID (Registration Saved)</dt>
+              <dt>Registration ID (Registration Saved)</dt>
               <dd>{registeredParticipantId}</dd>
             </dl>
             <p className="registration-partial-note">

@@ -39,3 +39,9 @@ erDiagram
 The local catalog matches the 37 application columns, types, nullability and defaults in the Prisma schema and initial SQL, with four UUID primary keys, seven unique constraints, three foreign keys, seven check constraints and 12 valid indexes. The foreign keys use `ON DELETE RESTRICT` and `ON UPDATE CASCADE`. Three enums retain their declared label order. Prisma owns the separate `_prisma_migrations` ledger, whose metadata is visible to the runtime but whose rows are restricted. See [[phases/Phase-03-Database-Storage]].
 
 The applied SQL checks age, normalized WhatsApp syntax, positive round number, ordered round boundaries, valid entry slots, reservation/finalization timestamps, and positive image sizes. Hashes and quality fields belong to separately approved validation work. A unique picture type allows at most one of each type. Phase 04 must require both before finalizing an entry. Prisma supplies UUID and update timestamp values for writes.
+
+## 2026-12-05 — Sequential participant registration IDs
+
+Migration `20261205000000_participant_registration_ids` keeps `participants.id` as the UUID primary key and all submission and image relationships unchanged. It backfills `public_id` in registration timestamp order, breaking ties by UUID. Each former value is kept in the unique nullable `legacy_public_id` column for returning-code verification. Submission references and S3 keys stay as stored. An owned PostgreSQL bigint sequence and the existing unique constraint allocate concurrency-safe IDs with at least three digits. Failed or rolled-back writes can leave gaps.
+
+The migration grants sequence `USAGE` to known existing registration writers that already have participant insert access, and legacy-column `SELECT` only to the private photo writers. A writer provisioned later needs those grants as applicable. Read-only admin accounts need no new permissions.

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 
@@ -122,7 +121,7 @@ export function registrationRouter(
     if (participants) {
       try {
         const { publicId } = await participants.create({
-          data: { ...details, publicId: `RIO-${randomUUID()}`, email: email || null, consentAt: new Date() },
+          data: { ...details, email: email || null, consentAt: new Date() },
           select: { publicId: true },
         });
         response.status(201).json({ publicId });

@@ -36,3 +36,7 @@ Request approval for the private Sydney run after local review. Ayyappan's modul
 ## 2026-12-05 — Standalone admin demonstration
 
 **Implemented — Awaiting Review.** The explicit `demo` profile serves fictional participants, submission history, weekly gallery and licensed sample photographs through the same read-only admin routes. The integrated profile continues to require its existing real API and session. Follow [[15-Deployment-Plan]] to provision the chosen demo account and configure the manual Vercel deployment.
+
+## 2026-12-05 — Future multi-judge access
+
+The meeting requested creation of multiple judge accounts by authorized administrators, separate administrator and judge roles, and individual per-entry score recording by each judge. Judge account administration, permissions and score storage are pending approval. The current phase only changes the participant registration ID used in member and gallery views.

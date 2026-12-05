@@ -178,10 +178,10 @@ test("adapter enforces same-origin security, keeps tokens server-side, and suppo
         });
       }
       registrations++;
-      const row = { id: randomUUID(), ...data };
+      const row = { id: randomUUID(), publicId: `RIO${String(participants.size + 1).padStart(3, "0")}`, ...data };
       participants.set(data.whatsapp, row);
-      participants.set(data.publicId, row);
-      return { publicId: data.publicId };
+      participants.set(row.publicId, row);
+      return { publicId: row.publicId };
     },
     async findUnique({ where }) {
       return participants.get(where.whatsapp ?? where.publicId) ?? null;
@@ -305,7 +305,7 @@ test("adapter enforces same-origin security, keeps tokens server-side, and suppo
   });
   assert.equal(regRes.status, 201);
   const { publicId } = await regRes.json();
-  assert.match(publicId, /^RIO-[0-9a-f-]{36}$/);
+  assert.equal(publicId, "RIO001");
   assert.equal(registrations, 1);
 
   const dupReg = await fetch(`${local.origin}/api/private-test/registrations`, {
@@ -458,6 +458,31 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
       ON public.submission_images TO ${role};
   `);
 
+  const legacyParticipantUuid = randomUUID();
+  const legacyReference = `RIO-${randomUUID()}`;
+  const legacyMobile = "+916000000017";
+  const historicRound = randomUUID();
+  const historicSubmission = randomUUID();
+  const historicImage = randomUUID();
+  const historicKey = `private-photo-tests/${historicRound}/${historicSubmission}/sample.png`;
+  await admin.query(`INSERT INTO public.participants
+    (id, public_id, whatsapp, name, relation_name, age, locality, address, consent_at, updated_at)
+    VALUES ($1, $2, $3, 'Old fictional entry', 'Synthetic contact', 30, 'Test locality', 'Test address', now(), now())`,
+  [legacyParticipantUuid, legacyReference, legacyMobile]);
+  await admin.query(`INSERT INTO public.rounds (id, number, opens_at, closes_at, status, updated_at)
+    VALUES ($1, 90, now() - interval '2 days', now() - interval '1 day', 'CLOSED', now())`, [historicRound]);
+  await admin.query(`INSERT INTO public.submissions (id, public_id, participant_id, round_id, slot, status, submitted_at, updated_at)
+    VALUES ($1, $2, $3, $4, 1, 'SUBMITTED', now() - interval '2 days', now())`,
+  [historicSubmission, `RIO-DEMO-${historicSubmission}`, legacyParticipantUuid, historicRound]);
+  await admin.query(`INSERT INTO public.submission_images (id, submission_id, kind, object_key, content_type, size_bytes, updated_at)
+    VALUES ($1, $2, 'MAIN', $3, 'image/png', 42, now())`, [historicImage, historicSubmission, historicKey]);
+  await admin.query(await readFile(new URL("../prisma/migrations/20261205000000_participant_registration_ids/migration.sql", import.meta.url), "utf8"));
+  const backfilled = await admin.query(`SELECT p.id, p.public_id, p.legacy_public_id, s.id AS submission_id, i.id AS image_id, i.object_key
+    FROM public.participants p JOIN public.submissions s ON s.participant_id = p.id
+    JOIN public.submission_images i ON i.submission_id = s.id WHERE p.id = $1`, [legacyParticipantUuid]);
+  assert.deepEqual(backfilled.rows, [{ id: legacyParticipantUuid, public_id: "RIO001", legacy_public_id: legacyReference,
+    submission_id: historicSubmission, image_id: historicImage, object_key: historicKey }]);
+
   const roundId = randomUUID();
   const nowMs = Date.now();
   await admin.query(
@@ -516,6 +541,7 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
   });
   assert.equal(regRes.status, 201);
   const { publicId } = await regRes.json();
+  assert.equal(publicId, "RIO002");
 
   const png = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#303573" } }).png().toBuffer();
   const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#94522d" } }).jpeg().toBuffer();
@@ -546,14 +572,14 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
   assert.equal(retryPayload.publicId, `RIO-DEMO-${retryKey}`);
   assert.equal(objects.size, 2);
 
-  const participantRows = await admin.query("SELECT public_id, whatsapp FROM public.participants");
+  const participantRows = await admin.query("SELECT public_id, whatsapp FROM public.participants WHERE whatsapp=$1", [fixture.whatsapp]);
   assert.equal(participantRows.rowCount, 1);
   assert.equal(participantRows.rows[0].public_id, publicId);
 
   const imageRows = await admin.query(
     `SELECT s.status, s.public_id, i.kind, i.object_key, i.content_type, i.size_bytes
      FROM public.submissions s JOIN public.submission_images i ON i.submission_id = s.id
-     ORDER BY i.kind`,
+     WHERE s.public_id = $1 ORDER BY i.kind`, [retryPayload.publicId],
   );
   assert.equal(imageRows.rowCount, 2);
   for (const row of imageRows.rows) {
@@ -609,6 +635,12 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     assert.deepEqual(await lookup(), { registered: true, remaining: null, week: 1 });
     assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 1 });
     assert.equal((await json("member-status", { whatsapp: "6000000160", returningCode: member.returningCode })).status, 401);
+    const codeSecret = createHmac("sha256", token).update("RIO fictional participant returning proof").digest();
+    const legacyCode = `${legacyReference}.${createHmac("sha256", codeSecret).update(`${legacyReference}:${legacyMobile}`).digest("base64url")}`;
+    const migrated = await json("member-status", { whatsapp: legacyMobile, returningCode: legacyCode });
+    assert.equal(migrated.status, 200);
+    assert.deepEqual(await migrated.json(), { registered: true, publicId: "RIO001", remaining: 2, week: 1 });
+    assert.equal((await json("member-status", { whatsapp: phone, returningCode: legacyCode })).status, 401);
     const alternate = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#554290" } }).png().toBuffer();
     function submit(code, second = true, key = randomUUID(), main = png) {
       const form = makeForm();
@@ -639,6 +671,19 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const next = await submit(member.returningCode);
     assert.equal(next.status, 201);
     assert.equal((await next.json()).week, 2);
+    const submitAsMigrated = (reference) => {
+      const form = makeForm();
+      form.set("publicId", reference);
+      return fetch(`${workflow.origin}/api/private-test/submissions`, {
+        method: "POST", body: form,
+        headers: { Origin: workflow.origin, "Idempotency-Key": randomUUID(),
+          "X-RIO-Participant-Mobile": legacyMobile, "X-RIO-Participant-Code": legacyCode },
+      });
+    };
+    assert.equal((await submitAsMigrated(member.publicId)).status, 401);
+    const legacyUpload = await submitAsMigrated("RIO001");
+    assert.equal(legacyUpload.status, 201);
+    assert.equal((await legacyUpload.json()).participantPublicId, "RIO001");
     const rows = await admin.query(`SELECT r.number, count(DISTINCT s.id)::int AS completed, count(i.id)::int AS images
       FROM public.participants p JOIN public.submissions s ON s.participant_id=p.id
       JOIN public.rounds r ON s.round_id=r.id JOIN public.submission_images i ON i.submission_id=s.id
@@ -672,10 +717,10 @@ test("adapter works with flexible demo mode for varied fictional participant det
           clientVersion: "7.10.1",
         });
       }
-      const row = { id: randomUUID(), ...data };
+      const row = { id: randomUUID(), publicId: `RIO${String(participants.size + 1).padStart(3, "0")}`, ...data };
       participants.set(data.whatsapp, row);
-      participants.set(data.publicId, row);
-      return { publicId: data.publicId };
+      participants.set(row.publicId, row);
+      return { publicId: row.publicId };
     },
     async findUnique({ where }) {
       return participants.get(where.whatsapp ?? where.publicId) ?? null;

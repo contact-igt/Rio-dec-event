@@ -67,6 +67,7 @@ test("production standalone admin authenticates and serves only fictional worksp
   const endOfSampleDay = Date.parse("2026-12-06T00:00:00+05:30");
   for (const sample of allPeople.rows) {
     assert.match(sample.name, / \(Sample\)$/);
+    assert.match(sample.publicId, /^RIO00[1-9]$/);
     assert.match(sample.whatsapp, /^\+91 XXXXX X\d{4}$/);
     assert.ok(Date.parse(sample.createdAt) < endOfSampleDay);
   }
@@ -84,6 +85,9 @@ test("production standalone admin authenticates and serves only fictional worksp
   const results = await (await api("/participants?q=Asha", cookie)).json();
   assert.equal(results.total, 1);
   const person = await (await api(`/participants/${results.rows[0].publicId}`, cookie)).json();
+  assert.equal(person.publicId, "RIO001");
+  assert.equal((await (await api("/participants?q=rio001", cookie)).json()).total, 1);
+  assert.equal((await (await api("/submissions?q=rio001", cookie)).json()).total, 3);
   assert.equal(person.submissions.length, 3);
   assert.deepEqual(person.weeks[1], { week: 2, completed: 2, remaining: 0 });
   const gallery = await (await api("/submissions?round=2&sort=oldest", cookie)).json();

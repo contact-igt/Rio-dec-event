@@ -7,12 +7,14 @@ import { demoRead } from "../../../../lib/demo-data";
 type Context = { params: Promise<{ path: string[] }> };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
 const adminId = /^RIO-(?:DEMO-)?[a-f0-9-]{36}$/i;
+const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36})$/;
 
 function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
   if (method === "POST") return path.length === 2 && group === "auth" && (id === "login" || id === "logout");
   if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);
-  if (path.length === 2) return (group === "auth" && id === "me") || (["participants", "submissions"].includes(group) && adminId.test(id));
+  if (path.length === 2) return (group === "auth" && id === "me") || (group === "participants" && participantId.test(id)) ||
+    (group === "submissions" && adminId.test(id));
   return path.length === 4 && group === "submissions" && adminId.test(id) && images === "images" &&
     (kind === "MAIN" || kind === "VERIFICATION");
 }

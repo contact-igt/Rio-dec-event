@@ -5,6 +5,7 @@ import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import { normalizePrivateDemoMobile } from "./registration.js";
 import { readRdsFile } from "./backend-config.js";
+import { isParticipantId, legacyParticipantId } from "./participant-id.js";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
@@ -15,7 +16,6 @@ const maximumPhotoBytes = 5 * 1024 * 1024;
 const maximumMultipartBytes = 11 * 1024 * 1024;
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const participantIdPattern = /^RIO-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
   "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible",
 ]);
@@ -232,7 +232,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
       }
       parser.on("close", () => {
         if (settled) return;
-        if (!publicId || !participantIdPattern.test(publicId)) {
+        if (!isParticipantId(publicId)) {
           rejectOnce(400, "PARTICIPANT_REFERENCE_REQUIRED", "Complete participant registration before uploading photographs.");
           return;
         }
@@ -380,10 +380,10 @@ export function createPrivateWebsiteAdapterApp(
     return `${publicId}.${proof}`;
   }
   function authorizedReference(input: unknown, phone: string) {
-    if (typeof input !== "string" || input.length !== 84) return undefined;
-    const [reference, proof] = input.split(".");
-    if (!participantIdPattern.test(reference) || !proof || !/^[a-zA-Z0-9_-]{43}$/.test(proof)) return undefined;
-    return timingSafeEqual(Buffer.from(input), Buffer.from(codeFor(reference, phone))) ? reference : undefined;
+    if (typeof input !== "string" || input.length > 84) return undefined;
+    const [reference, proof, extra] = input.split(".");
+    if (extra !== undefined || !isParticipantId(reference) || !/^[a-zA-Z0-9_-]{43}$/.test(proof ?? "")) return undefined;
+    return equalSecret(input, codeFor(reference, phone)) ? reference : undefined;
   }
   const requireParticipant = "Check the WhatsApp number and its private returning code.";
   const mobileInputMessage = config.indianMobiles
@@ -535,7 +535,7 @@ export function createPrivateWebsiteAdapterApp(
       }
 
       const payload = await readJsonSafe(upstream);
-      if (upstream.status === 201 && typeof payload?.publicId === "string" && participantIdPattern.test(payload.publicId)) {
+      if (upstream.status === 201 && isParticipantId(payload?.publicId)) {
         response.status(201).json({ publicId: payload.publicId,
           ...(normalizedPhone ? { returningCode: codeFor(payload.publicId, normalizedPhone) } : {}) });
         return;
@@ -619,8 +619,23 @@ export function createPrivateWebsiteAdapterApp(
       const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "");
       if (config.participantWorkflow) {
         const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
-        if (!phone || authorizedReference(request.get("X-RIO-Participant-Code"), phone) !== parsed.publicId) {
+        const reference = phone && authorizedReference(request.get("X-RIO-Participant-Code"), phone);
+        if (!phone || !reference) {
           return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+        }
+        if (reference !== parsed.publicId) {
+          if (!legacyParticipantId.test(reference)) {
+            return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+          }
+          const status = await memberStatus(phone, reference).catch(() => null);
+          const member = status && await readJsonSafe(status);
+          if (!status?.ok && status?.status !== 401) {
+            const failure = mapSubmissionError(status?.status === 409 ? 409 : 503, member?.code);
+            return response.status(failure.status).json(failure);
+          }
+          if (!status?.ok || member?.publicId !== parsed.publicId) {
+            return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+          }
         }
       }
 

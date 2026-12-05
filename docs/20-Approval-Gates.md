@@ -133,3 +133,7 @@ Approval covers standalone data, targeted tests and delivery to `rio/feature/adm
 ## 2026-12-05 — EC2 IP gateway approved
 
 The user confirmed both existing Vercel apps are under Invictus Global Tech Pro and approved ingress TCP 80 and 443, free Nginx/Certbot configuration and integration preparation on the existing public IP. No new AWS resource, paid service, Free Plan upgrade, Elastic IP, domain or agent-initiated Vercel deployment is authorized. The public competition registration and downstream features remain gated.
+
+## 2026-12-05 — Phase 1 registration ID correction authorized
+
+The user authorized the sequential ID correction, non-destructive migration preparation, disposable database validation and delivery to `rio/feature/admin-panel` and `rio/development`. Target database migration and live rollout remain separate. Multi-judge management, role permissions, scoring, selecting winners, rankings and AI remain pending approval.

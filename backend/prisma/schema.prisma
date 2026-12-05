@@ -26,7 +26,8 @@ enum ImageKind {
 
 model Participant {
   id             String       @id @default(uuid()) @db.Uuid
-  publicId       String       @unique @map("public_id")
+  publicId       String       @unique @default(dbgenerated("('RIO'::text || to_char(nextval('participant_registration_id_seq'::regclass), 'FM9999999999999999000'::text))")) @map("public_id")
+  legacyPublicId String?      @unique @map("legacy_public_id")
   whatsapp       String       @unique @db.VarChar(16)
   name           String
   relationName   String       @map("relation_name")

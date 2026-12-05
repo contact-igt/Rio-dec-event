@@ -10,3 +10,7 @@ No cross-week ranking or automatic winners; no invented tie policy.
 Round boundaries, retries, completeness, independent next round and ranking verified.
 ## Handoff
 Report changed files, commands and actual test results, unresolved decisions and manual setup. Update progress; stop before next phase.
+
+## 2026-12-05 — Future average and highest-entry selection
+
+The meeting requested that each entry aggregate its individual judge scores using their average and that the highest-scoring entry be selected. Required score completeness, rounding, ties and publication approval must be confirmed in a later phase. This requirement does not authorize ranking, winner or AI implementation.

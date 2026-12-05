@@ -135,3 +135,7 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-05 — EC2 IP HTTPS gateway preparation
 
 **Implemented in part — Awaiting Review.** On existing Sydney EC2, Nginx and Certbot 5.10.0 are installed. The challenge-only HTTP site, enabled renewal timer and reload hook are verified. Baseline health and loopback listeners remain available. The app code accepts the exact approved upstream IP and the HTTPS template passed syntax validation. Public port 80 still timed out at the last check. Ingress, trusted certificate and live backend cutover are pending. See [[15-Deployment-Plan]].
+
+## 2026-12-05 — Phase 1 sequential registration IDs
+
+**Implemented — Awaiting Review.** New and backfilled participants have one permanent `RIO001`-style ID, and existing returning codes remain valid. Registration confirmation, admin members, gallery, details, dashboard, search and demo fixtures use the updated ID. The migration and 35 backend tests passed on disposable PostgreSQL 17. Prisma found no schema drift. Both app builds and their checks passed. Target migration and coordinated rollout remain pending. The HTTPS gateway is unchanged. Future judging requirements are recorded separately in [[02-Client-Requirements]].

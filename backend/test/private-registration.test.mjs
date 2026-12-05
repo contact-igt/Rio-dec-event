@@ -172,6 +172,7 @@ test("private registration succeeds and deduplicates with only the required Post
       ON public.participants TO ${role};
     GRANT SELECT (public_id, id, whatsapp) ON public.participants TO ${role};
   `);
+  await admin.query(await readFile(new URL("../prisma/migrations/20261205000000_participant_registration_ids/migration.sql", import.meta.url), "utf8"));
   const queryTexts = [];
   prisma = new PrismaClient({ adapter: new PrismaPg({ ...target, user: role, max: 2 }),
     log: [{ level: "query", emit: "event" }] });
@@ -180,7 +181,7 @@ test("private registration succeeds and deduplicates with only the required Post
   const created = await register(base);
   assert.equal(created.status, 201, queryTexts.join("\n"));
   const { publicId } = await created.json();
-  assert.match(publicId, /^RIO-[\da-f-]{36}$/);
+  assert.equal(publicId, "RIO001");
   const duplicate = await register(base, { ...fixture, whatsapp: "+1 (202) 555-0100" });
   assert.equal(duplicate.status, 409, queryTexts.join("\n"));
   assert.equal((await duplicate.json()).code, "ALREADY_REGISTERED");
@@ -196,8 +197,9 @@ test("private registration succeeds and deduplicates with only the required Post
     consent_at IS NOT NULL AS consent_saved FROM public.participants ORDER BY whatsapp`);
   assert.equal(result.rowCount, 2);
   assert.deepEqual(result.rows[0], { public_id: publicId, whatsapp: fixture.whatsapp, email_omitted: true, consent_saved: true });
-  assert.match(queryTexts.find((query) => query.startsWith("INSERT")),
-    /\("id","public_id","whatsapp","name","relation_name","age","email","locality","address","consent_at","created_at","updated_at"\).*RETURNING "public"\."participants"\."id", "public"\."participants"\."public_id"/);
+  const insert = queryTexts.find((query) => query.startsWith("INSERT"));
+  assert.ok(!insert.split("RETURNING")[0].includes('"public_id"'));
+  assert.match(insert, /RETURNING "public"\."participants"\."id", "public"\."participants"\."public_id"/);
   assert.match(queryTexts.find((query) => query.startsWith("SELECT") && query.includes('"whatsapp"')), /SELECT "public"\."participants"\."id"/);
 
   await prisma.$disconnect();
@@ -210,6 +212,8 @@ test("private registration succeeds and deduplicates with only the required Post
       "UPDATE public.participants SET age = 30 WHERE false",
       "DELETE FROM public.participants WHERE false",
       "CREATE TABLE public.unexpected (id integer)",
+      "SELECT setval('public.participant_registration_id_seq', 1)",
+      "SELECT legacy_public_id FROM public.participants",
     ]) {
       await assert.rejects(restricted.query(sql), { code: "42501" });
     }
@@ -220,6 +224,18 @@ test("private registration succeeds and deduplicates with only the required Post
     () => exercisePrivatePhotoUploads(admin, target, publicId, result.rows[1].public_id));
   await t.test("isolated admin reads actual completed registration and photo data with a read-only role",
     (adminTest) => exerciseAdminReads(adminTest, admin, target, publicId));
+  await t.test("concurrent registrations allocate distinct IDs across RIO999", async (sequenceTest) => {
+    await admin.query("SELECT setval('public.participant_registration_id_seq', 998)");
+    const writer = new PrismaClient({ adapter: new PrismaPg({ ...target, user: role, max: 2 }) });
+    sequenceTest.after(() => writer.$disconnect());
+    const url = await listen(sequenceTest, createPrivateRegistrationApp(writer.participant, {
+      ...access, fixtures: new Set(["+12025550102", "+12025550103"]),
+    }));
+    const results = await Promise.all(["+12025550102", "+12025550103"].map((whatsapp) => register(url, { ...fixture, whatsapp })));
+    assert.deepEqual(results.map(({ status }) => status), [201, 201]);
+    const ids = (await Promise.all(results.map((response) => response.json()))).map((entry) => entry.publicId);
+    assert.deepEqual(new Set(ids), new Set(["RIO999", "RIO1000"]));
+  });
 });
 
 test("flexible demo mode accepts varied fictional participant details within +120255501xx and still rejects non-fictional numbers", async (t) => {
@@ -272,7 +288,7 @@ test("flexible demo mode accepts varied fictional participant details within +12
   const base = await listen(t, createPrivateRegistrationApp({
     async create({ data }) {
       saved.push(data);
-      return { publicId: data.publicId };
+      return { publicId: `RIO${String(saved.length).padStart(3, "0")}` };
     },
   }, { token, fixtures: new Set(), expiresAt: Date.now() + 60_000, flexibleSynthetic: true }));
 

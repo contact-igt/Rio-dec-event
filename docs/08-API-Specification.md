@@ -95,3 +95,7 @@ The exact-origin website adapter opts in with `RIO_PRIVATE_WEBSITE_PARTICIPANT_W
 ## 2026-12-05 — Hosted admin API proxy
 
 The production Vercel server uses a configured HTTPS gateway and supplies its own bearer credential to the Sydney admin API. The backend checks it before parsing any request or evaluating the admin session. Sign-in and logout additionally require the exact approved Vercel Origin. The browser receives its existing host-only Secure HttpOnly SameSite Strict session cookie. The proxy still allowlists admin routes, never follows upstream redirects with credentials, and permits only the approved Sydney S3 image transparently through the existing short-lived redirect.
+
+## 2026-12-05 — Participant registration identifiers
+
+The existing participant `publicId` response field now contains a sequential registration ID, such as `RIO001` or `RIO1000`. The participant details and search endpoints use this same value. A submission's `publicId` is still a separate reference. The returning flow requires the existing normalized WhatsApp and signed private code. Valid legacy codes map the old private reference to the current registration ID after verification. A sequential ID on its own grants no access.

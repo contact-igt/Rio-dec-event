@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { privatePhotoKey, privatePhotoPrefix, type PrivatePhotoStorage, type SubmissionPhoto } from "./private-photo-storage.js";
+import { legacyParticipantId } from "./participant-id.js";
 
 const reservationLifetimeMs = 2 * 60_000;
 const demoSubmissionPrefix = "RIO-DEMO-";
@@ -32,24 +33,26 @@ export function createPrivatePhotoSubmissions({
   now?: () => number;
 }) {
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
-    const participant = await db.participant.findUnique({
-      where: { publicId },
-      select: { id: true, name: true, relationName: true, age: true, whatsapp: true,
-        email: true, locality: true, address: true },
-    });
+    const select = { id: true, name: true, relationName: true, age: true, whatsapp: true,
+      email: true, locality: true, address: true } as const;
+    const participant = await db.participant.findUnique({ where: { publicId }, select }) ??
+      (legacyParticipantId.test(publicId) ? await db.participant.findUnique({ where: { legacyPublicId: publicId }, select }) : null);
     if (!participant || !allowParticipant(participant)) throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
     return participant.id;
   }
 
   async function memberStatus(whatsapp: string, reference?: string) {
+    const legacy = reference !== undefined && legacyParticipantId.test(reference);
     const participant = await prisma.participant.findUnique({
-      where: { whatsapp }, select: { publicId: true, id: true },
+      where: { whatsapp }, select: { publicId: true, id: true, legacyPublicId: legacy },
     });
     if (!reference) return { registered: Boolean(participant), remaining: participant ? null : 2 };
-    if (!participant || participant.publicId !== reference) throw new PrivatePhotoError(401, "PARTICIPANT_AUTH_REQUIRED");
-    await eligibleParticipant(prisma, reference);
+    if (!participant || (participant.publicId !== reference && participant.legacyPublicId !== reference)) {
+      throw new PrivatePhotoError(401, "PARTICIPANT_AUTH_REQUIRED");
+    }
+    await eligibleParticipant(prisma, participant.publicId);
     const completed = await prisma.submission.count({ where: { participantId: participant.id, roundId, status: "SUBMITTED" } });
-    return { registered: true, publicId: reference, remaining: Math.max(0, 2 - completed) };
+    return { registered: true, publicId: participant.publicId, remaining: Math.max(0, 2 - completed) };
   }
 
   async function remainingAfterSubmission(reference: string) {

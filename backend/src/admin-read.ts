@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import type { AdminImageSigner } from "./admin-images.js";
+import { isParticipantId } from "./participant-id.js";
 
 const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
@@ -16,7 +17,6 @@ const personSelect = {
   _count: { select: { submissions: { where: completed } } },
 } as const;
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
-const personId = new RegExp(`^RIO-${uuid}$`, "i");
 const entryId = new RegExp(`^RIO-(?:DEMO-)?${uuid}$`, "i");
 
 function parameters(request: Request, withRound = false) {
@@ -77,7 +77,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
     const id = request.params.id;
     const options = parameters(request);
     if (!options) return invalid(response);
-    if (!personId.test(id)) return missing(response);
+    if (!isParticipantId(id)) return missing(response);
     const { page, limit } = options;
     const person = await db.participant.findUnique({
       where: { publicId: id },

@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { createPrivatePhotoSubmissions, PrivatePhotoError } from "./private-photo-submissions.js";
 import { normalizePrivateDemoMobile } from "./registration.js";
 import type { SubmissionPhoto } from "./private-photo-storage.js";
+import { isParticipantId } from "./participant-id.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const maximumFileBytes = 5 * 1024 * 1024;
@@ -79,15 +80,16 @@ function privateUploadGrant(token: string, expiresAt: number, now: () => number)
       return `${payload}.${sign(payload).toString("base64url")}`;
     },
     verify(value: string | undefined) {
-      const match = /^RIO-([a-f0-9-]{36})\.([a-f0-9-]{36})\.(\d{13})\.([A-Za-z0-9_-]{43})$/.exec(value ?? "");
-      if (!match || !privatePhotoUuid.test(match[1]) || !privatePhotoUuid.test(match[2]) || Number(match[3]) <= now() ||
-          Number(match[3]) > expiresAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
-      const signature = Buffer.from(match[4], "base64url");
-      if (signature.toString("base64url") !== match[4] ||
-          !timingSafeEqual(signature, sign(`RIO-${match[1]}.${match[2]}.${match[3]}`))) {
+      const [participantRef, roundId, deadline, proof, extra] = (value ?? "").split(".");
+      if (extra !== undefined || !isParticipantId(participantRef) || !privatePhotoUuid.test(roundId ?? "") ||
+          !/^\d{13}$/.test(deadline ?? "") || !/^[A-Za-z0-9_-]{43}$/.test(proof ?? "") || Number(deadline) <= now() ||
+          Number(deadline) > expiresAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
+      const signature = Buffer.from(proof, "base64url");
+      if (signature.toString("base64url") !== proof ||
+          !timingSafeEqual(signature, sign(`${participantRef}.${roundId}.${deadline}`))) {
         throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
       }
-      return { participantRef: `RIO-${match[1]}`, roundId: match[2], grantEndsAt: Number(match[3]) };
+      return { participantRef, roundId, grantEndsAt: Number(deadline) };
     },
   };
 }
@@ -126,17 +128,16 @@ export function privatePhotoRoutes(
   if (openRound) router.post("/member-status", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
     const reference: unknown = request.body?.publicId;
-    if (!phone ||
-        (reference !== undefined && (typeof reference !== "string" || !reference.startsWith("RIO-") || !privatePhotoUuid.test(reference.slice(4))))) {
+    if (!phone || (reference !== undefined && !isParticipantId(reference))) {
       throw new PrivatePhotoError(400, "INVALID_PARTICIPANT_INPUT");
     }
     const round = await current();
-    const status = await round.service.memberStatus(phone, reference as string | undefined);
+    const status = await round.service.memberStatus(phone, reference);
     return response.json({ ...status, week: round.number });
   });
   router.post("/grants", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
     const publicId: unknown = request.body?.publicId;
-    if (typeof publicId !== "string" || !publicId.startsWith("RIO-") || !privatePhotoUuid.test(publicId.slice(4))) {
+    if (!isParticipantId(publicId)) {
       throw new PrivatePhotoError(400, "FIXTURE_REFERENCE_REQUIRED");
     }
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");

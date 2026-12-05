@@ -13,3 +13,9 @@ Confirmed for this landing page: RIO Children's Hospital organizer, December 16,
 - [ ] Supply chairman-approved theme, banner and promotional assets, genuine historic photographs, winner details, and accurate photo submission examples.
 - [ ] Confirm competition phone and WhatsApp, terms, privacy page if applicable, required prize collection ID, final language, and social following or tagging requirements.
 - [ ] Confirm image restrictions, returning verification method, certificate eligibility and templates.
+
+## 2026-12-05 — Meeting requirements
+
+- Phase 1 gives each participant one sequential registration ID, starting at `RIO001` and continuing past `RIO999`. The ID stays with the participant across all competition weeks. Existing registrations, entries, photos and returning access must survive the change.
+- Future judging must allow authorized administrators to create multiple judge accounts. Administrators and judges require separate permissions. Each judge records an individual score per entry under their own account.
+- Future entry selection uses the average of individual judge scores and identifies the highest-scoring entry. Score completeness, rounding, ties and publication authority require separate decisions before implementation. Judging, scoring, rankings, winners and AI remain outside Phase 1.

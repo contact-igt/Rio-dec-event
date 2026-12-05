@@ -26,7 +26,7 @@ export function EntryDetail({ id }: { id: string }) {
       </section>
       <div className="stack">
         <section className="panel inset"><h2>Entry details</h2><dl className="detail-grid compact">
-          <div><dt>Participant</dt><dd>{person.name}</dd></div><div><dt>Participant ID</dt><dd>{person.publicId}</dd></div>
+          <div><dt>Participant</dt><dd>{person.name}</dd></div><div><dt>Registration ID</dt><dd>{person.publicId}</dd></div>
           <div><dt>Week and slot</dt><dd>Week {entry.round.number}, slot {entry.slot}</dd></div>
           <div><dt>Submitted (IST)</dt><dd>{dateTime(entry.submittedAt)}</dd></div>
           <div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>

@@ -6,7 +6,7 @@ const currentRound = 2;
 const participants: PersonDetail[] = ["Asha", "Divya", "Janani", "Kavya", "Lakshmi", "Meera", "Nila", "Priya", "Revathi"].map((name, index) => {
   const timestamp = new Date(Date.UTC(2026, 10, 18 + index, 5, 30)).toISOString();
   return {
-    publicId: `RIO-00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    publicId: `RIO${String(index + 1).padStart(3, "0")}`,
     name: `${name} (Sample)`, age: 24 + 2 * index, whatsapp: `+91 XXXXX X${1201 + index}`,
     email: `${name.toLowerCase()}@example.invalid`, locality: ["Sample North", "Sample Central", "Sample South"][index % 3],
     relationName: "Fictional contact", address: `${index + 1} Sample Street`, createdAt: timestamp, consentAt: timestamp,
