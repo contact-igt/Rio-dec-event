@@ -560,4 +560,4 @@ Prisma, backend type checks and build, 32 backend tests, two admin upstream test
 
 ## 2026-12-05 — GitHub delivery
 
-The tested implementation commit is $base. Both GitHub branches, feature/admin-panel and development, were verified at this commit before the documentation-only delivery record. Development advanced by fast-forward. Production gateway configuration and the manual Vercel deployment are pending.
+The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Both GitHub branches, feature/admin-panel and development, were verified at this commit before the documentation-only delivery record. Development advanced by fast-forward. Production gateway configuration and the manual Vercel deployment are pending.
