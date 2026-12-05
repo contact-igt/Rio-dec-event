@@ -33,3 +33,31 @@ Artwork: `frontend/public/images/margazhi-courtyard.webp` (1672 × 941, 247 KB) 
 ImageGen prompt:
 
 > Use case: photorealistic-natural. Produce a wide landscape photograph-like decorative website hero background only, no web layout. A quiet traditional Tamil Nadu courtyard in Margazhi, modest weathered terracotta and natural charcoal-gray stone underfoot, a large authentic brightly colored geometric floral Kolam hand drawn with subtly grainy powder and crisp white borders, natural soft daylight and dark carved wooden doorway and low green foliage in the soft-focus background. The complete main pattern sits low, around the horizontal center (50–60% across), with the most compelling petal detail there so a left-side pale text overlay and right-side registration card can leave the middle visible. Some warm powder colors such as terracotta, indigo, turmeric, white and natural foliage; realistic muted scene with color isolated to the Kolam. Eye-level tilted slightly toward the floor. No people, faces, limbs, human figures, deities, words, watermark, logo, branding, borders, collage, mockup, glowing effects or artificial-looking rendering. One coherent horizontal image.
+
+## Phase 05 admin preview
+
+The standalone admin preview follows the supplied dashboard and gallery references for hierarchy and workflow. It uses the original logo, locally bundled Mulish and Montserrat, navy `#303573` and `#23275A`, lavender `#EDEFF8`, white `#FFFFFF` and restrained pink `#FD70A1`. The gallery uses four columns at desktop widths, two on tablets and one on narrow phones. Keep the dashboard chart, licensed sample photos and judging states tied to the typed fixture data. Use an accessible sidebar, keyboard-operable drawer and dialogs, visible focus and labeled controls. Sample photo pairs are illustrative and credited on the login, gallery and entry pages.
+
+### Integrated admin workspace
+
+The integrated routes retain the shell and styles and use protected API data. Show measurable database totals and explicit unavailable review metrics. Keep private photos lazy-loaded and refresh their authorized links on failure. Loading, empty and error states never substitute fictional participants or sample entry photos. Licensed decorative photography remains on sign-in. Review inputs, rankings and winner selection stay pending.
+
+
+## 2026-12-04 — Private registration and members
+
+Keep the existing landing page layout. Display three competition weeks and ages 18 through 60 inclusive. The protected demo checks mobile first, reveals the existing registration fields for a new participant, and requires a private returning code before displaying an existing participant's chances. Show 2, 1 or 0 chances for the active week, including a clear zero-state and the next-week instruction. The existing admin members view shows the actual registered profile, completed history, and weekly counts. The gallery opens on the active week by default and offers explicit historical browsing.
+
+
+## 2026-12-04 — Registration correction for the laptop demo
+
+The complete approved form appears before lookup. The dedicated check buttons are removed. Show the +91 default, automatic lookup progress, active week and remaining chances where authorized. After an existing mobile is identified, request the private returning code. The final submission control reflects required fields, photo validity, authorization and the weekly limit. The admin and public landing layouts remain unchanged.
+
+
+## 2026-12-04 — Registration validation feedback
+
+When mobile and round checks succeed, show any remaining profile, consent or photo validation issues beside Submit Entry. The private returning code remains required when an existing participant is identified. Use the actual form values for client profile validation and submission, including values entered through browser autofill.
+
+
+## 2026-12-05 — Validate when Submit Entry is clicked
+
+Keep Submit Entry clickable while the form is being filled or an entry is unavailable. On click, show each field's error beside its control and show the applicable closed-round or weekly-limit message. Disable the button only during a registration or upload request. Retain the existing protected workflow and design.

@@ -460,3 +460,99 @@ frontend/app/registration.tsx
 - Documentation & security audit: Documented the reusable supervisor demonstration procedure in [[15-Deployment-Plan]] and updated [[14-Testing-Plan]], [[17-Project-Progress]], [[18-Decision-Log]], [[20-Approval-Gates]], and [[21-Development-Log]]. Audited all modified and untracked repository files for credentials, tokens, private keys, real participant PII, build outputs, and whitespace (`git diff --check`), then committed and pushed to `rio/development`.
 - Delivery status: Verified and pushed to `rio/development`.
 - Next action: Public submissions, returning verification/OTP, admin panel, and Mumbai cutover remain gated on separate user approval.
+
+## 2026-12-03 — Reusable supervisor demonstration window armed (`12:30–13:30 UTC`)
+- Authorized task: Activate the reusable supervisor demonstration environment documented in [[15-Deployment-Plan]] without modifying code.
+- Armed state: Generated fresh 32-byte canonical operator token in EC2 protected storage; armed restricted SSH (`from="103.82.187.22"`, `expiry-time="20261203133000Z"`), isolated systemd unit (`demo-flexible-20261203`), and `13:30 UTC` teardown timer (`rio-demo-window-close.timer`). Built `frontend/out` with `NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM=true` and started local website adapter on `127.0.0.1:4300` (`{"enabled":true}`). Port `4000` stays unchanged on PID `12827`.
+- Next action: User runs masked DBA setup + SSH tunnel launcher, performs supervisor demonstration (`http://127.0.0.1:4300/#registration`, pgAdmin, AWS S3 console), and triggers post-demo cleanup + public build restoration before `13:30 UTC`.
+
+## 2026-12-04 — Permanent demo scripts and stale local cleanup
+- Authorized task: Clean up stale local processes from the expired `2026-12-03 12:30–13:30 UTC` window, create and validate permanent `scripts/start-demo.ps1` and `scripts/stop-demo.ps1` scripts, and restore the public static build without changing application code or port `4000`.
+- Local cleanup & build: Stopped stale local adapter (`node.exe`, PID `28808`) and parent PowerShell (`29352`), verified `Port4300=False` and `Port4401=False`, and rebuilt default public `frontend/out` (`Submission is disabled` verified).
+- Scripts created & validated: Added `scripts/start-demo.ps1` and `scripts/stop-demo.ps1`; PowerShell AST validation (`Parser]::ParseFile`) passed for both.
+- Blocker encountered: `ssh` to EC2 port `22` timed out because the workstation's public IP changed (`113.192.5.53`). EC2 port `4000` verification, EC2 `12:30–13:30 UTC` cleanup check, RDS `dba-cleanup.py`, and fresh window activation could not run remotely until the EC2 Security Group `SSH (22) -> My IP` rule is refreshed.
+- Delivery status: Blocked on EC2 Security Group `My IP` refresh.
+- Next action: User refreshes EC2 Security Group `SSH (22) -> My IP` (`113.192.5.53/32`) in AWS Console, then runs `.\scripts\stop-demo.ps1` followed by `.\scripts\start-demo.ps1` in VS Code terminal.
+
+## 2026-12-04 — Idempotent EC2 cleanup fix and live verification
+- Authorized task: Fix `scripts/stop-demo.ps1` / `photo-window-close.sh` handling when `rio-kolam-private-photo.service` is already unloaded, separate SSH connection failures (`255`) from remote command errors, verify port `4000` baseline, and verify `scripts/start-demo.ps1` readiness.
+- Changes: Updated `/etc/rio-kolam/private-registration/photo-window-close.sh` on EC2 to guard `systemctl stop`/`reset-failed` when the temporary unit is absent and assert `rio-kolam-backend.service` active; updated `scripts/stop-demo.ps1` and `scripts/start-demo.ps1` to distinguish SSH exit `255` from remote errors and resolve `node.exe` explicitly.
+- Verification: `Parser]::ParseFile` passed for both scripts; live execution of `.\scripts\stop-demo.ps1 -SkipRdsCleanup -SkipPublicBuild` exited `0`, confirming ports `4300`/`4401`/`4001` closed, temporary SSH/unit/credentials absent/empty, and port `4000` (`rio-kolam-backend.service`, PID `12827`) returning HTTP `200` for `/api/health` and `/api/ready` and `404` for registration.
+- Delivery status: Ready for user's masked RDS cleanup (`.\scripts\stop-demo.ps1`) and supervisor demo launch (`.\scripts\start-demo.ps1`).
+- Next action: User runs `.\scripts\stop-demo.ps1` (if any RDS/S3 demo data remains from the expired window) and `.\scripts\start-demo.ps1` in VS Code terminal.
+
+## 2026-12-04 — Phase 05 standalone admin UI preview
+
+- User approved the attached frontend-only brief. Created `feature/admin-panel` from `development`, preserving the four existing modified vault files and untracked supervisor demo scripts. Kept the admin app separate on loopback port 3001. No public frontend, backend, Prisma or demonstration script edits.
+- Added the Next App Router workspace, reusable UI and preview state, and a typed fixture set for 24 fictional participants and 38 submissions. Implemented all nine screens, including the local login, dashboard, participants, gallery and review, rankings, winner selection and announcement, rounds and settings. Reused the original logo and locally licensed sample photos with credits. The design uses navy actions, subtle pink accents and the existing local Montserrat and Mulish fonts. The CSS chart required no chart dependency.
+- Ran `npm.cmd install --no-audit --no-fund`, `npm.cmd run lint -- --max-warnings 0`, `npm.cmd run typecheck`, and `npm.cmd run build`. Playwright exercised the navigation and local workflows in [[14-Testing-Plan]] and passed all 36 route-width checks. Corrected table overflow caused by visually hidden text extending past the scroll region and verified the fix. The credential-pattern scan and `git diff --check` passed. No commit or push.
+- Delivery is Implemented — Awaiting Review. Preview sign-in is local and mock edits reset on full reload or logout. Final competition dates and judging policy, the existing admin module from Ayyappan, authentication and live integration require separate review and approval.
+
+## 2026-12-04 — Admin local integration Stages A–D
+
+- Stage A: Kept the admin shell and separate port 3001 application. Replaced preview login with a single protected account using scrypt, an opaque 30-minute server-held session, expiry, logout and rate limits. Credentials stay server-side, and the owner-only bootstrap writes a verifier and refuses overwrites. Browser validation surfaced a pre-hydration form submission risk, which was corrected with a POST-only fallback and a hydration-gated submit control.
+- Stage B: Added the isolated admin Express entry on 4002, parameterized Prisma reads, a dedicated read-only role and completed-only queries. Validated searches, pagination, role access and denial of writes against disposable PostgreSQL. No schema or migration changes. Compared the baseline entry, registration and private upload code with Git and verified the baseline router does not expose admin routes.
+- Stage C: Connected the existing dashboard, participant lists and details, gallery, entries and rounds to typed API responses with loading, errors, empty states and refresh. Removed mock data from integrated views. Kept review, rankings and winners visibly pending. Next forwards only the admin route allowlist to loopback 4002 or approved tunnel port 4402.
+- Stage D: Verified owner-pinned 60-second signed GET URLs for exact completed submission image keys and automatic renewal on an image-load failure. The production-build browser run used two registrations and four photos from the existing website adapter backed by disposable PostgreSQL and the local upload storage substitute. Both image kinds, response correlation and signed-link retry passed without production credentials. The isolated test API, disposable database and fixture files were cleaned up.
+- Checks: Prisma validation, backend and admin type checks and production builds, admin ESLint, all 30 backend tests with PostgreSQL 17, Playwright on four widths, production dependency audits, account bootstrap, and Git whitespace and scope checks passed. The pinned pg/Prisma adapter emitted a nonfailing node-postgres concurrency deprecation warning on the admin detail read path.
+- Stage E: Prepared the isolated Sydney setup, least-privilege grant template, protected account workflow, separate SSH tunnel, exact demonstration acceptance and scoped teardown in [[15-Deployment-Plan]]. The AWS stage is pending approval. No deploy, AWS or RDS changes, public registration changes, scoring, winner publication, commit or push.
+
+## 2026-12-04 — Stage E isolated release and preflight
+
+- Verified active port 4000 PID 12827, healthy readiness and inactive 4001/4002 before staging. Archived 31 explicitly selected backend source, lockfile and test files, verified the archive on EC2, built in private scratch space and installed a separate root-owned release. EC2 Prisma validation and build passed, with 26 tests passed and two database integration groups skipped. The service identity imported the admin entry and read the regional CA. Validated the inactive unit and companion command syntax.
+- TLS-verified DBA preflight found one previous participant, round and submission, two image manifests, the older photo role and no admin reader. The user approved exact cleanup of the verified older run only. The initial cutoff check stopped before any deletes. The retained December 4 round dates and EC2 service journal then matched the older fictional row's timestamps. Staged an exact guarded two-key and database-ID cleanup and reopened masked DBA authentication.
+- Reused the existing registration scripts without edits. Stage E registration and admin access use separate SSH aliases and destinations. The admin cutoff stops the isolated service and revokes admin credentials while retaining competition data. The fresh window starts only after preparation and operator readiness. The user's inspection confirmation is required before any new Stage E record is deleted.
+
+- The independently approved prior cleanup verified the older fictional participant, two photo manifests and the retained December 4 demonstration timestamps. S3 accepted both exact-key deletions. The transactional DBA cleanup removed only those rows and the older role, then returned zero counts and no temporary roles. A fresh admin reader was created with only the tested SELECT grants, with login disabled and an expired deadline until activation. The user created the separate web account through masked entry.
+- Started the fresh 06:32:07–07:32:07 UTC registration window and armed an independent admin timer for the same cutoff. Confirmed the new admin reader authenticated to AWS RDS over verified TLS in a read-only transaction. The first isolated admin start rejected systemd's mode-0440 credential copy. Kept the original application file check and configured systemd to copy the verifier into an unprivileged mode-0700 runtime directory as a mode-0600 file. The same verified release then served 127.0.0.1:4002. Both direct and proxied anonymous participant and image requests returned HTTP 401. Port 4000 stayed on PID 12827.
+- Handed the manual test to the user on the two private URLs. No new Stage E record has been authorized for deletion. The cutoffs revoke access only. Await the user's explicit inspection confirmation and exact submission evidence before the separate new-run cleanup.
+
+
+## 2026-12-04 — Private registration and admin members workflow
+
+Recovered the existing `feature/admin-panel` implementation and preserved valid changes. The user's updated brief approves three configurable weeks in Asia/Kolkata, ages 18–60 inclusive, and public launch date December 16. Implemented fictional mobile lookup, returning code verification, completed-entry counts and a round-bound upload grant. The registration form reports a confirmed upload receipt and remaining chances. The admin lists actual participant records and shows completed and available weekly counts. The gallery starts at the active week. No Prisma schema or migration was changed.
+
+Added an opt-in separate static export and a local start/stop PowerShell launcher that records only process identities, keeps the existing time-limited scripts compatible and performs no data cleanup. The new manual backend opt-in is isolated from the time-bounded profile. All existing admin and photo authorization expirations remain in place. Updated requirements, security, deployment, tests, progress, known issues and the two implementation phases.
+
+Verified read-only through existing SSH that only `127.0.0.1:4000` is listening on EC2 and that its PID is 12827. The old admin reset was not verified after its approved window expired. The EC2 role did not have the bucket-level Public Access Block read permission. Existing successful private S3 workflow and console access verification remain historical evidence. No AWS, RDS, S3, public deployment, commit or push action was taken. There is no approved supervisor HTTPS path. See [[14-Testing-Plan]] for current checks and [[15-Deployment-Plan]] for exact setup and masked admin instructions.
+
+
+The final browser run confirmed the registration, returning, limit, real local member and matched photo flows. An Asia/Kolkata result-handling offset was corrected by pinning both isolated database sessions to UTC. The complete backend suite passed all 31 tests without skips, and both app checks, including the independent private export, passed. The temporary browser listeners and stale earlier local admin process were stopped. The first disposable browser fixture database process was stopped, but automatic removal of its directory was blocked by terminal policy. It is separate from the application database and contains only local synthetic fixtures. See [[19-Known-Issues]] for the path.
+
+
+## 2026-12-04 — Live laptop demo restoration
+
+Deployed the already-validated compiled private backend into the isolated root-owned release with SHA-256 `8f9183084b27e31cec5e9638c9fea159c15b3aee131e80eef62f2adbb0cf853b`. The archive matched on EC2. The new units use protected credentials, trusted RDS CA, dedicated service accounts, and no fixed runtime timer. The owner set the temporary admin verifier through a masked terminal. The expired Stage E access and current replacement credential were kept separate. Existing synthetic RDS records and S3 objects were preserved.
+
+Fixed the operational laptop launcher to select one Node executable and reuse the already authenticated restricted tunnel without prompting again during process launch. The first launch failed because PowerShell resolved multiple Node executables. The corrected launch started both local apps and retained the restricted SSH session. No application functionality changed.
+
+Live registration verification passed, including 2→1→0 chances and third-entry HTTP 409. A separate TLS and IAM check verified two completed RDS entries associated with one unique participant and four corresponding encrypted S3 objects. No schema migration, external ingress, existing record cleanup, commit, or push. See [[14-Testing-Plan]] for the verification detail.
+
+
+The restored port 4000 baseline returned health and readiness HTTP 200 and registration HTTP 404. Both private services and laptop URLs remained available after verification. The browser admin session remained unauthenticated through the verification wait. A successful authenticated on-screen admin check was not recorded. The existing test entries and S3 objects were kept for the operator's demonstration.
+
+
+## 2026-12-04 — Private registration correction
+
+Updated `frontend/app/registration.tsx`, the private registration server, the photo lookup route, the website adapter, shared backend normalization and scoped demo configuration. Preserved operator authentication, returning-code binding, active round selection, consent and eligibility, duplicate detection, weekly slots and the two-photo requirement. Added Indian normalization and returning-flow checks to the existing disposable database regression, plus gated configuration tests.
+
+Built the isolated export into `frontend/out-private` and confirmed the default static export index hash remained unchanged. Uploaded the checksummed registration release and restarted only the Sydney photo unit and the Windows adapter. Verified EC2 admin PID 44899 and baseline PID 12827 remained unchanged, and the local admin and SSH process identities also remained unchanged. No RDS records, privileges, schema, S3 objects, landing publication, admin code, commit or push were changed by this correction.
+
+
+## 2026-12-04 — Repair the disabled registration button
+
+Updated `frontend/app/registration.tsx`. The old disabled condition required `workflowComplete`, computed from a separate React draft and photo conditions even after mobile and weekly lookup succeeded. Playwright reproduced a silent block with a browser-native field value missing from that draft and with an invalid optional email. The form now reads current profile values and consent from the browser on input and blur and reads them again on submit. Visible validation messages identify what still blocks submission. No backend, RDS, S3, admin or SSH configuration changed.
+
+Frontend lint, TypeScript, isolated production build, both browser checks and `git diff --check` passed. The default public export stayed unchanged. Restarted only the localhost registration adapter on port 4300. The admin and tunnel process IDs were unchanged. EC2 confirmed the registration API PID 46215, admin PID 44899 and baseline PID 12827 remained active. Nothing was committed or pushed.
+
+
+## 2026-12-05 — Keep Submit Entry clickable
+
+Removed the validity and eligibility gates from the button's disabled condition in `frontend/app/registration.tsx`. The click handler reads the actual form, validates profile, mobile, age, returning authorization, consent and both photos, and associates feedback with each invalid control. It reports closed rounds or exhausted weekly chances before submitting. The in-flight guard prevents duplicate requests. Backend rules, tokens, database, object storage and admin code were unchanged. Rebuilt the private frontend, restarted only the localhost website adapter and verified the page using controlled API responses. The local SSH tunnel and admin process IDs stayed unchanged. No commit or push.
+
+
+## 2026-12-05 — Prepare permanent admin deployment
+
+Added the Vercel server-only HTTPS upstream configuration, exact-origin checks, backend gateway bearer guard, permanent read-only Sydney role profile, dedicated STS image-read role and a systemd boot/recovery template. Preserved existing registration limits, returning proof, public-disabled paths and demo startup. See [[15-Deployment-Plan]] for exact project settings, protected credential setup, remaining approvals and cutover prerequisites.
+
+Prisma, backend type checks and build, 32 backend tests, two admin upstream tests, frontend and admin lint, type checks and builds passed. The browser checks passed on the running private registration adapter with controlled responses and against disposable PostgreSQL/admin fixture data. The gateway fixture returned 401 for an anonymous HTTPS request. The EC2 inspection was read-only and confirmed the temporary admin unit is active on loopback and has no approved HTTPS gateway. No Vercel deployment or AWS activation was performed. The approved Git branches are `feature/admin-panel` and `development` on `rio` and the fetched development base was `fee08e3f12c6a870a0d408de9faff9627d304f4e`.

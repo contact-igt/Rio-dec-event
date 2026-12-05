@@ -3,10 +3,10 @@ import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
-import { registrationRouter, type Participants } from "./registration.js";
+import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
 import { createPrivatePhotoStorage } from "./private-photo-storage.js";
-import { createPrivatePhotoSubmissions, type DemoParticipant } from "./private-photo-submissions.js";
+import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -21,18 +21,18 @@ function approvedSyntheticParticipant(fixtures: ReadonlySet<string>, details: De
     (details.email === null || details.email === "" || details.email === "rio-test@example.com");
 }
 
-function approvedFlexibleDemoParticipant(details: DemoParticipant) {
-  return fictionalNumber.test(details.whatsapp) &&
+function approvedFlexibleDemoParticipant(details: DemoParticipant, indianMobiles: boolean) {
+  return normalizePrivateDemoMobile(details.whatsapp, indianMobiles) !== null &&
     details.name.trim().length > 0 &&
     details.relationName.trim().length > 0 &&
-    Number.isInteger(details.age) && details.age >= 18 &&
+    Number.isInteger(details.age) && details.age >= 18 && details.age <= 60 &&
     details.locality.trim().length > 0 &&
     details.address.trim().length > 0;
 }
 
-function allowDemoParticipant(fixtures: ReadonlySet<string>, flexibleSynthetic: boolean, details: DemoParticipant) {
+function allowDemoParticipant(fixtures: ReadonlySet<string>, flexibleSynthetic: boolean, indianMobiles: boolean, details: DemoParticipant) {
   return flexibleSynthetic
-    ? approvedFlexibleDemoParticipant(details)
+    ? approvedFlexibleDemoParticipant(details, indianMobiles)
     : approvedSyntheticParticipant(fixtures, details);
 }
 
@@ -43,21 +43,34 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
       environment.RIO_RDS_RUNTIME_PASSWORD_FILE) {
     throw new Error("Invalid private registration configuration");
   }
+  for (const flag of [environment.RIO_PRIVATE_DEMO_DYNAMIC_ROUNDS, environment.RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE,
+    environment.RIO_PRIVATE_DEMO_INDIAN_MOBILES]) {
+    if (flag !== undefined && flag !== "false" && flag !== "true") throw new Error("Invalid private members demo opt-in");
+  }
+  const dynamicRounds = environment.RIO_PRIVATE_DEMO_DYNAMIC_ROUNDS === "true";
+  const demoRoundIds = environment.RIO_PRIVATE_DEMO_ROUND_IDS?.split(",") ?? [];
+  if (dynamicRounds && (new Set(demoRoundIds).size !== 3 || demoRoundIds.length !== 3 ||
+      !demoRoundIds.every((id) => privatePhotoUuid.test(id)))) throw new Error("Invalid private round allowlist");
+  const manualLifecycle = environment.RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE === "true";
+  const indianMobiles = environment.RIO_PRIVATE_DEMO_INDIAN_MOBILES === "true";
+  if (indianMobiles && !manualLifecycle) throw new Error("Indian mobiles require the isolated manual members demo");
   const deadline = environment.RIO_PRIVATE_REGISTRATION_EXPIRES_AT;
-  const expiresAt = deadline && utcTimestamp.test(deadline) ? Date.parse(deadline) : NaN;
-  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
-      new Date(expiresAt).toISOString().replace(".000Z", "Z") !== deadline) {
+  const expiresAt = manualLifecycle ? Infinity : deadline && utcTimestamp.test(deadline) ? Date.parse(deadline) : NaN;
+  if ((manualLifecycle && (deadline || !dynamicRounds)) || (!manualLifecycle &&
+      (!Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+       new Date(expiresAt).toISOString().replace(".000Z", "Z") !== deadline))) {
     throw new Error("Invalid private registration deadline");
   }
   const uploadMode = environment.ENABLE_PRIVATE_S3_UPLOADS;
   if (uploadMode !== undefined && uploadMode !== "false" && uploadMode !== "true") {
     throw new Error("Invalid private photo upload opt-in");
   }
-  let uploads: { roundId: string; bucketOwner: string } | undefined;
+  let uploads: { roundId?: string; bucketOwner: string } | undefined;
   if (uploadMode === "true") {
     const roundId = environment.RIO_PRIVATE_PHOTO_ROUND_ID;
     const bucketOwner = environment.RIO_PRIVATE_PHOTO_BUCKET_OWNER;
-    if (!roundId || !privatePhotoUuid.test(roundId) || !bucketOwner || !/^\d{12}$/.test(bucketOwner) ||
+    if ((dynamicRounds ? Boolean(roundId) : !roundId || !privatePhotoUuid.test(roundId)) ||
+        !bucketOwner || !/^\d{12}$/.test(bucketOwner) ||
         environment.RIO_PRIVATE_RDS_PASSWORD_FILE) throw new Error("Invalid private photo upload configuration");
     uploads = { roundId, bucketOwner };
   }
@@ -69,6 +82,7 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   if (flexibleSynthetic && !uploads) {
     throw new Error("Flexible demo mode requires private photo uploads");
   }
+  if (dynamicRounds && (!uploads || !flexibleSynthetic)) throw new Error("Dynamic rounds require the fictional photo workflow");
   const database = sydneyRdsDatabase(environment, uploads ? "rio_private_photo_test" : "rio_private_registration_test");
 
   const token = readRdsFile(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE).replace(/\r?\n$/, "");
@@ -85,13 +99,13 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
       throw new Error("Invalid private registration fixtures");
     }
   }
-  return { host, port, database, token, fixtures, expiresAt, uploads, flexibleSynthetic };
+  return { host, port, database, token, fixtures, expiresAt, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles };
 }
 
 export function createPrivateRegistrationApp(
   participants: Participants,
-  { token, fixtures, expiresAt, flexibleSynthetic = false }: {
-    token: string; fixtures: ReadonlySet<string>; expiresAt: number; flexibleSynthetic?: boolean;
+  { token, fixtures, expiresAt, flexibleSynthetic = false, indianMobiles = false }: {
+    token: string; fixtures: ReadonlySet<string>; expiresAt: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
   },
   now = Date.now,
   uploads?: Router,
@@ -119,41 +133,72 @@ export function createPrivateRegistrationApp(
   };
   app.use("/api/registrations", authenticate, requireActiveWindow, registrationRouter(operatorOrigin, participants, {
     requireActiveWindow,
-    allowFixture: (details) => allowDemoParticipant(fixtures, flexibleSynthetic, details),
+    allowFixture: (details) => allowDemoParticipant(fixtures, flexibleSynthetic, indianMobiles, details),
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
   return app;
 }
 
+export function privateCompetitionRound(
+  prisma: PrismaClient, demoRoundIds: string[], serviceFor: (roundId: string) => ReturnType<typeof createPrivatePhotoSubmissions>,
+  clock = Date.now,
+) {
+  return async () => {
+    const now = new Date(clock()).toISOString();
+    const rounds = await prisma.$queryRaw<{ id: string; number: number }[]>`
+      SELECT id, number FROM public.rounds
+      WHERE status = 'OPEN' AND opens_at <= ${now}::timestamptz AND closes_at > ${now}::timestamptz
+      LIMIT 2
+    `;
+    if (rounds.length !== 1 || !demoRoundIds.includes(rounds[0].id) || rounds[0].number < 1 || rounds[0].number > 3) {
+      throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    }
+    return { ...rounds[0], service: serviceFor(rounds[0].id) };
+  };
+}
+
 function start() {
   const config = resolvePrivateRegistrationConfiguration();
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ ...config.database, connectionTimeoutMillis: 2000, query_timeout: 2000, max: 2 }),
+    adapter: new PrismaPg({ ...config.database, options: "-c search_path=public -c timezone=UTC",
+      connectionTimeoutMillis: 2000, query_timeout: 2000, max: 2 }),
   });
-  const submissions = config.uploads && createPrivatePhotoSubmissions({
+  const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner);
+  const serviceFor = (roundId: string) => createPrivatePhotoSubmissions({
     prisma,
-    storage: createPrivatePhotoStorage(config.uploads.bucketOwner),
-    roundId: config.uploads.roundId,
-    allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, details),
+    storage: storage!,
+    roundId,
+    allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, config.indianMobiles, details),
   });
-  const routes = config.uploads && submissions && privatePhotoRoutes(submissions, {
-    token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now,
+  const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
+  const demoWeeks = { gte: 1, lte: 3 };
+  const openRound = config.dynamicRounds ? privateCompetitionRound(prisma, config.demoRoundIds, serviceFor) : undefined;
+  const routes = config.uploads && privatePhotoRoutes(submissions, {
+    token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
+    indianMobiles: config.indianMobiles,
   });
   const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });
   let sweep: Promise<void> | undefined;
-  const cleanup = submissions && setInterval(() => {
+  const cleanup = config.uploads && setInterval(() => {
     if (sweep || Date.now() >= config.expiresAt) return;
-    sweep = submissions.reconcileExpired().then((failures) => {
+    const reconcile = async () => {
+      if (submissions) return submissions.reconcileExpired();
+      const rounds = await prisma.round.findMany({ where: { id: { in: config.demoRoundIds }, number: demoWeeks }, select: { id: true } });
+      let failed = 0;
+      for (const round of rounds) failed += await serviceFor(round.id).reconcileExpired();
+      return failed;
+    };
+    sweep = reconcile().then((failures) => {
       if (failures) console.error("Private photo cleanup will retry.");
     }).catch(() => {
       console.error("Private photo cleanup will retry.");
     }).finally(() => { sweep = undefined; });
   }, 15_000);
   cleanup?.unref();
-  if (submissions) server.requestTimeout = 30_000;
+  if (config.uploads) server.requestTimeout = 30_000;
   server.on("error", () => {
     clearInterval(cleanup);
     console.error("RIO private registration could not listen.");

@@ -3,6 +3,7 @@ node_modules/
 frontend/.next/
 frontend/next-env.d.ts
 frontend/out/
+frontend/out-private/
 frontend/*.tsbuildinfo
 backend/dist/
 backend/src/generated/
@@ -19,6 +20,12 @@ backend/src/generated/
 /secrets/
 /backend/secrets/
 /frontend/secrets/
+/admin/secrets/
+/admin/.vercel/
+/backend/deploy/*.env
+/backend/deploy/account.json
+/backend/deploy/db-password
+/backend/deploy/proxy-token
 secrets.local.*
 credentials.local.*
 .aws/

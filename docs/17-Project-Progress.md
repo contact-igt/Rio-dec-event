@@ -56,4 +56,59 @@ The `11:15–12:15 UTC` window was closed cleanly (local adapter/tunnel stopped,
 
 The end-to-end private flexible website demonstration (`2026-12-03 11:55–12:55 UTC`) completed and passed user verification. The user manually submitted fictional participant details and two photographs through `http://127.0.0.1:4300/#registration`, verified the participant, submission, and image metadata records in AWS RDS via pgAdmin, verified both encrypted objects in the AWS S3 console, and confirmed `DBA_CLEANUP_SUCCESS` (`0` rows across all four application tables and temporary role removed). Local adapter/tunnel, EC2 private unit, restricted SSH config/keys, and protected credentials were closed/cleared. Port 4000 (`rio-kolam-backend.service`) remains unchanged on PID 12827 (`/api/health` and `/api/ready` 200; registration 404). The default public static build (`frontend/out`) was restored with submissions disabled. See [[14-Testing-Plan]], [[15-Deployment-Plan]], [[20-Approval-Gates]] and [[21-Development-Log]]. Next approved step: public submissions, returning OTP verification, admin panel, and Mumbai cutover remain gated on separate approval.
 
+At user request on 2026-12-03, the reusable supervisor demonstration environment (`demo-flexible-20261203`, `12:30–13:30 UTC` / `18:00–19:00 IST`) was armed on EC2 and locally (`http://127.0.0.1:4300/`).
+
+On 2026-12-04, stale local processes on ports `4300` and `4401` were stopped (`Port4300=False`, `Port4401=False`), default public `frontend/out` was restored with submissions disabled, and permanent reusable scripts (`scripts/start-demo.ps1` and `scripts/stop-demo.ps1`) were created and syntax-validated. After the user restored EC2 port 22 access, `/etc/rio-kolam/private-registration/photo-window-close.sh` and `scripts/stop-demo.ps1` were updated to handle an already-removed `rio-kolam-private-photo.service` idempotently and distinguish SSH connection failures (`255`) from remote command errors. Live EC2 verification confirmed `stop-demo.ps1 -SkipRdsCleanup -SkipPublicBuild` exited `0`, port `4001` and temporary SSH/unit/credentials are closed, and port `4000` remains unchanged on PID `12827` (`/api/health` and `/api/ready` `200`, registration `404`). Next step: run `.\scripts\stop-demo.ps1` (with masked `rio_admin` prompt) to clean any remaining RDS/S3 demo data from the expired window, then run `.\scripts\start-demo.ps1` for the supervisor demonstration. See [[15-Deployment-Plan]], [[20-Approval-Gates]] and [[21-Development-Log]].
+
 Update relevant Obsidian documentation after every implementation task, bug fix, design change, approved requirement change, and technical decision. Update this file and append to [[21-Development-Log]] using actual evidence, even if work fails or is only partially completed. Record decisions and approved requirement changes in [[18-Decision-Log]]. Explicitly requested read-only inspections must not modify any files. Never mark a future phase approved without explicit user authorization.
+
+## 2026-12-04 — Phase 05 admin UI preview
+
+The user authorized an isolated local admin frontend. Branch `feature/admin-panel` carries the existing demo documentation and untracked scripts without changing them. The new `admin/` app has App Router pages for login, dashboard, participants, gallery, entry details, rankings, winners, rounds and settings. `admin/lib/data.ts` contains fictional records and documented local assets, and `admin/components/store.tsx` keeps mock edits consistent across workspace routes. The current status is **Implemented — Awaiting Review**. See [[phases/Phase-05-Admin-Dashboard]] for local commands, [[14-Testing-Plan]] for verification, and [[21-Development-Log]] for delivery details. Integration with the earlier admin module awaits Ayyappan, user review and separate approval.
+
+## 2026-12-04 — Local admin Stages A–D
+
+**Implemented — Awaiting Review.** The integrated `admin/` routes use the new loopback `backend/src/admin-server.ts` and existing PostgreSQL data model. The standalone service provides verified accounts and sessions, protected reads and scoped Sydney S3 URL signing. The earlier mock data and preview login were removed. The local browser run verified two new fictional registrations and their photos through the actual admin UI after the existing website adapter saved records to disposable PostgreSQL and uploaded the fixtures into a local storage substitute. Role creation, EC2 deployment, a cloud test window and Stage E cleanup authority require separate approval. Procedure and commands are in [[15-Deployment-Plan]]. Ayyappan's module is optional. Judging, winner publication and live registration stay gated.
+
+## 2026-12-04 — Stage E private Sydney demonstration in preparation
+
+The user approved one fresh 60-minute window and a separate account, RDS reader and tunnel. The isolated EC2 admin release is staged and validated. The prior synthetic run left one participant, round, submission and two image manifests. The user approved exact cleanup only for those verified leftovers. The new run, manual end-to-end inspection and its cleanup remain pending. Operator commands, passphrase prompts and script review are recorded in [[15-Deployment-Plan]].
+
+The prior run's separately confirmed exact cleanup passed, and the fresh reader and web verifier were prepared. The 06:32:07–07:32:07 UTC window was open at the time of this entry and has expired. The isolated EC2 admin API and local proxy deny anonymous data and image requests, and the reader passed verified TLS and read-only checks. Manual upload and inspection are with the user. New-run cleanup remains held pending the user's confirmation.
+
+
+## 2026-12-04 — Registration and admin members revision
+
+**Implemented — Awaiting Review locally.** The approved requirements are three database-configured weeks in Asia/Kolkata, December 16 launch, ages 18–60 inclusive, one row per normalized mobile, and two completed two-photo entries per active week. The private adapter and registration UI distinguish first-time registration, authorized returning participants, and the weekly limit. Backend paths are `backend/src/registration.ts`, `private-registration-server.ts`, `private-photo-routes.ts`, `private-photo-submissions.ts` and `private-website-adapter.ts`. `frontend/app/registration.tsx` retains the existing form layout. The admin details and gallery use `admin/app/(workspace)/participants/page.tsx`, `admin/app/(workspace)/gallery/page.tsx` and `backend/src/admin-read.ts`. `scripts/members-demo.ps1` handles local start and stop independently of the old time-boxed scripts. See [[14-Testing-Plan]] for actual verification and [[15-Deployment-Plan]] for build and launch commands.
+
+The old Stage E approval has elapsed. Read-only EC2 inspection confirms PID 12827 and no private listeners. Shared URLs, authenticated cloud admin inspection, owner credential activation, and new RDS/S3 verification are outstanding. No production cutoff or exact round boundaries were approved. Public submissions remain disabled. Next approved work at this stage was local implementation and review. See [[20-Approval-Gates]] for access approval requirements.
+
+
+## 2026-12-04 — Private Sydney laptop restoration
+
+The isolated Sydney services were restored on EC2 loopback ports 4001 and 4002 with no fixed systemd runtime limit. Port 4000 stayed active with PID 12827. The laptop site and admin login listen on ports 4300 and 3001 through the source-restricted SSH tunnel. Both returned HTTP 200. The owner entered the replacement admin password and existing DBA password through the masked terminal. The two roles authenticated using verify-full TLS with independent credential validity.
+
+The browser registered a fictional participant and completed two Week 1 entries under the same reference. Remaining chances displayed 2, 1 and 0. The third upload was blocked at the form and returned HTTP 409 through a direct authenticated upload request. A separate exact-ID check verified one matching participant, two completed entries and four private SSE-S3 objects matching their RDS metadata. Anonymous admin and both image-kind endpoints returned HTTP 401. The completed test records and files are retained. See [[15-Deployment-Plan]] for the local commands and [[14-Testing-Plan]] for the current result.
+
+
+The live registration, RDS and S3 checks passed before 17:00 IST. Both applications are running and were left available for the operator. The masked credential reset completed, but the headed admin window did not acquire an authenticated browser session during the verification wait. Opening the two entries and four photos in the signed-in admin UI remains pending operator sign-in. The seeded Week 1 test is separate from production dates.
+
+
+## 2026-12-04 — Indian mobile correction
+
+**Implemented — Awaiting Review.** Enabled consented Indian mobile formats for the existing private laptop demo. The frontend renders the entire form by default, shows +91, looks up status automatically, asks for the private returning code for registered participants, and shows remaining weekly chances. Frontend and backend files are listed in [[21-Development-Log]]. The isolated photo service and local registration adapter were reloaded. Admin, SSH and the baseline service were left active. Automated tests and the same AWS readiness checks passed. See [[14-Testing-Plan]] for which cases were verified in AWS and which used disposable test data.
+
+
+## 2026-12-04 — Submit Entry fix
+
+**Implemented — Awaiting Review.** The private registration form reads the browser's actual profile and consent values for client validation and submission. It lists field and photo issues next to Submit Entry. Browser regressions passed for autofill, invalid optional email, invalid age, a valid two-photo submission, returning authorization and weekly limits. Only the local registration adapter was restarted. See [[14-Testing-Plan]] and [[21-Development-Log]].
+
+
+## 2026-12-05 — Submit Entry click validation
+
+**Implemented — Awaiting Review.** `frontend/app/registration.tsx` keeps Submit Entry clickable and checks the current form controls when clicked. Invalid fields, consent, photographs and returning codes receive nearby feedback. Closed rounds and the weekly limit block requests with a message. Only the local website adapter restarted. Frontend checks and browser verification on the running private site passed. See [[21-Development-Log]].
+
+
+## 2026-12-05 — Vercel admin production preparation
+
+**Implemented — Awaiting Review.** Hosted Next proxy configuration, gateway authentication, permanent Sydney reader profile, dedicated image-role validation and systemd template are prepared. Local registration, the public-disabled build, stable admin authentication and PostgreSQL/S3 data model remain preserved. The read-only EC2 check found only loopback listeners on the existing HTTP ports and no HTTPS gateway or permanent service. Company ingress and durable credentials require approved activation before the user deploys Vercel. See [[14-Testing-Plan]], [[15-Deployment-Plan]] and [[21-Development-Log]].

@@ -1,0 +1,98 @@
+import { timingSafeEqual } from "node:crypto";
+import express, { type ErrorRequestHandler, type RequestHandler } from "express";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
+import { adminReadApi } from "./admin-read.js";
+import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
+import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { PrismaClient } from "./generated/prisma/client.js";
+
+const databaseRole = "rio_admin_reader";
+export const adminReadOnlyOptions = "-c search_path=public -c timezone=UTC -c default_transaction_read_only=on -c statement_timeout=5000";
+
+export function resolveAdminDatabase(environment: NodeJS.ProcessEnv) {
+  if (environment.RIO_ADMIN_DB_MODE === "sydney-live") {
+    return { ...sydneyRdsDatabase(environment, "rio_admin_live_reader"), options: adminReadOnlyOptions };
+  }
+  if (environment.RIO_ADMIN_DB_MODE === "sydney-development") {
+    return { ...sydneyRdsDatabase(environment, databaseRole), options: adminReadOnlyOptions };
+  }
+  if (environment.RIO_ADMIN_DB_MODE !== "local" ||
+      Object.entries(environment).some(([name, value]) => value && /^PG(?:HOST(?:ADDR)?|PORT|USER|DATABASE|OPTIONS|SERVICE(?:FILE)?|REPLICATION|PASSWORD|PASSFILE|SSL.*)$/i.test(name))) {
+    throw new Error("Invalid admin database configuration");
+  }
+  const port = Number(environment.RIO_ADMIN_DB_PORT ?? 5432);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local admin database port");
+  const password = readRdsFile(environment.RIO_ADMIN_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
+  if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid admin database credential");
+  return { host: "127.0.0.1", port, database: "rio_kolam", user: databaseRole, password, ssl: false, options: adminReadOnlyOptions } as const;
+}
+
+export function resolveAdminWebConfiguration(environment: NodeJS.ProcessEnv) {
+  const live = environment.RIO_ADMIN_DB_MODE === "sydney-live";
+  const origin = environment.RIO_ADMIN_ORIGIN ?? (live ? "" : "http://127.0.0.1:3001");
+  const parsed = new URL(origin);
+  const localOrigin = origin === "http://127.0.0.1:3001" || origin === "http://localhost:3001";
+  if (parsed.origin !== origin || (parsed.protocol !== "https:" && (live || !localOrigin)) ||
+      (live && (parsed.port || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(parsed.hostname) ||
+        parsed.hostname.endsWith(".localhost")))) {
+    throw new Error("Invalid admin browser origin");
+  }
+  if (!live) return { origin };
+  const token = readRdsFile(environment.RIO_ADMIN_PROXY_TOKEN_FILE).replace(/\r?\n$/, "");
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("Invalid admin gateway credential");
+  const imageRole = adminLiveImageRole(environment.RIO_ADMIN_BUCKET_OWNER ?? "", environment.RIO_ADMIN_S3_ROLE_ARN);
+  return { origin, token, imageRole };
+}
+
+function requireGateway(token: string): RequestHandler {
+  const expected = Buffer.from(`Bearer ${token}`);
+  return (request, response, next) => {
+    const header = Buffer.from(request.get("Authorization") ?? "");
+    if (header.length !== expected.length || !timingSafeEqual(header, expected)) {
+      return response.status(401).json({ code: "GATEWAY_AUTH_REQUIRED" });
+    }
+    return next();
+  };
+}
+
+export function createAdminApp(options: {
+  db: PrismaClient; account: AdminAccount; origin: string; now?: () => number; signImage?: AdminImageSigner; gatewayToken?: string;
+}) {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use((_request, response, next) => {
+    response.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
+    next();
+  });
+  if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
+  app.use("/api/admin", adminAuth(options.account, options.origin, options.now), adminReadApi(options.db, options.signImage));
+  app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
+  const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
+    const status = [400, 413, 415].includes(error.status) ? error.status : 503;
+    response.status(status).json({ code: status === 503 ? "ADMIN_UNAVAILABLE" : "INVALID_INPUT" });
+  };
+  app.use(handleError);
+  return app;
+}
+
+function start(environment: NodeJS.ProcessEnv) {
+  const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
+  const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE);
+  const config = resolveAdminDatabase(environment);
+  const signImage = environment.RIO_ADMIN_DB_MODE === "sydney-development" || imageRole
+    ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole)
+    : undefined;
+  const db = new PrismaClient({ adapter: new PrismaPg({ ...config, max: 4, connectionTimeoutMillis: 5000 }) });
+  const app = createAdminApp({ db, account, origin, signImage, gatewayToken: token });
+  const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
+  server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
+  function shutdown() { server.close(() => { void db.$disconnect().catch(() => { process.exitCode = 1; }); }); }
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+if (import.meta.main) {
+  try { start(process.env); }
+  catch { console.error("The isolated admin API configuration is invalid."); process.exitCode = 1; }
+}

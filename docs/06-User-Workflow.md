@@ -31,3 +31,13 @@ flowchart TD
  M --> O[Generate certificate and send secure link]
 ```
 After secure verification, a returning participant uses the separate weekly form without re-entering registration details. Treat the public ID as a reference. Each participant can submit at most two entries per weekly round. Each entry requires one photo of the complete Kolam with the participant's name written below and one showing the participant beside the same Kolam. The server locks submissions when the two slots are used and makes two new slots available when the next round opens. The verification method and exact round dates are pending. See [[09-Competition-Rules]] and [[02-Client-Requirements]].
+
+
+## 2026-12-04 — Protected fictional members workflow
+
+Identify the participant by normalized mobile. A new participant sees two chances for the current week, submits the approved registration fields and two photos, then receives their participant and submission references, remaining chances, and a private returning code. A returning participant supplies the mobile and code and submits only the two photos. At zero chances, the interface blocks further entries. Two new chances become available when the next configured week opens. The returning code is for this protected fictional demo. Production ownership verification and recovery remain pending.
+
+
+## 2026-12-04 — Indian mobile registration in the private demo
+
+The full first-time form is visible and editable immediately. The WhatsApp field starts with +91 and accepts either a ten-digit Indian mobile number or the same number with +91. A valid edited number triggers an automatic lookup. New testers continue with the registration fields and both photos. An existing participant enters the private returning code and can submit without filling in the registration details again. The approved age range, consent, two photographs, three rounds and two completed entries per week remain in force.

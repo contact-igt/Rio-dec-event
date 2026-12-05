@@ -1,12 +1,34 @@
 # Phase 05 — Admin Dashboard
-Authorization: LOCKED — not approved for implementation. Delivery: not started. Read docs/20-Approval-Gates.md and obtain explicit user permission before any work.
+Authorization: The user approved local Stage A–D implementation on 2026-12-04. Live Sydney deployment and Stage E remain pending separate approval in [[20-Approval-Gates]].
 ## Read first
 AGENTS.md and relevant docs: 07-UI-UX-Requirements, 08-API-Specification.
 ## Implementation
-Implement staff auth, role checks, week gallery, search/pagination, detail view and manual review.
+The separate `admin/` app uses the Next.js App Router, React, TypeScript, Tailwind CSS, local Mulish and Montserrat fonts, Lucide icons and a CSS bar chart. Its shared layout provides desktop sidebar collapse, mobile drawer navigation and an admin profile link. It uses the original RIO logo and licensed local cultural photography, with credits in the UI.
+
+The integrated app retains all nine routes. It uses real sign-in, auth-checked reads, participant and submission pagination, actual round and dashboard counts, and scoped image retrieval. No fallback fixtures are shipped in the workspace. The review, rankings and winners pages show their pending status. Settings shows the active account and competition without edit controls.
+
+From the repository root, run:
+
+```powershell
+cd admin
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [the local admin login](http://127.0.0.1:3001/login) with an account separately provisioned on the isolated admin API. See [[15-Deployment-Plan]] for account provisioning, database grants, environment variables and startup.
 ## Restrictions
-No public private images or contact details; no fake AI score.
+Use fictional participants and non-sensitive sample images for testing. Real judging, AI, winner publication, cloud changes and schema changes remain outside this approval.
 ## Acceptance and testing
-Authorized gallery shows correct week and both photos; unauthorized access denied.
+Verify authorization and role restrictions, matching rows and photos, completed-only counts, signed-link refresh, and keyboard and responsive behavior. See [[14-Testing-Plan]] for results.
 ## Handoff
-Report changed files, commands and actual test results, unresolved decisions and manual setup. Update progress; stop before next phase.
+Request approval for the private Sydney run after local review. Ayyappan's module is optional. Scoring criteria, judging workflow, tie rules and publishing authority remain pending.
+
+
+## 2026-12-04 — Members and weekly gallery
+
+**Implemented — Awaiting Review.** Participant rows come from PostgreSQL. The authenticated detail shows approved profile fields, completed history, and completed and available weekly counts. The gallery defaults to the currently active configured week and retains explicit historical browsing. The existing photo authorization and short-lived S3 signing remain in force. Local checks use disposable PostgreSQL and offline storage. Authenticated Sydney verification is still pending a new private release and authorized access.
+
+
+## 2026-12-05 — Permanent admin release preparation
+
+**Implemented — Awaiting Review locally.** The admin build has an exact-origin HTTPS backend profile, server-only gateway authentication, a durable credential template and a separately pinned read-only Sydney role. The private localhost workflow still works. Company ingress, protected permanent credentials, systemd activation, and manual Vercel deployment remain pending. See [[15-Deployment-Plan]].

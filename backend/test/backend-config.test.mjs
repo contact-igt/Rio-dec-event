@@ -11,6 +11,7 @@ import pg from "pg";
 import { createApp } from "../src/app.ts";
 import { resolveBackendConfiguration } from "../src/backend-config.ts";
 import { resolvePrivateRegistrationConfiguration } from "../src/private-registration-server.ts";
+import { resolveAdminDatabase, resolveAdminWebConfiguration } from "../src/admin-server.ts";
 
 const fixtureHost = "rio-kolam-db.synthetic.ap-southeast-2.rds.amazonaws.com";
 let directory;
@@ -100,6 +101,32 @@ test("RDS fails closed on missing, unreadable, malformed or empty credential inp
   }
 });
 
+test("live Sydney admin pins a separate reader and requires HTTPS gateway credentials", () => {
+  const tokenPath = join(directory, "admin-proxy-fixture");
+  const token = randomBytes(32).toString("hex");
+  writeFileSync(tokenPath, token + "\n");
+  const live = {
+    ...environment,
+    RIO_ADMIN_DB_MODE: "sydney-live",
+    RIO_ADMIN_DB_PASSWORD_FILE: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
+    RIO_ADMIN_ORIGIN: "https://admin.example.test",
+    RIO_ADMIN_PROXY_TOKEN_FILE: tokenPath,
+    RIO_ADMIN_BUCKET_OWNER: "123456789012",
+    RIO_ADMIN_S3_ROLE_ARN: "arn:aws:iam::123456789012:role/rio-kolam-admin-image-reader",
+  };
+  const normalized = resolveAdminDatabase(live);
+  assert.equal(normalized.user, "rio_admin_live_reader");
+  assert.equal(normalized.ssl.rejectUnauthorized, true);
+  assert.match(normalized.options, /default_transaction_read_only=on/);
+  assert.deepEqual(resolveAdminWebConfiguration(live), { origin: live.RIO_ADMIN_ORIGIN, token, imageRole: live.RIO_ADMIN_S3_ROLE_ARN });
+  for (const override of [
+    { RIO_ADMIN_ORIGIN: "http://127.0.0.1:3001" }, { RIO_ADMIN_ORIGIN: "https://127.0.0.1" },
+    { RIO_ADMIN_PROXY_TOKEN_FILE: undefined }, { RIO_ADMIN_S3_ROLE_ARN: undefined },
+    { RIO_ADMIN_PROXY_TOKEN_FILE: join(directory, "empty-credential") },
+  ]) assert.throws(() => resolveAdminWebConfiguration({ ...live, ...override }));
+  assert.throws(() => resolveAdminDatabase({ ...live, PGUSER: "rio_runtime" }));
+});
+
 test("private registration requires a dedicated loopback profile and independent credentials", (t) => {
   const deadline = "2028-03-01T00:00:00Z";
   const expiresAt = Date.parse(deadline);
@@ -143,6 +170,26 @@ test("private registration requires a dedicated loopback profile and independent
   assert.equal(upload.database.user, "rio_private_photo_test");
   assert.equal(upload.database.ssl.rejectUnauthorized, true);
   assert.equal(upload.uploads.roundId, uploadConfiguration.RIO_PRIVATE_PHOTO_ROUND_ID);
+  const manual = {
+    ...uploadConfiguration,
+    RIO_PRIVATE_DEMO_DYNAMIC_ROUNDS: "true",
+    RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC: "true",
+    RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE: "true",
+    RIO_PRIVATE_DEMO_ROUND_IDS: "c78b4999-5f70-43cf-abac-0f40e1a85099,aa72479c-ed1c-4a7a-b319-d1728740fab5,390eeb39-2186-432c-be41-291f48b66cf0",
+    RIO_PRIVATE_PHOTO_ROUND_ID: undefined,
+    RIO_PRIVATE_REGISTRATION_EXPIRES_AT: undefined,
+  };
+  assert.equal(resolvePrivateRegistrationConfiguration(manual).expiresAt, Infinity);
+  assert.equal(resolvePrivateRegistrationConfiguration(manual).demoRoundIds.length, 3);
+  assert.equal(resolvePrivateRegistrationConfiguration(manual).indianMobiles, false);
+  assert.equal(resolvePrivateRegistrationConfiguration({ ...manual, RIO_PRIVATE_DEMO_INDIAN_MOBILES: "true" }).indianMobiles, true);
+  assert.throws(() => resolvePrivateRegistrationConfiguration({ ...uploadConfiguration, RIO_PRIVATE_DEMO_INDIAN_MOBILES: "true" }));
+  for (const overrides of [
+    { RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE: undefined }, { RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE: "TRUE" },
+    { RIO_PRIVATE_DEMO_DYNAMIC_ROUNDS: "false" }, { RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC: "false" },
+    { RIO_PRIVATE_DEMO_ROUND_IDS: manual.RIO_PRIVATE_DEMO_ROUND_IDS.split(",")[0] },
+    { RIO_PRIVATE_REGISTRATION_EXPIRES_AT: deadline }, { RIO_PRIVATE_PHOTO_ROUND_ID: upload.uploads.roundId },
+  ]) assert.throws(() => resolvePrivateRegistrationConfiguration({ ...manual, ...overrides }));
   for (const overrides of [
     { ENABLE_PRIVATE_S3_UPLOADS: "TRUE" }, { RIO_PRIVATE_PHOTO_ROUND_ID: "invalid" },
     { RIO_PRIVATE_PHOTO_BUCKET_OWNER: undefined }, { RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE: undefined },

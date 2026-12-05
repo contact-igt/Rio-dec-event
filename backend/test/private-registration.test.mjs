@@ -13,6 +13,7 @@ import { createApp } from "../src/app.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createPrivateRegistrationApp, resolvePrivateRegistrationConfiguration } from "../src/private-registration-server.ts";
 import { exercisePrivatePhotoUploads } from "../test-support/private-photo-checks.mjs";
+import { exerciseAdminReads } from "../test-support/admin-read-checks.mjs";
 
 const token = randomBytes(32).toString("base64url");
 const fixture = {
@@ -217,6 +218,8 @@ test("private registration succeeds and deduplicates with only the required Post
   }
   await t.test("private photos persist only complete weekly entries and reconcile interrupted writes",
     () => exercisePrivatePhotoUploads(admin, target, publicId, result.rows[1].public_id));
+  await t.test("isolated admin reads actual completed registration and photo data with a read-only role",
+    (adminTest) => exerciseAdminReads(adminTest, admin, target, publicId));
 });
 
 test("flexible demo mode accepts varied fictional participant details within +120255501xx and still rejects non-fictional numbers", async (t) => {

@@ -126,3 +126,57 @@ On 2026-12-03, after adding `RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC` to `backend/sr
 | Manual website submission | User filled fictional participant details (`+12025550100–+12025550199`) and two sample photos at `http://127.0.0.1:4300/#registration` and received both `Participant ID` and `Submission ID` confirmations |
 | RDS & S3 console inspection | User verified the saved participant, submission, and image metadata records in pgAdmin (`rio_kolam`) and both encrypted objects in the AWS S3 console (`rio-kolam-submissions-dev-sydney`) |
 | Scoped cleanup & baseline isolation | `DBA_CLEANUP_SUCCESS` confirmed exact-ID deletion of S3 objects and RDS rows, removal of `rio_private_photo_test`, and `0` rows across all four application tables. Local adapter/tunnel and EC2 private unit/SSH/credentials closed; port `4000` health (`200`), readiness (`200`), and registration (`404`) unchanged on PID `12827`; public `frontend/out` rebuilt with submissions disabled |
+
+## 2026-12-04 — Admin UI preview verification
+
+Playwright Chromium exercised all nine screens at 1440, 1280, 768 and 390 px (36 route-width checks). Each screen returned HTTP 200, displayed its expected title and had no page-level horizontal overflow. The gallery rendered four, four, two and one columns at those widths. The participant and ranking tables scroll inside their own regions and can be focused with the keyboard. Visually checked the dashboard and login at desktop width and the gallery on desktop and mobile.
+
+Passed mock login validation and error preview, password visibility, desktop sidebar collapse, mobile drawer, participant phone search and combined filters, pagination, details and photo dialogs, gallery week/status/marks/search/sort, score validation, shared review updates to rankings and dashboard counts, draft validation and winner confirmation, announcement preview, date validation, profile edits and logout. Invalid entry IDs returned 404. The scripted interaction run observed no unhandled page errors or external requests.
+
+## 2026-12-04 — Integrated admin local verification
+
+All 30 backend tests passed with disposable PostgreSQL 17 enabled, including the existing private registration and photo tests. Admin tests verified the baseline route isolation, exact-Origin sign-in and logout, cookie properties, rate limit, session expiry and revocation, parameter and pagination validation, read-only privileges, masked credential provisioning, completed-only counts, and protected signing scoped to the stored image kind, round and entry. Offline AWS SDK signing verified the Sydney bucket owner, storage prefix and 60-second expiry.
+
+A separate disposable local run used the existing website adapter to create two fictional registrations and four image uploads. Playwright against the production admin build verified login, unauthorized route and API denial, actual dashboard totals, participant phone search and refresh, gallery filtering, photo association and image enlargement, automatic retry after a simulated failed signed request, gated review and winner state, logout, and responsive dashboard/participants/gallery/detail checks at 1440, 1280, 768 and 390 px. The signing transport used intercepted local fixture bytes from the upload storage substitute. No live S3 reads, AWS changes or production participant data were used. Both application builds, TypeScript, frontend lint, Prisma validation and production dependency audits passed.
+
+
+## 2026-12-04 — Private registration and admin members checks
+
+- Backend `npm.cmd run prisma:validate`, `npm.cmd run typecheck`, `npm.cmd run build` and `npm.cmd test` passed. All 31 tests passed with PostgreSQL 17 and zero skips. Coverage includes isolated configuration, HTTPS origin validation, auth and rate limits, required fields and mobile normalization, ages 17/61 rejected and 18/60 accepted, wrong returning code or mobile, duplicate registration, required and invalid photos, idempotent retry, concurrent weekly limits, 2→1→0 chances, next-round renewal and database/image manifest linkage. The test process emitted a pg concurrent-query deprecation warning.
+- Frontend `npm.cmd run lint`, `npx.cmd --no-install tsc --noEmit` and the default and isolated production exports passed. The private build wrote to `out-private` and the default index hash stayed identical. Playwright verified the public mobile preview displayed three weeks, the age cap and disabled submission without private API calls or horizontal overflow.
+- Admin `npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` passed. Playwright completed desktop first registration and mobile returning upload. Zero chances disabled the third form attempt. The admin authenticated through the actual local proxy, showed one saved participant and two entries in the active gallery, and rendered both photos for both entries. The browser checked the signer produced 60-second URLs and fetched matching synthetic objects from the offline fixture transport. Anonymous participant and photo routes returned HTTP 401. This did not make S3 calls or reverify cloud records.
+- The browser reproduced incorrect administrative week status when PostgreSQL returned Asia/Kolkata timestamp text. The isolated Prisma database sessions now request UTC, and admin display continues to format timestamps in Asia/Kolkata. The database test sets the reader's role default timezone to Asia/Kolkata and verifies the runtime session override and active-round tally.
+- The PowerShell launcher parsed successfully and its idempotent local Stop path ran. Full Start through EC2, RDS/S3 testing for this revision and remote HTTPS visitation remain pending.
+
+
+## 2026-12-04 — Live Sydney laptop demo checks
+
+- Secure DBA preflight and restricted role access verification passed through `psql` with `verify-full`. New synthetic week IDs and test mobile were collision-free. A scoped write created the test rounds and the browser created the test records.
+- EC2 baseline PID remained 12827. The two dedicated service units returned `RuntimeMaxUSec=infinity`; ports 4000, 4001 and 4002 listened only on 127.0.0.1. The effective SSH policy allowed local forwarding only to 4001 and 4002 and rejected password login, shell, PTY, X11, agent and remote forwarding. Laptop registration and admin login routes returned HTTP 200 through the restricted tunnel.
+- Live Playwright first-time registration and returning-code flow passed. The protected mobile-only check withheld the participant reference and chance count. Both desktop and mobile flows worked. UI and API rejected a third entry after 2→1→0 chances. The direct third upload returned HTTP 409 `WEEKLY_LIMIT_REACHED`.
+- Direct read-only RDS verification found one unique participant and two completed entries with slots 1 and 2. EC2 IAM-role-based S3 HEAD verified four corresponding encrypted objects and matching MIME types and sizes. No records or images were removed.
+- Anonymous admin data and both signed-image endpoints returned HTTP 401. The four S3 downloads matched their stored SHA-256 checksums and all four unsigned object URLs returned HTTP 403. Authenticated browser verification is recorded separately after operator sign-in.
+
+
+## 2026-12-04 — Indian mobile registration correction checks
+
+- `npm.cmd run prisma:validate`, backend `npm.cmd run typecheck`, `npm.cmd run build` and all 31 backend tests passed with disposable PostgreSQL 17. The Indian test cases covered local and +91 forms of the same number, duplicate rejection, proof bound to the matching mobile, the two-photo requirement, two completed entries per round and two renewed chances next week.
+- Frontend ESLint, TypeScript and the isolated static production build passed. The public static index hash remained unchanged. Playwright verified a full editable form before lookup, the +91 default, removal of both dedicated buttons, automatic handling of new and existing test mobiles, required photographs and consent, weekly-limit disablement and mobile layout using controlled lookup responses.
+- The AWS registration service denied unauthenticated requests. Using the protected operator route, the AWS backend rejected both the old US fixture format and an invalid Indian number. A TLS-verified read-only RDS check confirmed Week 1 is active. The live laptop adapter returned 403 to a cross-origin request and 422 for an invalid Indian number. The operator was asked to enter a consented Indian number. The live browser wait ended without a completed lookup, so the positive AWS lookup and any new AWS registration are pending. No invented mobile was sent to the live backend.
+
+
+## 2026-12-04 — Submit Entry regression
+
+Before the fix, Playwright reproduced a disabled Submit Entry with Week 1 and two chances, both photos and both confirmations. Chromium considered the form valid when a text control held a browser-native value missing from the React draft. An optional email lacking a domain suffix also silently blocked the old React condition. After the fix, the autofilled value was recognized on blur and included in the request. Missing name, invalid optional email and age displayed clear instructions. Valid details enabled one registration and both photos with the returning-code proof in intercepted requests. The separate returning and weekly-limit browser checks passed. The browser tests used controlled responses and did not write to AWS. Frontend ESLint, TypeScript, isolated build and `git diff --check` passed. The default export hash stayed unchanged.
+
+
+## 2026-12-05 — Submit Entry click validation regression
+
+Playwright opened the actual restarted private site on port 4300. With intercepted API responses and synthetic inputs, it verified the empty button is enabled, field errors match their controls, invalid age and optional email cause no writes, valid consent and two files produce exactly one registration and upload, and a second submit event is rejected while processing. It also verified that a closed round, missing or incorrect returning code, and exhausted weekly chances give click feedback while the button stays clickable. No AWS write was made. Frontend lint, TypeScript, the isolated build and whitespace checks passed. The default static export hash stayed unchanged.
+
+
+## 2026-12-05 — Admin production readiness validation
+
+All 32 backend tests passed with disposable PostgreSQL 17, including RDS TLS/host pinning, live reader and gateway configuration, session expiry and re-login, logout, throttling, Indian-number normalization, eligibility, duplicate prevention, two-photo writes, returning-code and weekly-slot enforcement. Prisma validation, backend TypeScript and build, two admin upstream tests, frontend/admin ESLint, TypeScript and production builds passed. Admin production build was exercised with the hosted profile enabled. A local HTTPS gateway fixture rejected anonymous requests with HTTP 401.
+
+Browser tests against disposable PostgreSQL and an offline S3 fixture passed for admin sign-in, dashboard and participant counts, search, participant details, week-filtered gallery, both signed images, expiry retry, responsive layouts and logout. The running private registration page on port 4300 passed the click-time validation, duplicate-lock, consent, photo and weekly-limit regression using controlled responses. No production AWS or Vercel records were written. Read-only EC2 inspection found the existing admin service on loopback but no reachable production gateway. End-to-end Vercel-to-Sydney verification is pending.

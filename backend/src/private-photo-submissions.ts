@@ -41,6 +41,23 @@ export function createPrivatePhotoSubmissions({
     return participant.id;
   }
 
+  async function memberStatus(whatsapp: string, reference?: string) {
+    const participant = await prisma.participant.findUnique({
+      where: { whatsapp }, select: { publicId: true, id: true },
+    });
+    if (!reference) return { registered: Boolean(participant), remaining: participant ? null : 2 };
+    if (!participant || participant.publicId !== reference) throw new PrivatePhotoError(401, "PARTICIPANT_AUTH_REQUIRED");
+    await eligibleParticipant(prisma, reference);
+    const completed = await prisma.submission.count({ where: { participantId: participant.id, roundId, status: "SUBMITTED" } });
+    return { registered: true, publicId: reference, remaining: Math.max(0, 2 - completed) };
+  }
+
+  async function remainingAfterSubmission(reference: string) {
+    const participantId = await eligibleParticipant(prisma, reference);
+    const completed = await prisma.submission.count({ where: { participantId, roundId, status: "SUBMITTED" } });
+    return Math.max(0, 2 - completed);
+  }
+
   async function requireOpenRound(db: Prisma.TransactionClient) {
     const at = new Date(now()).toISOString();
     const round = await db.$queryRaw<{ id: string }[]>`
@@ -193,5 +210,5 @@ export function createPrivatePhotoSubmissions({
     return failed;
   }
 
-  return { checkParticipant: (publicId: string) => eligibleParticipant(prisma, publicId), submit, reconcileExpired };
+  return { checkParticipant: (publicId: string) => eligibleParticipant(prisma, publicId), memberStatus, remainingAfterSubmission, submit, reconcileExpired };
 }

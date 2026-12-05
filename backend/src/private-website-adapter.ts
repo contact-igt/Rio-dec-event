@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { isAbsolute, join, resolve } from "node:path";
 import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
+import { normalizePrivateDemoMobile } from "./registration.js";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const reservedPorts = new Set([4000, 4001, 4401]);
+const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const maximumPhotoBytes = 5 * 1024 * 1024;
@@ -30,6 +32,8 @@ export type PrivateWebsiteAdapterConfig = {
   upstreamOrigin: string;
   operatorToken: string;
   staticDir: string;
+  participantWorkflow?: boolean;
+  indianMobiles?: boolean;
 };
 
 type ParsedSubmissionForm = {
@@ -105,15 +109,30 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     hasIndex = false;
   }
   if (!hasIndex) throw new Error("Static export directory is missing index.html");
+  const workflow = environment.RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW === "true";
+  const mobileFlag = environment.RIO_PRIVATE_WEBSITE_INDIAN_MOBILES;
+  const indianMobiles = mobileFlag === "true";
+  if ((mobileFlag !== undefined && mobileFlag !== "false" && !indianMobiles) || (indianMobiles && !workflow)) {
+    throw new Error("Invalid private mobile configuration");
+  }
+  const configuredOrigin = environment.RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN;
+  let adapterOrigin = `http://127.0.0.1:${port}`;
+  if (configuredOrigin) {
+    const url = new URL(configuredOrigin);
+    if (!workflow || url.protocol !== "https:" || url.origin !== configuredOrigin) throw new Error("Invalid private HTTPS adapter origin");
+    adapterOrigin = url.origin;
+  }
 
   return {
     host: "127.0.0.1",
     port,
-    adapterOrigin: `http://127.0.0.1:${port}`,
+    adapterOrigin,
     upstreamBaseUrl,
     upstreamOrigin,
     operatorToken,
     staticDir,
+    participantWorkflow: workflow,
+    indianMobiles,
   };
 }
 
@@ -318,6 +337,28 @@ export function createPrivateWebsiteAdapterApp(
   app.disable("etag");
 
   let expectedOrigin = config.adapterOrigin;
+  const codeSecret = createHmac("sha256", config.operatorToken).update("RIO fictional participant returning proof").digest();
+  function codeFor(publicId: string, phone: string) {
+    const proof = createHmac("sha256", codeSecret).update(publicId + ":" + phone).digest("base64url");
+    return `${publicId}.${proof}`;
+  }
+  function authorizedReference(input: unknown, phone: string) {
+    if (typeof input !== "string" || input.length !== 84) return undefined;
+    const [reference, proof] = input.split(".");
+    if (!participantIdPattern.test(reference) || !proof || !/^[a-zA-Z0-9_-]{43}$/.test(proof)) return undefined;
+    return timingSafeEqual(Buffer.from(input), Buffer.from(codeFor(reference, phone))) ? reference : undefined;
+  }
+  const requireParticipant = "Check the WhatsApp number and its private returning code.";
+  const mobileInputMessage = config.indianMobiles
+    ? "Enter a valid 10-digit Indian mobile number, with or without +91."
+    : "Use a fictional test mobile number in the +1 202 555 0100–0199 range.";
+  const normalizeMobile = (value: unknown) => normalizePrivateDemoMobile(value, config.indianMobiles === true);
+  async function memberStatus(phone: string, reference?: string) {
+    return fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/member-status`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
+      body: JSON.stringify({ whatsapp: phone, publicId: reference }), signal: AbortSignal.timeout(8_000),
+    });
+  }
   function expectedRequestOrigin(request: Request) {
     if (expectedOrigin) return expectedOrigin;
     const hostHeader = request.get("Host");
@@ -350,8 +391,28 @@ export function createPrivateWebsiteAdapterApp(
   });
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
-    response.json({ enabled: true });
+    response.json({ enabled: true, ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+      ...(config.indianMobiles ? { indianMobiles: true } : {}) });
   });
+
+  if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
+    express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+      const phone = normalizeMobile(request.body?.whatsapp);
+      if (!phone) {
+        return response.status(422).json({ code: "INVALID_PARTICIPANT_INPUT", message: mobileInputMessage });
+      }
+      const code: unknown = request.body?.returningCode;
+      const reference = code === undefined ? undefined : authorizedReference(code, phone);
+      if (code !== undefined && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+      try {
+        const upstream = await memberStatus(phone, reference);
+        const payload = await readJsonSafe(upstream);
+        if (upstream.ok && payload) return response.json(payload);
+        if (upstream.status === 409) return response.status(409).json(mapSubmissionError(409, payload?.code));
+        if (upstream.status === 401) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+      } catch { /* The upstream may be stopped while the private site is open. */ }
+      return response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Could not check the current competition week. Try again shortly." });
+    });
 
   app.post(
     "/api/private-test/registrations",
@@ -372,8 +433,20 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
 
+      const normalizedPhone = config.participantWorkflow ? normalizeMobile((body as Record<string, unknown>).whatsapp) : null;
+      if (config.indianMobiles && !normalizedPhone) {
+        return response.status(422).json({ code: "INVALID_FIELDS", message: mobileInputMessage, fields: { whatsapp: mobileInputMessage } });
+      }
       let upstream: Response;
       try {
+        if (normalizedPhone) {
+          const status = await memberStatus(normalizedPhone);
+          if (!status.ok) {
+            const failure = await readJsonSafe(status);
+            const mapped = mapSubmissionError(status.status, failure?.code);
+            return response.status(mapped.status).json(mapped);
+          }
+        }
         upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/registrations`, {
           method: "POST",
           headers: {
@@ -394,14 +467,15 @@ export function createPrivateWebsiteAdapterApp(
 
       const payload = await readJsonSafe(upstream);
       if (upstream.status === 201 && typeof payload?.publicId === "string" && participantIdPattern.test(payload.publicId)) {
-        response.status(201).json({ publicId: payload.publicId });
+        response.status(201).json({ publicId: payload.publicId,
+          ...(normalizedPhone ? { returningCode: codeFor(payload.publicId, normalizedPhone) } : {}) });
         return;
       }
       if (upstream.status === 422) {
         if (payload?.code === "SYNTHETIC_FIXTURE_REQUIRED") {
           response.status(422).json({
             code: "SYNTHETIC_FIXTURE_REQUIRED",
-            message: "Use an approved synthetic WhatsApp number in the +12025550100–+12025550199 range for this protected test.",
+            message: mobileInputMessage,
           });
           return;
         }
@@ -417,7 +491,8 @@ export function createPrivateWebsiteAdapterApp(
       if (upstream.status === 409) {
         response.status(409).json({
           code: "ALREADY_REGISTERED",
-          message: "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
+          message: config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
+            : "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
         });
         return;
       }
@@ -473,6 +548,12 @@ export function createPrivateWebsiteAdapterApp(
       }
       const idempotencyKey = request.get("Idempotency-Key")!;
       const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "");
+      if (config.participantWorkflow) {
+        const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
+        if (!phone || authorizedReference(request.get("X-RIO-Participant-Code"), phone) !== parsed.publicId) {
+          return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+        }
+      }
 
       let grantResponse: Response;
       try {
@@ -531,6 +612,7 @@ export function createPrivateWebsiteAdapterApp(
         response.status(uploadResponse.status).json({
           publicId: uploadPayload.publicId,
           participantPublicId: parsed.publicId,
+          ...(config.participantWorkflow ? { week: uploadPayload.week, remaining: uploadPayload.remaining } : {}),
         });
         return;
       }

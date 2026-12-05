@@ -33,7 +33,7 @@ function readRdsCa(path: string | undefined) {
 
 export function sydneyRdsDatabase(
   environment: NodeJS.ProcessEnv,
-  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" = "rio_runtime",
+  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" = "rio_runtime",
 ) {
   const host = environment.RIO_RDS_HOST;
   if (environment.NODE_ENV !== "production" || environment.RIO_RDS_STAGE !== "sydney-development" ||
@@ -49,6 +49,8 @@ export function sydneyRdsDatabase(
     rio_runtime: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
     rio_private_registration_test: environment.RIO_PRIVATE_RDS_PASSWORD_FILE,
     rio_private_photo_test: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
+    rio_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
+    rio_admin_live_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
   };
   const passwordFile = passwordFiles[user];
   const password = readRdsFile(passwordFile).replace(/\r?\n$/, "");

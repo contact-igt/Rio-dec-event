@@ -171,7 +171,7 @@ h2 + p { margin-top: 12px; }
 .schedule-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(140px, .48fr); gap: clamp(16px, 3vw, 43px); align-items: center; }
 .schedule-band h2, .schedule-band li { color: var(--white); }
 .schedule-band p { color: #eaeaf4; font-size: .91rem; }
-.schedule { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 10px; }
+.schedule { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 10px; }
 .schedule li { text-align: center; border-bottom: 1px solid #aeb2d6; padding: 7px 2px; font-size: .9rem; font-weight: 700; }
 .schedule-band .schedule-note { color: var(--blue-deep); background: var(--blue-soft); border-radius: 10px; padding: 13px; line-height: 1.45; }
 

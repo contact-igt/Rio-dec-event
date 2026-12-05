@@ -3,10 +3,11 @@ export const competition = {
   year: 2026,
   organizer: "RIO Children's Hospital",
   startDate: "December 16, 2026",
-  rounds: 4,
+  rounds: 3,
   weeklyEntries: 2,
   weeklyWinners: 3,
   minimumAge: 18,
+  maximumAge: 60,
   site: "https://www.riochildrenshospital.com/",
   scheduleNote: "Detailed weekly schedule will be announced soon.",
   prizeNote: "Prize details will be announced soon.",
@@ -64,7 +65,7 @@ export const steps = [
 ];
 
 export const rules = [
-  `The competition is open to women aged ${competition.minimumAge} and above, subject to final eligibility rules.`,
+  `The competition is open to women aged ${competition.minimumAge} to ${competition.maximumAge}, inclusive.`,
   `Each participant may enter up to ${competition.weeklyEntries} Kolams per week, with two clear photographs per entry.`,
   "All Kolams must be original, handmade and creative.",
   "AI-generated Kolam images and other people's Kolams are not accepted.",
@@ -75,7 +76,7 @@ export const rules = [
 ];
 
 export const faqs = [
-  ["Who can participate in the competition?", "The competition is open to women aged 18 years and above, subject to the final approved eligibility rules."],
+  ["Who can participate in the competition?", "The competition is open to women aged 18 to 60, inclusive."],
   ["How many Kolams can I submit each week?", "Each participant can submit a maximum of two Kolam entries per week."],
   ["How many photographs are required?", "Two photographs are required for each entry: one showing your Kolam with your name and another showing you alongside the same Kolam."],
   ["Can I submit an AI-generated Kolam image?", "No. Only original handmade Kolams are accepted."],
@@ -125,7 +126,7 @@ export const images = {
 };
 
 export const pendingConfirmations = [
-  "Maximum age and final rules", "Round deadlines and announcement times", "Prize details, photographs and collection ID",
+  "Round deadlines and announcement times", "Prize details, photographs and collection ID",
   "Pothys sponsorship and official logo", "Chairman-approved theme and creative assets",
   "Previous competition photographs and winners", "Matched photograph examples",
   "Dedicated contact number and WhatsApp", "Terms, applicable privacy policy and final language",

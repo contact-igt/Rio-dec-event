@@ -172,3 +172,45 @@ The user approved closing the `11:15–12:15 UTC` window and implementing/testin
 ## 2026-12-03 — End-to-end website demonstration verified and reusable procedure documented
 
 The user completed the manual website demonstration during the `11:55–12:55 UTC` window, confirmed the saved RDS rows in pgAdmin and both S3 objects in the AWS S3 console, and confirmed `DBA_CLEANUP_SUCCESS`. Temporary EC2 access and credentials were removed, the default public static export was restored with submissions disabled, and the reusable supervisor demonstration procedure was documented in [[15-Deployment-Plan]] so future approved demos can reuse the staged EC2 release and scripts without recreating infrastructure.
+
+## 2026-12-04 — Isolated Phase 05 admin UI scope
+
+The user authorized a separate `admin/` Next.js application on `feature/admin-panel`, using port 3001 and a typed synthetic dataset. The attached design references guide composition, while the existing RIO logo and licensed cultural photos provide verified visual assets. The preview uses shared browser memory and a CSS chart. Actual staff authentication, integrations, judging policy, schedule approval and winner publication remain separate decisions. Review the earlier admin module when Ayyappan supplies it.
+
+## 2026-12-04 — Local admin integration approved
+
+The user approved local Stages A–D. The earlier admin module is optional. The isolated Express admin entry uses a single file-backed scrypt account, server-side short sessions, a dedicated read-only database profile and namespace-pinned S3 GET signing. Stages A–D require no new database tables. The existing private registration and upload route, public page and port 4000 service are outside the change. Stage E, cloud privileges, any deployment and scoring or publishing remain separately gated.
+
+## 2026-12-04 — Stage E Sydney demonstration approved
+
+The user authorized one bounded 60-minute private Sydney demonstration using the existing infrastructure, a dedicated RDS reader and a separate restricted admin tunnel and service. The user will manually register, upload and inspect the records. Preserve new submission records until the user confirms inspection is complete. The user separately authorized cleanup only for verified leftovers from the older synthetic run. Existing registration demo scripts stay unchanged pending review of proposed coordination changes.
+
+
+## 2026-12-04 — Three-week members and protected demonstration
+
+The user approved three configurable weeks, ages 18–60 inclusive, mobile-based lookup, authorized returning entries and two completed submissions per participant per week. The December 16 launch is retained. This implementation uses a server-authenticated returning code for the fictional demo and existing PostgreSQL slots and private S3. Production identity verification is a separate decision. The user requested a separate manually stopped environment. Preserve the normal credential and session checks, upload grants and signed URL expirations. The user has no confirmed company-approved domain, VPN or HTTPS proxy and authorized continued implementation and read-only AWS review. Shared ingress and cloud activation remain pending.
+
+
+## 2026-12-04 — Laptop-only demonstration
+
+The user will demonstrate on their laptop. Use the existing restricted EC2 SSH route to the two loopback services. No external hosting, domain or HTTPS relay is required. Keep the isolated units running until manual stop, while retaining independent admin session, upload-grant, signed-URL and database credential expiration controls. Preserve all existing records and photos.
+
+
+## 2026-12-04 — Indian mobile demo input
+
+The user approved Indian mobile input using consented test details in the existing private, operator-only AWS laptop demo. Use +91 by default and normalize ten-digit input to the canonical international number. Preserve the full form before lookup. Accept registrations and photo entry only within the existing secured private workflow. Legacy fictional test profiles stay isolated, and existing US demonstration records are preserved. No extension to public registration was authorized.
+
+
+## 2026-12-04 — Form validation source
+
+Use the private registration form's current controls for profile and consent validation and submission. Keep server validation, authenticated returning access and the weekly limit in force. Show users which values block submission instead of silently treating the React draft as browser validity.
+
+
+## 2026-12-05 — Submit Entry interaction
+
+The user approved replacing the pre-submit disable gate with click-time inline validation. Retain the synchronous request lock and temporary button disabling during registration and upload. Display closed rounds and exhausted weekly chances when Submit Entry is clicked.
+
+
+## 2026-12-05 — Hosted admin transport
+
+The user authorized code, documentation, validation and GitHub integration for manual Vercel deployment. Use independently scoped server-to-server identity over HTTPS, unchanged browser session semantics, a durable root-managed account, separate read-only RDS login and approved IAM object-read role. A single Sydney service can recover via systemd and administrators can sign in again after a session expires or a process restarts. Company DNS, TLS termination, firewall/IAM/DB provisioning and live cutover need approval. Start with an existing approved gateway where possible.

@@ -8,6 +8,61 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 const maximumPhotoBytes = 5 * 1024 * 1024;
 const maximumCombinedPhotoBytes = 10.5 * 1024 * 1024;
 const participantIdPattern = /^RIO-[0-9a-f-]{36}$/;
+const profileFields = ["fullName", "relation", "locality", "address"] as const;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const weeklyLimitMessage = "Weekly limit reached. You can submit again when the next week opens.";
+type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "returning-code" | "photo-1" | "photo-2", string>>;
+
+type RegistrationProfile = {
+  values: Partial<Record<FieldName, string>>;
+  accepted: boolean;
+  eligible: boolean;
+  invalidEmail?: boolean;
+};
+
+function readRegistrationProfile(form: HTMLFormElement): RegistrationProfile {
+  const data = new FormData(form);
+  const values = Object.fromEntries(Object.keys(registrationFields).map((field) => [field, String(data.get(field) ?? "")]));
+  const email = form.elements.namedItem("email");
+  return {
+    values,
+    accepted: data.has("accepted"),
+    eligible: data.has("eligible"),
+    invalidEmail: email instanceof HTMLInputElement && email.validity.typeMismatch,
+  };
+}
+
+function profileIssues({ values, accepted, eligible, invalidEmail }: RegistrationProfile) {
+  const issues: FormIssues = {};
+  for (const field of profileFields) {
+    const value = values[field]?.trim().normalize("NFC") ?? "";
+    const limit = field === "address" ? 500 : 120;
+    const label = registrationFields[field].label.toLowerCase();
+    if (!value) issues[field] = `Enter your ${label}.`;
+    else if (value.length > limit || value.includes("\0")) issues[field] = `Enter a valid ${label} of up to ${limit} characters.`;
+  }
+  const age = Number(values.age);
+  if (!Number.isInteger(age) || age < competition.minimumAge || age > competition.maximumAge) {
+    issues.age = `Enter a whole-number age from ${competition.minimumAge} to ${competition.maximumAge}.`;
+  }
+  const email = values.email?.trim() ?? "";
+  if (invalidEmail || (email && (email.length > 254 || !emailPattern.test(email) || email.includes("\0")))) {
+    issues.email = "Enter a valid email address or leave it blank.";
+  }
+  if (!accepted) issues.accepted = "Accept the competition rules and consent to saving these details.";
+  if (!eligible) issues.eligible = "Confirm you meet the women-only eligibility requirement.";
+  return issues;
+}
+
+function normalizePhone(value: string | undefined) {
+  const digits = value?.trim().replace(/[\s()-]/g, "") ?? "";
+  return /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
+}
+
+function privatePhotoIssue(file: File) {
+  if (file.type !== "image/jpeg" && file.type !== "image/png") return "Choose a JPEG or PNG photograph.";
+  if (file.size === 0 || file.size > maximumPhotoBytes) return "Each photograph must be non-empty and 5 MB or smaller.";
+}
 
 function localRegistrationUrl() {
   if (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_ENABLE_LOCAL_REGISTRATION !== "true") return;
@@ -31,18 +86,22 @@ function RequiredMark() {
   return <span className="required-mark" aria-hidden="true"> *</span>;
 }
 
-function RegistrationField({ field, prefix }: { field: FieldName; prefix: string }) {
-  const { returning, draft, setDraft } = useRegistrationDraft();
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return message ? <p className="form-status field-error" id={`${id}-error`} role="alert">{message}</p> : null;
+}
+
+function RegistrationField({ field, prefix, indianMobiles = false, returning = false, error }: {
+  field: FieldName; prefix: string; indianMobiles?: boolean; returning?: boolean; error?: string;
+}) {
+  const { draft, setDraft } = useRegistrationDraft();
   const { label, required, type } = registrationFields[field];
   const id = `${prefix}-${field}`;
-  const value = draft.values[field] ?? "";
-
-  function setWhitespaceValidity(input: HTMLInputElement | HTMLTextAreaElement | null) {
-    input?.setCustomValidity(required && value && !value.trim() ? "Enter a value." : "");
-  }
+  const value = draft.values[field] ?? (indianMobiles && field === "whatsapp" ? "+91 " : "");
+  const feedback = { "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-error` : undefined };
 
   function updateValue(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
-    const nextValue = event.currentTarget.value;
+    const input = event.currentTarget.value;
+    const nextValue = indianMobiles && field === "whatsapp" ? input.replace(/^\+91\s*(?=\+91)/, "") : input;
     setDraft((current) => ({ ...current, values: { ...current.values, [field]: nextValue } }));
   }
 
@@ -50,30 +109,36 @@ function RegistrationField({ field, prefix }: { field: FieldName; prefix: string
     <div className={field === "address" || returning ? "field full" : "field"}>
       <label htmlFor={id}>{returning ? "Registered WhatsApp Number" : label}{required ? <RequiredMark /> : <span> (optional)</span>}</label>
       {field === "address" ? (
-        <textarea ref={setWhitespaceValidity} id={id} required={required} rows={2} value={value} onChange={updateValue} />
+        <textarea name={field} id={id} required={required} rows={2} defaultValue={value} onChange={updateValue} {...feedback} />
       ) : (
         <input
-          ref={setWhitespaceValidity} id={id} required={required} type={type} value={value} onChange={updateValue}
+          name={field} id={id} required={required} type={type} {...feedback}
+          {...(field === "whatsapp" ? { value } : { defaultValue: value })} onChange={updateValue}
           min={field === "age" ? competition.minimumAge : undefined}
+          max={field === "age" ? competition.maximumAge : undefined}
           step={field === "age" ? 1 : undefined}
           inputMode={field === "age" ? "numeric" : field === "whatsapp" ? "tel" : undefined}
-          pattern={field === "whatsapp" ? "\\+?[0-9][0-9\\s\\-]*" : undefined}
-          title={field === "whatsapp" ? "Enter a phone number using digits, spaces, or a leading +." : undefined}
+          pattern={field === "whatsapp" ? "\\+?[0-9\\(][0-9\\s\\-\\(\\)]*" : undefined}
+          title={field === "whatsapp" ? indianMobiles
+            ? "Enter a valid 10-digit Indian mobile number, with or without +91."
+            : "Enter a phone number using digits, spaces, hyphens, parentheses, or a leading +." : undefined}
         />
       )}
+      <FieldError id={id} message={error} />
     </div>
   );
 }
 
 function PhotoInput({
-  index, prefix, required, strictPhotos, onPhotoChanged,
+  index, prefix, required, strictPhotos, onPhotoChanged, error,
 }: {
-  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; onPhotoChanged?: () => void;
+  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; onPhotoChanged?: () => void; error?: string;
 }) {
   const { draft, setDraft } = useRegistrationDraft();
   const guide = photoGuidelines[index];
   const id = `${prefix}-photo-${index + 1}`;
   const selection = draft.photos[index];
+  const photoError = selection?.error ?? error;
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -82,8 +147,7 @@ function PhotoInput({
     const transfer = new DataTransfer();
     if (selection?.file) transfer.items.add(selection.file);
     field.files = transfer.files;
-    field.setCustomValidity(required ? selection?.error ?? "" : "");
-  }, [selection, required]);
+  }, [selection]);
 
   function updateSelection(next?: PhotoSelection, failedUrl?: string) {
     if (!failedUrl) onPhotoChanged?.();
@@ -97,13 +161,8 @@ function PhotoInput({
 
   function validateSelectedFile(file: File): PhotoSelection {
     if (strictPhotos) {
-      if (file.type !== "image/jpeg" && file.type !== "image/png") {
-        return { error: "Choose a JPEG or PNG photograph." };
-      }
-      if (file.size === 0 || file.size > maximumPhotoBytes) {
-        return { error: "Each photograph must be non-empty and 5 MB or smaller." };
-      }
-      return { file, url: URL.createObjectURL(file) };
+      const error = privatePhotoIssue(file);
+      return error ? { error } : { file, url: URL.createObjectURL(file) };
     }
     return file.type.startsWith("image/")
       ? { file, url: URL.createObjectURL(file) }
@@ -119,7 +178,7 @@ function PhotoInput({
         <span className="file-name" aria-hidden="true">{selection?.file?.name ?? "No file chosen"}</span>
         <input
           ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
-          aria-describedby={`${id}-hint${selection?.error ? ` ${id}-error` : ""}`} aria-invalid={selection?.error ? true : undefined}
+          aria-describedby={`${id}-hint${photoError ? ` ${id}-error` : ""}`} aria-invalid={photoError ? true : undefined}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             if (!file) return;
@@ -127,7 +186,7 @@ function PhotoInput({
           }}
         />
       </div>
-      {selection?.error && <p className="field-error" id={`${id}-error`} role="alert">{selection.error}</p>}
+      <FieldError id={id} message={photoError} />
       {selection?.url && (
         <div className="upload-preview">
           <Image unoptimized src={selection.url} alt={`Local preview of ${guide.title}`} width={68} height={48}
@@ -157,8 +216,15 @@ async function readJsonSafely(response: Response) {
 export function Registration({ id }: { id: "registration" }) {
   const { returning, toggleMode, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
-  const [checkedDraft, setCheckedDraft] = useState<typeof draft>();
+  const [workflow, setWorkflow] = useState(false);
+  const [indianMobiles, setIndianMobiles] = useState(false);
+  const [returningCode, setReturningCode] = useState("");
+  const [issuedCode, setIssuedCode] = useState("");
+  const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string }>();
+  const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean }>();
+  const [lookupError, setLookupError] = useState<{ mobile: string; code: string; message: string; reason?: string }>();
   const [eligible, setEligible] = useState(false);
+  const [formIssues, setFormIssues] = useState<FormIssues>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitPhase, setSubmitPhase] = useState<"idle" | "registering" | "uploading">("idle");
   const [publicId, setPublicId] = useState<string>();
@@ -167,22 +233,41 @@ export function Registration({ id }: { id: "registration" }) {
   const [error, setError] = useState("");
   const submissionLock = useRef<"idle" | "saving" | "saved">("idle");
   const registeredParticipantRef = useRef<string | undefined>(undefined);
+  const participantProof = useRef<{ mobile: string; code: string } | undefined>(undefined);
   const uploadIdempotencyKeyRef = useRef<string | undefined>(undefined);
-  const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const confirmation = useRef<HTMLElement>(null);
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
   const partialConfirmation = useRef<HTMLDListElement>(null);
-  const fields = returning ? (["whatsapp"] as const) : Object.keys(registrationFields) as FieldName[];
+  const normalized = normalizePhone(draft.values.whatsapp);
+  const mobilePattern = workflow
+    ? indianMobiles ? /^\+91[6-9]\d{9}$/ : /^\+120255501\d{2}$/
+    : /^\+[1-9]\d{7,14}$/;
+  const mobileMessage = workflow
+    ? indianMobiles ? "Enter a valid 10-digit Indian mobile number, with or without +91." : "Enter an approved test WhatsApp number."
+    : "Enter a 10-digit Indian number or an international number with its + country code.";
+  const mobile = mobilePattern.test(normalized) ? normalized : "";
+  const currentMember = member?.mobile === mobile ? member : undefined;
+  const isReturning = workflow ? currentMember?.registered ?? returning : returning;
+  const code = returningCode.trim();
+  const lookupCode = currentMember?.registered && code.length === 84 ? code : "";
+  const verifiedMember = currentMember?.code === lookupCode ? currentMember : undefined;
+  const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
+  const checkingMobile = workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
+  const fields = isReturning ? (["whatsapp"] as const) : Object.keys(registrationFields) as FieldName[];
   const headingId = `${id}-heading`;
   const previewId = `${id}-preview`;
   const local = Boolean(registrationUrl && !returning);
-  const privateSubmission = Boolean(privateTestActive && !local && !returning);
+  const privateSubmission = Boolean(privateTestActive && !local && (!returning || workflow));
   const submissionActive = local || privateSubmission;
+  const exhausted = workflow && verifiedMember?.remaining === 0;
+  const needsProfile = !registeredParticipantId && (!workflow || !isReturning);
+  const [kolam, verification] = draft.photos;
 
   useEffect(() => {
     if (!privateTestBuild || registrationUrl) return;
-    if (window.location.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) {
+    if (window.location.protocol !== "https:" &&
+        (window.location.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname))) {
       return;
     }
     const controller = new AbortController();
@@ -191,6 +276,8 @@ export function Registration({ id }: { id: "registration" }) {
       .then((payload: unknown) => {
         if (payload && typeof payload === "object" && (payload as { enabled?: unknown }).enabled === true) {
           setPrivateTestActive(true);
+          setWorkflow((payload as { participantWorkflow?: unknown }).participantWorkflow === true);
+          setIndianMobiles((payload as { indianMobiles?: unknown }).indianMobiles === true);
         }
       })
       .catch(() => {});
@@ -210,15 +297,65 @@ export function Registration({ id }: { id: "registration" }) {
     }
   }
 
-  async function submitLocalRegistration() {
-    if (!registrationUrl) return;
-    const { values, accepted } = draft;
-    const phone = values.whatsapp?.trim().replace(/[\s()-]/g, "") ?? "";
-    if (!/^(?:\d{10}|\+[1-9]\d{7,14})$/.test(phone)) {
-      setError("Enter a 10-digit Indian number or an international number with its + country code.");
-      document.getElementById(`${id}-whatsapp`)?.focus();
-      return;
+  function showIssues(issues: FormIssues) {
+    setFormIssues(issues);
+    const first = Object.keys(issues)[0];
+    if (first) document.getElementById(`${id}-${first}`)?.focus();
+  }
+
+  function showBackendIssues(value: object) {
+    const fields = value as Record<string, unknown>;
+    const issues: FormIssues = {};
+    for (const field of [...Object.keys(registrationFields) as FieldName[], "accepted", "eligible"] as const) {
+      if (typeof fields[field] === "string") issues[field] = fields[field];
     }
+    if (Object.keys(issues).length) showIssues(issues);
+    else setError("Check your registration details.");
+  }
+
+  useEffect(() => {
+    if (!workflow || !mobile || registeredParticipantId || publicId) return;
+    const controller = new AbortController();
+    const report = (message: string, reason?: string) => {
+      if (!controller.signal.aborted) setLookupError({ mobile, code: lookupCode, message, reason });
+    };
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch("/api/private-test/member-status", {
+          method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+          body: JSON.stringify({ whatsapp: mobile, ...(lookupCode ? { returningCode: lookupCode } : {}) }),
+        });
+        const result = await readJsonSafely(response);
+        if (controller.signal.aborted) return;
+        if (!response.ok || !result || typeof result.week !== "number" || typeof result.registered !== "boolean" ||
+            !(result.remaining === null || typeof result.remaining === "number")) {
+          report(typeof result?.message === "string" ? result.message : "We could not check your mobile number and current week.",
+            typeof result?.code === "string" ? result.code : undefined);
+          return;
+        }
+        const publicId = typeof result.publicId === "string" && participantIdPattern.test(result.publicId) ? result.publicId : undefined;
+        setLookupError(undefined);
+        setMember({ mobile, code: lookupCode, week: result.week, remaining: result.remaining, registered: result.registered, publicId });
+      } catch {
+        report("The private registration service is unavailable. Try again shortly.");
+      }
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [workflow, mobile, lookupCode, registeredParticipantId, publicId]);
+
+  function changeMode() {
+    toggleMode();
+    setMember(undefined);
+    setLookupError(undefined);
+    setReturningCode("");
+    setFormIssues({});
+    setError("");
+    heading.current?.focus();
+  }
+
+  async function submitLocalRegistration({ values, accepted, eligible }: RegistrationProfile) {
+    if (!registrationUrl) return;
 
     submissionLock.current = "saving";
     setSubmitting(true);
@@ -237,10 +374,7 @@ export function Registration({ id }: { id: "registration" }) {
         setDraft({ values: {}, photos: [], accepted: false });
         setEligible(false);
       } else if (response.status === 422 && result?.fields && typeof result.fields === "object") {
-        const errorFields = result.fields as Record<string, unknown>;
-        const firstField = [...fields, "accepted", "eligible"].find((field) => typeof errorFields[field] === "string");
-        setError(firstField ? String(errorFields[firstField]) : "Check your registration details.");
-        if (firstField) document.getElementById(`${id}-${firstField}`)?.focus();
+        showBackendIssues(result.fields);
       } else if (response.status === 409) {
         setError("This WhatsApp number is already registered. Returning-participant verification is not available yet.");
       } else if (response.status === 429) {
@@ -257,73 +391,62 @@ export function Registration({ id }: { id: "registration" }) {
     }
   }
 
-  async function submitPrivateIntegration() {
-    const { values, accepted, photos } = draft;
-    if (!registeredParticipantRef.current) {
-      const phone = values.whatsapp?.trim().replace(/[\s()-]/g, "") ?? "";
-      if (!/^(?:\d{10}|\+[1-9]\d{7,14})$/.test(phone)) {
-        setError("Enter a 10-digit Indian number or an international number with its + country code.");
-        document.getElementById(`${id}-whatsapp`)?.focus();
-        return;
-      }
-    }
-
-    const [kolam, verification] = photos;
-    if (!kolam?.file || kolam.error) {
-      setError(kolam?.error ?? "Select a valid JPEG or PNG photograph of your Kolam.");
-      document.getElementById(`${id}-photo-1`)?.focus();
-      return;
-    }
-    if (!verification?.file || verification.error) {
-      setError(verification?.error ?? "Select a valid JPEG or PNG photograph of you with your Kolam.");
-      document.getElementById(`${id}-photo-2`)?.focus();
-      return;
-    }
-    if (kolam.file.size + verification.file.size > maximumCombinedPhotoBytes) {
-      setError("Combined photograph size is too large. Keep both photos under 10.5 MB total.");
-      document.getElementById(`${id}-photo-1`)?.focus();
-      return;
-    }
-
+  async function submitPrivateIntegration(profile: RegistrationProfile, mainPhoto: File, verificationPhoto: File) {
+    const { values, accepted, eligible } = profile;
     submissionLock.current = "saving";
     setSubmitting(true);
     try {
       if (!registeredParticipantRef.current) {
-        setSubmitPhase("registering");
-        let regResponse: Response;
-        try {
-          regResponse = await fetch("/api/private-test/registrations", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...values, age: Number(values.age), accepted, eligible }),
-            signal: AbortSignal.timeout(12_000),
-          });
-        } catch {
-          setError("Could not confirm registration. Verify the private adapter and backend are running and try again.");
-          return;
-        }
-        const regResult = await readJsonSafely(regResponse);
-        if (regResponse.status === 201 && typeof regResult?.publicId === "string" &&
-            participantIdPattern.test(regResult.publicId)) {
-          registeredParticipantRef.current = regResult.publicId;
-          setRegisteredParticipantId(regResult.publicId);
-          uploadIdempotencyKeyRef.current ??= crypto.randomUUID();
-        } else if (regResponse.status === 422 && regResult?.fields && typeof regResult.fields === "object") {
-          const errorFields = regResult.fields as Record<string, unknown>;
-          const firstField = [...fields, "accepted", "eligible"].find((field) => typeof errorFields[field] === "string");
-          setError(firstField ? String(errorFields[firstField]) : "Check your registration details.");
-          if (firstField) document.getElementById(`${id}-${firstField}`)?.focus();
-          return;
-        } else if (regResponse.status === 409) {
-          setError("This WhatsApp number is already registered. Returning-participant verification is not available yet.");
-          return;
-        } else if (typeof regResult?.message === "string") {
-          setError(regResult.message);
-          return;
+        if (workflow && isReturning && verifiedMember?.publicId) {
+          registeredParticipantRef.current = verifiedMember.publicId;
+          setRegisteredParticipantId(verifiedMember.publicId);
+          participantProof.current = { mobile: verifiedMember.mobile, code: returningCode.trim() };
         } else {
-          setError("Registration is temporarily unavailable. Please try again.");
-          return;
+          setSubmitPhase("registering");
+          let regResponse: Response;
+          try {
+            regResponse = await fetch("/api/private-test/registrations", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...values, age: Number(values.age), accepted, eligible }),
+              signal: AbortSignal.timeout(12_000),
+            });
+          } catch {
+            setError("Could not confirm registration. Verify the private adapter and backend are running and try again.");
+            return;
+          }
+          const regResult = await readJsonSafely(regResponse);
+          if (regResponse.status === 201 && typeof regResult?.publicId === "string" &&
+              participantIdPattern.test(regResult.publicId)) {
+            registeredParticipantRef.current = regResult.publicId;
+            setRegisteredParticipantId(regResult.publicId);
+            if (typeof regResult.returningCode === "string") {
+              participantProof.current = { mobile: values.whatsapp ?? "", code: regResult.returningCode };
+              setIssuedCode(regResult.returningCode);
+            }
+            uploadIdempotencyKeyRef.current ??= crypto.randomUUID();
+          } else if (regResponse.status === 422 && regResult?.fields && typeof regResult.fields === "object") {
+            showBackendIssues(regResult.fields);
+            return;
+          } else if (regResponse.status === 409 && (!workflow || regResult?.code === "ALREADY_REGISTERED")) {
+            if (workflow) {
+              setMember((current) => current && current.mobile === mobile ? { ...current, registered: true, remaining: null } : current);
+            }
+            setError(workflow ? "This WhatsApp number is registered. Use your private returning code." : "This WhatsApp number is already registered.");
+            return;
+          } else if (typeof regResult?.message === "string") {
+            setError(regResult.message);
+            return;
+          } else {
+            setError("Registration is temporarily unavailable. Please try again.");
+            return;
+          }
         }
+      }
+
+      if (!registeredParticipantRef.current || (workflow && !participantProof.current)) {
+        setError("The private participant proof could not be confirmed.");
+        return;
       }
 
       setSubmitPhase("uploading");
@@ -331,14 +454,20 @@ export function Registration({ id }: { id: "registration" }) {
       uploadIdempotencyKeyRef.current = idempotencyKey;
       const body = new FormData();
       body.append("publicId", registeredParticipantRef.current);
-      body.append("kolam", kolam.file);
-      body.append("verification", verification.file);
+      body.append("kolam", mainPhoto);
+      body.append("verification", verificationPhoto);
 
       let uploadResponse: Response;
       try {
         uploadResponse = await fetch("/api/private-test/submissions", {
           method: "POST",
-          headers: { "Idempotency-Key": idempotencyKey },
+          headers: {
+            "Idempotency-Key": idempotencyKey,
+            ...(participantProof.current ? {
+              "X-RIO-Participant-Code": participantProof.current.code,
+              "X-RIO-Participant-Mobile": participantProof.current.mobile,
+            } : {}),
+          },
           body,
           signal: AbortSignal.timeout(30_000),
         });
@@ -354,6 +483,9 @@ export function Registration({ id }: { id: "registration" }) {
         submissionLock.current = "saved";
         setSubmissionId(uploadResult.publicId);
         setPublicId(registeredParticipantRef.current);
+        if (typeof uploadResult.week === "number" && typeof uploadResult.remaining === "number") {
+          setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning });
+        }
         setDraft({ values: {}, photos: [], accepted: false });
         setEligible(false);
         return;
@@ -361,6 +493,11 @@ export function Registration({ id }: { id: "registration" }) {
 
       if (uploadResult?.code === "UPLOAD_KEY_CONFLICT") {
         uploadIdempotencyKeyRef.current = crypto.randomUUID();
+      }
+      if (workflow && uploadResult?.code === "WEEKLY_LIMIT_REACHED") {
+        setMember((current) => current && { ...current, remaining: 0 });
+        setRegisteredParticipantId(undefined);
+        registeredParticipantRef.current = undefined;
       }
       setError(
         typeof uploadResult?.message === "string"
@@ -377,11 +514,56 @@ export function Registration({ id }: { id: "registration" }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!submissionActive || submissionLock.current !== "idle") return;
-    setCheckedDraft(undefined);
+    if (submissionLock.current !== "idle") return;
     setError("");
-    if (local) await submitLocalRegistration();
-    else if (privateSubmission) await submitPrivateIntegration();
+    if (!submissionActive) {
+      setError("Registration is unavailable on this page.");
+      return;
+    }
+    if (activeLookupError?.reason === "ROUND_CLOSED" || exhausted) {
+      setFormIssues({});
+      setError(exhausted ? weeklyLimitMessage : activeLookupError?.message ?? "The competition is closed.");
+      return;
+    }
+    const form = event.currentTarget;
+    const profile = readRegistrationProfile(form);
+    const issues = needsProfile ? profileIssues(profile) : {};
+    if (!registeredParticipantId) {
+      const actualMobile = normalizePhone(profile.values.whatsapp);
+      if (!mobilePattern.test(actualMobile) || (profile.values.whatsapp?.length ?? 0) > 40) issues.whatsapp = mobileMessage;
+      else if (workflow && actualMobile !== mobile) {
+        issues.whatsapp = "Enter your WhatsApp number again so availability can be checked.";
+      }
+      if (workflow && isReturning) {
+        const returningInput = form.elements.namedItem("returning-code");
+        const enteredCode = returningInput instanceof HTMLInputElement ? returningInput.value.trim() : "";
+        if (enteredCode.length !== 84) issues["returning-code"] = "Enter your complete private returning code.";
+        else if (activeLookupError?.reason === "PARTICIPANT_AUTH_REQUIRED") {
+          issues["returning-code"] = activeLookupError.message;
+        } else if (enteredCode !== lookupCode || (!verifiedMember?.publicId && !activeLookupError)) {
+          issues["returning-code"] = "Wait for your private returning code to be verified, then submit again.";
+        }
+      }
+    }
+    if (privateSubmission) {
+      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file) : kolam?.error ?? "Choose a photograph of your Kolam.";
+      const verificationIssue = verification?.file ? privatePhotoIssue(verification.file)
+        : verification?.error ?? "Choose a photograph of you with your Kolam.";
+      if (mainIssue) issues["photo-1"] = mainIssue;
+      if (verificationIssue) issues["photo-2"] = verificationIssue;
+      if (kolam?.file && verification?.file && kolam.file.size + verification.file.size > maximumCombinedPhotoBytes) {
+        issues["photo-2"] = "Keep both photographs under 10.5 MB total.";
+      }
+    }
+    showIssues(issues);
+    if (Object.keys(issues).length) return;
+    if (workflow && !registeredParticipantId &&
+        (activeLookupError || !verifiedMember || verifiedMember.remaining === null || (isReturning && !verifiedMember.publicId))) {
+      setError(activeLookupError?.message ?? "Wait for the competition week to be checked, then submit again.");
+      return;
+    }
+    if (local) await submitLocalRegistration(profile);
+    else if (kolam?.file && verification?.file) await submitPrivateIntegration(profile, kolam.file, verification.file);
   }
 
   if (local && publicId) {
@@ -401,8 +583,8 @@ export function Registration({ id }: { id: "registration" }) {
   if (privateSubmission && publicId && submissionId) {
     return (
       <section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
-        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>Thank you for registering!</h2>
-        <p>Your participant registration and two Kolam photographs were submitted.</p>
+        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Your entry was submitted!" : "Thank you for registering!"}</h2>
+        <p>Both photographs were submitted successfully{receipt ? ` for Week ${receipt.week}` : ""}.</p>
         <dl className="registration-reference">
           <dt>Participant ID</dt>
           <dd>{publicId}</dd>
@@ -410,6 +592,26 @@ export function Registration({ id }: { id: "registration" }) {
           <dd>{submissionId}</dd>
         </dl>
         <p>Please keep both references for future use.</p>
+        {receipt && <p><strong>Remaining chances in Week {receipt.week}: {receipt.remaining}</strong></p>}
+        {workflow && issuedCode && <div className="registration-reference">
+          <p><strong>Your private returning code</strong></p>
+          <p>Save this code securely. You need it with your mobile number for another entry.</p>
+          <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
+        </div>}
+        {workflow && <button type="button" className="button secondary" onClick={() => {
+          if (!returning) toggleMode();
+          if (participantProof.current) setReturningCode(participantProof.current.code);
+          setMember(undefined);
+          setFormIssues({});
+          setPublicId(undefined);
+          setSubmissionId(undefined);
+          setRegisteredParticipantId(undefined);
+          setReceipt(undefined);
+          setIssuedCode("");
+          registeredParticipantRef.current = undefined;
+          uploadIdempotencyKeyRef.current = undefined;
+          submissionLock.current = "idle";
+        }}>Submit another entry</button>}
       </section>
     );
   }
@@ -429,14 +631,37 @@ export function Registration({ id }: { id: "registration" }) {
 
   return (
     <section className="registration" id={id} aria-labelledby={headingId}>
-      <h2 ref={heading} id={headingId} tabIndex={-1}>{returning ? "Submit Another Kolam" : "Register for the Competition"}</h2>
+      <h2 ref={heading} id={headingId} tabIndex={-1}>{isReturning ? "Submit Another Kolam" : "Register for the Competition"}</h2>
       <p className="preview-note" id={previewId}>{local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
         : privateSubmission
-          ? "Protected test integration. Use approved synthetic details and two JPEG or PNG photographs (up to 5 MB each)."
+          ? `Protected test integration. Use ${indianMobiles ? "consented test" : "approved synthetic"} details and two JPEG or PNG photographs (up to 5 MB each).`
           : "Development preview · Details and photos stay in this browser. Submission is disabled."}</p>
-      <form key={returning ? "repeat" : "new"} ref={form} aria-labelledby={headingId} autoComplete="off" onSubmit={submit}>
-        {awaitingPhotoRetry ? (
+      <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
+        onChange={(event) => {
+          const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
+          if (formIssues[field]) setFormIssues((issues) => ({ ...issues, [field]: undefined }));
+        }} onSubmit={submit}>
+        {!awaitingPhotoRetry && <div className="form-grid">
+          {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
+            indianMobiles={indianMobiles} returning={isReturning} error={formIssues[field]} />)}
+          {workflow && isReturning && <div className="field full">
+            <label htmlFor={`${id}-returning-code`}>Private returning code <RequiredMark /></label>
+            <input id={`${id}-returning-code`} name="returning-code" type="password" value={returningCode} required
+              aria-invalid={formIssues["returning-code"] ? true : undefined}
+              aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
+              maxLength={84} autoComplete="off" onChange={(event) => { setReturningCode(event.target.value); setError(""); }} />
+            <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
+          </div>}
+        </div>}
+        {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
+        {workflow && currentMember?.registered && !lookupCode && !awaitingPhotoRetry && (
+          <p className="form-status" role="status">Enter your private returning code to check your remaining chances.</p>
+        )}
+        {workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
+          Week {verifiedMember.week}: {verifiedMember.remaining} remaining {verifiedMember.remaining === 1 ? "chance" : "chances"}.
+        </p>}
+        {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
             <dl ref={partialConfirmation} tabIndex={-1}>
               <dt>Participant ID (Registration Saved)</dt>
@@ -445,52 +670,48 @@ export function Registration({ id }: { id: "registration" }) {
             <p className="registration-partial-note">
               Your participant registration is saved. Complete or retry your photograph upload below without registering again.
             </p>
-          </div>
-        ) : (
-          <div className="form-grid">
-            {fields.map((field) => <RegistrationField key={field} field={field} prefix={id} />)}
+            {workflow && issuedCode && <p className="registration-partial-note">
+              Save your private returning code: <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
+            </p>}
           </div>
         )}
         <div className="upload-list">
-          <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} />
-          <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} />
+          <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
+          <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-2"]} />
         </div>
-        {!awaitingPhotoRetry && (
+        {!awaitingPhotoRetry && (!workflow || !isReturning) && (
           <>
             <label className="terms">
-              <input id={`${id}-accepted`} type="checkbox" required checked={draft.accepted}
+              <input name="accepted" id={`${id}-accepted`} type="checkbox" required checked={draft.accepted}
+                aria-invalid={formIssues.accepted ? true : undefined}
+                aria-describedby={formIssues.accepted ? `${id}-accepted-error` : undefined}
                 onChange={(event) => {
                   const accepted = event.currentTarget.checked;
                   setDraft((current) => ({ ...current, accepted }));
                 }}
               />
-              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : privateSubmission ? " and consent to saving these synthetic details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
+              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : privateSubmission ? " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
             </label>
-            {submissionActive && <label className="terms">
-              <input id={`${id}-eligible`} type="checkbox" required checked={eligible} onChange={(event) => setEligible(event.currentTarget.checked)} />
+            <FieldError id={`${id}-accepted`} message={formIssues.accepted} />
+            {submissionActive && <><label className="terms">
+              <input name="eligible" id={`${id}-eligible`} type="checkbox" required checked={eligible}
+                aria-invalid={formIssues.eligible ? true : undefined}
+                aria-describedby={formIssues.eligible ? `${id}-eligible-error` : undefined}
+                onChange={(event) => setEligible(event.currentTarget.checked)} />
               <span>I confirm I meet the women-only eligibility requirement.<RequiredMark /></span>
-            </label>}
+            </label><FieldError id={`${id}-eligible`} message={formIssues.eligible} /></>}
           </>
         )}
         <div className="form-actions">
-          <button type="button" className="button secondary" disabled={submitting} onClick={() => {
-            if (form.current?.reportValidity()) setCheckedDraft(draft);
-          }}>Check form</button>
-          <button type="submit" className="button" disabled={!submissionActive || submitting} aria-describedby={previewId}>
+          <button type="submit" className="button" disabled={submitting} aria-describedby={previewId}>
             {submitLabel}
           </button>
         </div>
-        <p className="form-status" role="status">{checkedDraft === draft
-          ? submissionActive ? "The fields are ready to submit." : "The preview fields are ready. Registration is offline."
-          : ""}</p>
-        {submissionActive && error && <p className="form-status" role="alert">{error}</p>}
+        {error && <p className="form-status" role="alert">{error}</p>}
       </form>
-      <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
-        toggleMode();
-        setCheckedDraft(undefined);
-        setError("");
-        heading.current?.focus();
-      }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>
+      {(!workflow || !currentMember?.registered || returning) && <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
+        changeMode();
+      }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>}
     </section>
   );
 }

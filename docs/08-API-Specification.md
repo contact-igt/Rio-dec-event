@@ -30,7 +30,7 @@ The foundation exposes `GET /api/health` for liveness and `GET /api/ready` for a
 
 ## Implemented local participant endpoint
 
-`POST /api/registrations` requires the configured local frontend Origin and JSON up to 8 KB. Send `fullName`, `relation`, numeric `age`, `whatsapp`, optional `email`, `locality`, `address`, `accepted: true` and `eligible: true`. Unknown keys are rejected. Required text is trimmed and NFC-normalized. Names/locality are limited to 120 characters, address to 500 and optional email to 254. Age must be a whole number of at least 18 within the PostgreSQL integer range. No competition age cap is applied. Ignore formatting separators, map unprefixed 10-digit Indian numbers to `+91`, accept an explicit international `+` number, and persist the normalized format. Number syntax is validated without claiming ownership or deliverability.
+`POST /api/registrations` requires the configured local frontend Origin and JSON up to 8 KB. Send `fullName`, `relation`, numeric `age`, `whatsapp`, optional `email`, `locality`, `address`, `accepted: true` and `eligible: true`. Unknown keys are rejected. Required text is trimmed and NFC-normalized. Names/locality are limited to 120 characters, address to 500 and optional email to 254. Age must be a whole number from 18 through 60 inclusive. Ignore formatting separators, map unprefixed 10-digit Indian numbers to `+91`, accept an explicit international `+` number, and persist the normalized format. Number syntax is validated without claiming ownership or deliverability.
 
 The server requires explicit consent and women-only eligibility self-attestation. It inserts the participant with a server-generated consent timestamp and a random public reference. A duplicate normalized WhatsApp number is resolved by the database unique constraint, also under concurrency.
 
@@ -61,3 +61,37 @@ These endpoints are available only in the isolated, authenticated development pr
 - `GET /api/private-test/status` returns `{ "enabled": true }` when the local adapter is active.
 - `POST /api/private-test/registrations` forwards bounded JSON to `/api/registrations` with the server-side operator bearer token and upstream `Origin`, returning `201 { "publicId": "RIO-<uuid>" }` or sanitized `401`/`409`/`422`/`429`/`503` errors.
 - `POST /api/private-test/submissions` validates `Idempotency-Key` (UUID v4) and multipart `publicId`, `kolam`, and `verification` parts (<= 5 MiB JPEG/PNG each, <= 11 MiB total), obtains a scoped `uploadGrant` server-side, and forwards the two photos to `/api/private-photo-submissions`, returning `201`/`200 { "publicId", "participantPublicId" }`.
+
+## Isolated administration API
+
+All paths below are relative to `/api/admin` on the dedicated Express entry point. The Next admin app proxies only these paths through a fixed loopback upstream. Responses are private and no-store. An expired or missing session yields `401 AUTH_REQUIRED`; invalid list queries yield `400 INVALID_QUERY`; missing or incomplete entries yield `404 NOT_FOUND`. Unavailable storage or database access returns a generic 503. Server-generated internal IDs and raw photo object keys are omitted from record JSON.
+
+| Method and path | Contract |
+|---|---|
+| POST `/auth/login` | JSON email and password, exact Origin. Returns email and Admin role and sets an opaque session cookie. Invalid credentials return 401, throttle returns 429 |
+| POST `/auth/logout` | Exact Origin. Revokes the session and clears the cookie. Returns 204 |
+| GET `/auth/me` | Current account email and role |
+| GET `/dashboard` | Counts, rounds and five recent completed entries. Review counts unavailable until supported |
+| GET `/participants` | Bounded `page`, `limit` (maximum 30) and `q` for name, participant reference or WhatsApp search |
+| GET `/participants/:id` | Registration details, consent and paginated completed history |
+| GET `/rounds` | Stored round dates, status and completed counts |
+| GET `/submissions` | Completed-only list with pagination, optional round number and search, and newest/oldest order |
+| GET `/submissions/:id` | Completed entry, linked participant, round, slot, submitted timestamp and available image kinds |
+| GET `/submissions/:id/images/:kind` | Protected 302 for the matched main or verification image using a 60-second Sydney S3 GET URL. No signing for reserved entries |
+
+Images are lazy-loaded. On an image error, the browser requests a newly authorized redirect once and offers a manual retry if it still fails. Scoring, publishing and winner mutation endpoints are gated.
+
+
+## 2026-12-04 — Protected members flow
+
+The exact-origin website adapter opts in with `RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW=true`. Its `POST /api/private-test/member-status` takes `whatsapp` and optional `returningCode`. Without proof an existing fictional mobile gets only its existence and a null chance count. New fictional mobiles get two chances in the open week. Verified participants get the matching public reference and `remaining`. First registration additionally returns a private returning code. A photo request requires that proof and matching mobile. The underlying upload grant binds the participant and round and expires after at most ten minutes. Successful uploads return the entry reference, week and authoritative remaining count. Status and submissions fail closed when there's no unique active allowlisted week. The protected admin participant detail includes `weeks` with completed counts and remaining chances for the active week. Admin `/rounds` returns `currentRound` for the gallery default. No schema or migration change.
+
+
+## 2026-12-04 — Private Indian mobile opt-in
+
+`RIO_PRIVATE_DEMO_INDIAN_MOBILES=true` is limited to the isolated manual members service that already requires the private photo workflow, the operator token and the round allowlist. Its companion loopback adapter uses `RIO_PRIVATE_WEBSITE_INDIAN_MOBILES=true` with the existing participant workflow flag. It advertises `indianMobiles: true` to the private export. An Indian mobile is accepted with or without +91 and normalized to +91 plus ten digits starting with 6–9. Lookup, registration, returning-code verification and photo grants use the canonical mobile consistently. Existing fictional records and historical photo paths are retained. Earlier time-limited fictional test profiles keep their own prior restrictions. The demo checks format and returning-code possession. It does not verify current ownership of a mobile number.
+
+
+## 2026-12-05 — Hosted admin API proxy
+
+The production Vercel server uses a configured HTTPS gateway and supplies its own bearer credential to the Sydney admin API. The backend checks it before parsing any request or evaluating the admin session. Sign-in and logout additionally require the exact approved Vercel Origin. The browser receives its existing host-only Secure HttpOnly SameSite Strict session cookie. The proxy still allowlists admin routes, never follows upstream redirects with credentials, and permits only the approved Sydney S3 image transparently through the existing short-lived redirect.

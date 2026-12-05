@@ -3,6 +3,7 @@ import Busboy from "busboy";
 import express, { type ErrorRequestHandler } from "express";
 import sharp from "sharp";
 import { createPrivatePhotoSubmissions, PrivatePhotoError } from "./private-photo-submissions.js";
+import { normalizePrivateDemoMobile } from "./registration.js";
 import type { SubmissionPhoto } from "./private-photo-storage.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -69,36 +70,43 @@ async function decodePhoto(photo: RawPhoto): Promise<SubmissionPhoto> {
     sha256: createHash("sha256").update(body).digest("hex") };
 }
 
-function privateUploadGrant(token: string, roundId: string, expiresAt: number, now: () => number) {
-  const secret = createHmac("sha256", token).update(`RIO private photos ${roundId}`).digest();
+function privateUploadGrant(token: string, expiresAt: number, now: () => number) {
+  const secret = createHmac("sha256", token).update("RIO private round-scoped photos").digest();
   const sign = (payload: string) => createHmac("sha256", secret).update(payload).digest();
   return {
-    issue(publicId: string) {
-      const payload = `${publicId}.${Math.min(expiresAt, now() + grantLifetimeMs)}`;
+    issue(publicId: string, roundId: string) {
+      const payload = `${publicId}.${roundId}.${Math.min(expiresAt, now() + grantLifetimeMs)}`;
       return `${payload}.${sign(payload).toString("base64url")}`;
     },
     verify(value: string | undefined) {
-      const match = /^RIO-([a-f0-9-]{36})\.(\d{13})\.([A-Za-z0-9_-]{43})$/.exec(value ?? "");
-      if (!match || !privatePhotoUuid.test(match[1]) || Number(match[2]) <= now() ||
-          Number(match[2]) > expiresAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
-      const signature = Buffer.from(match[3], "base64url");
-      if (signature.toString("base64url") !== match[3] ||
-          !timingSafeEqual(signature, sign(`RIO-${match[1]}.${match[2]}`))) {
+      const match = /^RIO-([a-f0-9-]{36})\.([a-f0-9-]{36})\.(\d{13})\.([A-Za-z0-9_-]{43})$/.exec(value ?? "");
+      if (!match || !privatePhotoUuid.test(match[1]) || !privatePhotoUuid.test(match[2]) || Number(match[3]) <= now() ||
+          Number(match[3]) > expiresAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
+      const signature = Buffer.from(match[4], "base64url");
+      if (signature.toString("base64url") !== match[4] ||
+          !timingSafeEqual(signature, sign(`RIO-${match[1]}.${match[2]}.${match[3]}`))) {
         throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
       }
-      return { participantRef: `RIO-${match[1]}`, grantEndsAt: Number(match[2]) };
+      return { participantRef: `RIO-${match[1]}`, roundId: match[2], grantEndsAt: Number(match[3]) };
     },
   };
 }
 
 export function privatePhotoRoutes(
-  submissions: ReturnType<typeof createPrivatePhotoSubmissions>,
-  { token, roundId, expiresAt, origin, now }: {
-    token: string; roundId: string; expiresAt: number; origin: string; now: () => number;
+  submissions: ReturnType<typeof createPrivatePhotoSubmissions> | undefined,
+  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false }: {
+    token: string; roundId?: string; expiresAt: number; origin: string; now: () => number;
+    openRound?: () => Promise<{ id: string; number: number; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
+    indianMobiles?: boolean;
   },
 ) {
   const router = express.Router();
-  const grant = privateUploadGrant(token, roundId, expiresAt, now);
+  const grant = privateUploadGrant(token, expiresAt, now);
+  async function current() {
+    if (openRound) return openRound();
+    if (!roundId || !submissions) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    return { id: roundId, number: undefined, service: submissions };
+  }
   let inFlight = 0;
   router.use((request, response, next) => {
     if (request.get("Origin") !== origin) throw new PrivatePhotoError(403, "ORIGIN_NOT_ALLOWED");
@@ -115,15 +123,27 @@ export function privatePhotoRoutes(
     response.once("finish", release);
     next();
   });
+  if (openRound) router.post("/member-status", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+    const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
+    const reference: unknown = request.body?.publicId;
+    if (!phone ||
+        (reference !== undefined && (typeof reference !== "string" || !reference.startsWith("RIO-") || !privatePhotoUuid.test(reference.slice(4))))) {
+      throw new PrivatePhotoError(400, "INVALID_PARTICIPANT_INPUT");
+    }
+    const round = await current();
+    const status = await round.service.memberStatus(phone, reference as string | undefined);
+    return response.json({ ...status, week: round.number });
+  });
   router.post("/grants", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
     const publicId: unknown = request.body?.publicId;
     if (typeof publicId !== "string" || !publicId.startsWith("RIO-") || !privatePhotoUuid.test(publicId.slice(4))) {
       throw new PrivatePhotoError(400, "FIXTURE_REFERENCE_REQUIRED");
     }
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
-    await submissions.checkParticipant(publicId);
+    const round = await current();
+    await round.service.checkParticipant(publicId);
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
-    response.json({ uploadGrant: grant.issue(publicId) });
+    response.json({ uploadGrant: grant.issue(publicId, round.id) });
   });
   router.post("/", (request, _response, next) => {
     grant.verify(request.get("X-RIO-Upload-Grant"));
@@ -137,9 +157,12 @@ export function privatePhotoRoutes(
     if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
     const parts = await readPhotoParts(request.body, request.get("Content-Type") ?? "");
     const photos = await Promise.all(parts.map(decodePhoto));
-    const { participantRef, grantEndsAt } = grant.verify(request.get("X-RIO-Upload-Grant"));
-    const result = await submissions.submit(participantRef, request.get("Idempotency-Key")!, photos, grantEndsAt);
-    response.status(result.created ? 201 : 200).json({ publicId: result.publicId });
+    const { participantRef, roundId: authorizedRound, grantEndsAt } = grant.verify(request.get("X-RIO-Upload-Grant"));
+    const round = await current();
+    if (round.id !== authorizedRound) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    const result = await round.service.submit(participantRef, request.get("Idempotency-Key")!, photos, grantEndsAt);
+    const status = openRound ? { week: round.number, remaining: await round.service.remainingAfterSubmission(participantRef) } : {};
+    response.status(result.created ? 201 : 200).json({ publicId: result.publicId, ...status });
   });
   const reportError: ErrorRequestHandler = (error, _request, response, _next) => {
     if (error instanceof PrivatePhotoError) response.status(error.status).json({ code: error.code });

@@ -17,6 +17,9 @@
     "typecheck": "npm run prisma:generate && tsc --noEmit",
     "build": "npm run prisma:generate && tsc",
     "start": "node dist/server.js",
+    "admin:dev": "npm run prisma:generate && tsx watch src/admin-server.ts",
+    "admin:start": "node dist/admin-server.js",
+    "admin:account": "node dist/admin-auth.js",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "db:migrate": "prisma migrate deploy"
@@ -24,6 +27,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1184.0",
     "@aws-sdk/credential-providers": "3.1184.0",
+    "@aws-sdk/s3-request-presigner": "3.1184.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "busboy": "1.6.0",

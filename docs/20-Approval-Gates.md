@@ -30,7 +30,9 @@ Updated 2026-12-03. Phase 04 local first-time registration is Accepted. The Sydn
 | Local participant registration and existing form integration | Approved for Implementation | Accepted, manual end-to-end review passed |
 | Local registration confirmation correction | Approved for Implementation | Implemented — Awaiting Review |
 | Public registration, returning verification, OTP and competition submissions | Pending Approval (locked) | Not started |
-| Admin dashboard | Pending Approval (locked) | Not started |
+| Phase 05 standalone admin UI preview | Approved for Implementation on 2026-12-04 | Implemented — Awaiting Review. Uses fictional data and local state |
+| Phase 05 local admin authentication and protected integration, Stages A–D | Approved for Implementation on 2026-12-04 | Implemented — Awaiting Review. Separate admin API, read-only competition data, and local S3 signing verification |
+| Phase 05 private Sydney admin demonstration, Stage E | Approved on 2026-12-04 for 06:32:07–07:32:07 UTC | Verified active private registration and admin paths, TLS read-only reader and anonymous 401 responses. Manual upload and inspection pending. Exact-ID cleanup of the new run requires the user's confirmation |
 | Public image validation and judging workflows | Pending Approval (locked) | Outside the private demonstration scope |
 | AI feasibility and integration | Pending Approval (locked) | Not started |
 | Weekly ranking | Pending Approval (locked) | Not started |
@@ -87,3 +89,31 @@ Only an explicit user message authorizes a new task. Record its date, exact scop
 - 2026-12-03: The user approved closing the 11:15–12:15 UTC window and implementing and locally testing the protected flexible demo mode (`+12025550100–+12025550199` only). Fresh cloud activation (`11:55–12:55 UTC` / `17:25–18:25 IST`) remains pending explicit approval.
 - 2026-12-03: The user approved the 2026-12-03 11:55–12:55 UTC (17:25–18:25 IST) flexible demo window, read-only cleanup preflight, temporary RDS role/round creation, restricted SSH tunnel, isolated EC2 activation, local adapter startup, manual demonstration, and pgAdmin/S3 verification.
 - 2026-12-03: The user verified the end-to-end flexible website demonstration in pgAdmin and the AWS S3 console and confirmed `DBA_CLEANUP_SUCCESS`. Temporary access and credentials were removed, default public static export was restored with submissions disabled, and the user authorized final security review, documentation update, commit, and push to `rio/development`.
+- 2026-12-03: The user authorized activating the reusable supervisor demonstration environment for the `2026-12-03 12:30–13:30 UTC` (`18:00–19:00 IST`) window without new code changes.
+- 2026-12-04: The user requested cleaning up stale local processes and expired demo resources and creating permanent reusable `scripts/start-demo.ps1` and `scripts/stop-demo.ps1` scripts for independent supervisor demonstrations. Local cleanup, public static build restoration, script validation, EC2 idempotent close verification, and port `4000` health verification completed; remaining RDS/S3 cleanup (`.\scripts\stop-demo.ps1`) and fresh window launch (`.\scripts\start-demo.ps1`) await the user's masked `rio_admin` prompt.
+- 2026-12-04: The user authorized the Phase 05 standalone frontend preview on `feature/admin-panel`. The approval covers sample login, dashboard, participant details, gallery and review, rankings, winner drafts, rounds and settings. Authentication, public changes, backend integration, live judging and publication remain gated.
+
+
+## 2026-12-04 — Members flow and manual demonstration
+
+The user authorized the updated private registration and admin members workflows, local verification and read-only inspection of existing Sydney infrastructure. The new registration and admin members implementation is **Implemented — Awaiting Review** after local checks. The old Stage E 60-minute approval expired. Releasing the manual profile live, activating renewed credentials and forwarding access, and opening supervisor ingress require confirmed access details and owner authorization. No public exposure change, purchase, commit or push was authorized. Do not delete previously submitted data without separate approval.
+
+
+## 2026-12-04 — Laptop-only Sydney verification approved
+
+The user approved restoration of the existing private Sydney development environment, fresh admin credential setup, localhost registration and admin demonstration against the existing RDS and private S3 resources, and synthetic live verification of the two-entry flow. The isolated services use manual stop. Shareable HTTPS ingress was withdrawn. Public exposure, new resources, unrelated functionality, deletion of existing records, commits and pushes remain outside scope.
+
+
+## 2026-12-04 — Private registration correction approved
+
+The user approved consented Indian test numbers, default +91, full form on open, automatic lookup and the existing returning-code flow. Approval covers a registration-only refresh of the existing Sydney private backend and laptop adapter. The admin, public production submission, resources, and unrelated functionality remain outside the correction.
+
+
+## 2026-12-05 — Submit Entry click validation approved
+
+The user approved click-time field validation, request-only button disabling, an isolated frontend rebuild and a restart of the existing localhost website adapter. Returning authorization and backend rules remain in force.
+
+
+## 2026-12-05 — Admin Vercel preparation and GitHub delivery
+
+The user approved production-readiness code/configuration templates, tests, documentation and safe pushes to `rio/feature/admin-panel` and `rio/development`. They will deploy Vercel manually. External gateway, DNS, certificates, security group changes, permanent AWS credentials and privilege activation, live cutover and any costs remain pending separate approval. Public registration, main, judging and scoring remain outside scope.

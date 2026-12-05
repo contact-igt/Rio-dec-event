@@ -76,7 +76,7 @@ export default function Home() {
                 <p className="eyebrow">Presented by {competition.organizer}</p>
                 <h1 id="hero-heading">{competition.title} <span>{competition.year}</span></h1>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
-                <p className="hero-description">Celebrate the beautiful tradition of Margazhi through your creativity and handmade Kolam designs. Join RIO Children&apos;s Hospital&apos;s four-week Kolam competition and stand a chance to become one of our weekly winners.</p>
+                <p className="hero-description">Celebrate the beautiful tradition of Margazhi through your creativity and handmade Kolam designs. Join RIO Children&apos;s Hospital&apos;s three-week Kolam competition and stand a chance to become one of our weekly winners.</p>
                 <dl className="highlights">
                   <div><dt>Competition starts</dt><dd>{competition.startDate}</dd></div>
                   <div><dt>Competition rounds</dt><dd>{competition.rounds} weeks</dd></div>
@@ -99,13 +99,13 @@ export default function Home() {
                   <p className="eyebrow">About the Competition</p>
                   <h2 id="about-heading">Celebrating the Art of Margazhi</h2>
                   <p>Margazhi is a season that celebrates tradition, creativity and the beautiful art of Kolam. RIO Children&apos;s Hospital invites women to showcase their artistic talent through original handmade Kolam designs.</p>
-                  <p>Through this four-week competition, participants can share their creativity and receive recognition for their artistic work.</p>
+                  <p>Through this three-week competition, participants can share their creativity and receive recognition for their artistic work.</p>
                 </div>
               </section>
               <section className="eligibility" aria-labelledby="eligibility-heading">
                 <h2 id="eligibility-heading">Who Can Participate?</h2>
                 <ul className="detail-list">
-                  <li>Open to women aged {competition.minimumAge} and above, subject to final eligibility rules.</li>
+                  <li>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</li>
                   <li>Enter up to {competition.weeklyEntries} Kolams per participant each week.</li>
                   <li>Make each Kolam by hand using your own original design.</li>
                   <li>Include two clear photographs with each entry.</li>
@@ -160,7 +160,7 @@ export default function Home() {
           <section className="band schedule-band" aria-labelledby="schedule-heading">
             <div className="shell schedule-grid">
               <div>
-                <h2 id="schedule-heading">Four Weeks of Creativity</h2>
+                <h2 id="schedule-heading">Three Weeks of Creativity</h2>
                 <p>Participate every week and stand a chance to be recognized for your creativity.</p>
               </div>
               <div>

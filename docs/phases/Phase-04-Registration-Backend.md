@@ -53,3 +53,13 @@ WHERE public_id = 'PASTE_PUBLIC_ID_HERE';
 ```
 
 Stop both local servers with Ctrl+C. The opt-ins are shell-scoped. Production mode ignores them.
+
+
+## 2026-12-04 — Protected members workflow
+
+**Implemented — Awaiting Review.** Use the existing normalized mobile and participant record. First registration returns a private returning code and can be followed by the first two-photo entry. Returning fictional testers enter mobile and code and do not repeat the registration fields. Validate ages 18–60 inclusive. The isolated demo resolves the active database round and reports 2, 1, or 0 chances based on completed entries. Production registration and ownership verification remain gated. See [[08-API-Specification]] and [[15-Deployment-Plan]].
+
+
+## 2026-12-04 — Consented Indian mobiles in the private demonstration
+
+The operator-only, manual-lifecycle Sydney registration workflow accepts +91 or ten-digit Indian mobile input. The full form is visible by default, lookup runs automatically, and the private returning code still authorizes existing participants before chances and photo submission are available. Consent, age 18–60, exactly two photographs and two successful entries per round remain required. Public registration is still disabled. See [[14-Testing-Plan]] and [[15-Deployment-Plan]].

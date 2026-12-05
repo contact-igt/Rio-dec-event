@@ -807,6 +807,18 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/ap
 
 ### Reusable supervisor demonstration procedure
 
+Permanent VS Code terminal scripts are available at `scripts/start-demo.ps1` and `scripts/stop-demo.ps1` so authorized operators can run and clean up 60-minute supervisor demonstrations independently without Antigravity.
+
+```powershell
+# Start a fresh 60-minute flexible demo window (http://127.0.0.1:4300/#registration)
+.\scripts\start-demo.ps1
+
+# Stop local adapter/tunnel, close EC2 temporary access, run exact-ID RDS/S3 cleanup, and restore public frontend/out
+.\scripts\stop-demo.ps1
+```
+
+If your public IP changes (SSH port `22` times out), refresh the EC2 Security Group `SSH (TCP 22) -> My IP` rule in AWS Console first. If an earlier expired demo left RDS rows or round `91001`, run `.\scripts\stop-demo.ps1` before `.\scripts\start-demo.ps1`.
+
 For future separately approved supervisor demonstrations, reuse the existing EC2 isolated release (`/opt/rio-kolam/private-registration-releases/demo-flexible-20261203`), S3 bucket, RDS schema, and `/etc/rio-kolam/private-registration/` scripts without recreating AWS resources or modifying port `4000`:
 
 1. **Obtain explicit approval** for a bounded UTC window (e.g., 60 minutes) and confirm the operator's current source IP and SSH key (`rio-kolam-operator`).
@@ -932,3 +944,292 @@ Phase 04 local registration passed manual review on 2026-12-02. The Sydney inven
 - **Budget and sign-off.** Get finance approval for staging and production estimates, alert thresholds, tags and cost owner. Include availability, backups, storage and requests, networking and egress, secrets and keys, monitoring, taxes, and backend hosting. See [[16-Resource-Requirements]] for the illustrative estimate.
 
 The developer or AWS owner confirms the assignment, provides temporary role access without sharing credentials, approves the region/network and retention choices, and obtains finance and provisioning approval. Codex can later validate assigned capabilities read-only, prepare a scoped policy and provisioning plan for review, and once authorized validate resources, TLS, private object access, and staging migration and rollback checks.
+
+## Phase 05 isolated admin integration — local run and Sydney review gate
+
+The admin frontend stays on loopback port 3001 and sends browser requests to its own Next route. The isolated Express entry point binds to 127.0.0.1:4002 and exposes only the protected read API and admin sign-in/sign-out. It is separate from the port 4000 baseline, the port 4001 registration and photo service and the website demonstration tunnel and adapter. The browser receives neither database credentials nor the registration operator token. See [[08-API-Specification]] and [[12-Security-Requirements]].
+
+### Local setup
+
+Use an authorized local DBA to apply the grant template below to a dedicated local reader role in the existing local `rio_kolam` database. Use the DBA's secure password workflow to set the reader password. Store it in a protected file outside the checkout. No additional schema or migration is needed. Do not use the AWS administrator, migration role or private registration login for this service.
+
+In PowerShell, from `backend/`, compile and provision the single account file. Create an owner-only directory first and substitute its absolute path. Use a new long password at the masked prompt. The program fails if the output file already exists.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+$accountFile = '<absolute-protected-directory>\admin-account.json'
+$adminPassword = Read-Host 'New admin password' -AsSecureString
+$adminPasswordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminPassword)
+try {
+  [Runtime.InteropServices.Marshal]::PtrToStringBSTR($adminPasswordPointer) |
+    node .\dist\admin-auth.js '<authorized-admin-email>' $accountFile
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($adminPasswordPointer)
+  $adminPassword.Dispose()
+}
+$env:RIO_ADMIN_ACCOUNT_FILE = $accountFile
+$env:RIO_ADMIN_DB_PASSWORD_FILE = '<absolute-protected-reader-password-file>'
+$env:RIO_ADMIN_DB_MODE = 'local'
+$env:RIO_ADMIN_DB_PORT = '5432'
+$env:RIO_ADMIN_ORIGIN = 'http://127.0.0.1:3001'
+npm.cmd run admin:start
+```
+
+In a separate shell from `admin/`, use `npm.cmd ci` and `npm.cmd run dev`. Open `http://127.0.0.1:3001/login`. The default proxy targets port 4002. The local database configuration deliberately returns image storage unavailable when there is no signer. The local acceptance harness injects an offline signer and intercepted image transport for actual synthetic uploads, without AWS credentials or calls.
+
+### DBA grant template for review
+
+Provision with LOGIN disabled until the approved start. Create the role only if unused. Use a masked DBA password workflow and a bounded `VALID UNTIL` for private cloud testing. The grant set was exercised against disposable PostgreSQL using the existing Prisma schema.
+
+```sql
+CREATE ROLE rio_admin_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 4;
+GRANT CONNECT ON DATABASE rio_kolam TO rio_admin_reader;
+GRANT USAGE ON SCHEMA public TO rio_admin_reader;
+GRANT SELECT (id, public_id, name, relation_name, age, whatsapp, email, locality, address, created_at, consent_at)
+  ON public.participants TO rio_admin_reader;
+GRANT SELECT (id, number, opens_at, closes_at, status) ON public.rounds TO rio_admin_reader;
+GRANT SELECT (id, public_id, participant_id, round_id, slot, submitted_at, status)
+  ON public.submissions TO rio_admin_reader;
+GRANT SELECT (id, submission_id, kind, object_key, content_type)
+  ON public.submission_images TO rio_admin_reader;
+```
+
+Have the DBA verify effective column access, role memberships, inherited PUBLIC permissions, schema CREATE denial and denial of writes and migration ledger access. The application also starts read-only PostgreSQL transactions. The account verifier and session management need no extra tables. Review grants in the approved session before activating the temporary reader.
+
+### Stage E review and acceptance order
+
+1. Approve a checksummed isolated admin release, the exact UTC window, synthetic-only database and fixtures, the rehearsal operator and DBA, and who owns exact-ID S3 and database cleanup. Confirm the existing registration demo procedure and retain its keys, roles and ports as separately scoped. Review the existing EC2 role's GetObject access to the demo prefix. The admin adapter signs only a validated stored entry key. The instance role is still shared with the uploader and may have wider permissions.
+2. Install an independent unprivileged systemd service for `dist/admin-server.js`. Supply settings `NODE_ENV=production`, `RIO_RDS_STAGE=sydney-development`, `RIO_ADMIN_DB_MODE=sydney-development`, `RIO_RDS_HOST`, `RIO_RDS_CA_FILE`, `RIO_ADMIN_ORIGIN` and `RIO_ADMIN_BUCKET_OWNER`. Use distinct protected `LoadCredential` files referenced by `RIO_ADMIN_ACCOUNT_FILE` and `RIO_ADMIN_DB_PASSWORD_FILE`. Use the AWS regional CA and verified TLS hostname. Scope service runtime and access to the approved window. The existing port 4000 service remains unchanged.
+3. Use a separately authorized SSH identity and forwarding restriction for `127.0.0.1:4002`, with an expiry and local forward `127.0.0.1:4402:127.0.0.1:4002`. Keep public ports closed and the registration operator tunnel on its current destination. Start the local Next admin with `RIO_ADMIN_UPSTREAM_PORT=4402`. Use a browser hostname distinct from the local registration adapter to isolate host-scoped cookies. For a loopback-only demo use `http://localhost:3001` with the matching exact backend Origin. For any shared ingress use an approved private HTTPS origin and Secure cookies.
+4. Check the baseline ports, deny unauthenticated data and photo requests, and record initial counts in the admin. For each of two fictional participants, submit the existing form and both photos. Capture the returned participant and submission references in protected test evidence. Confirm the completed rows via TLS-verified DBA access and private S3 objects via their exact keys. Log into the admin, refresh and match counts, participant/profile fields, submission reference, round and both images. Recheck expiry by renewing an authenticated image fetch. Check unauthenticated requests after logout without preserving bearer links in logs.
+5. Stop the admin and registration test services, close the separate tunnels, revoke temporary logins and sessions, delete only the approved exact S3 keys and synthetic rows, reconcile manifests, and remove temporary credentials. Verify a clean DBA scope and the baseline service unchanged. Publish neither screenshots with personal details nor signed links.
+
+Potential blockers include DBA access, the unavailable reader role, a mismatched RDS CA or hostname, SSH forwarding authorization, approved origin mismatch and missing scoped S3 GetObject capability. Cloud changes, release deployment, a test window and destructive cleanup require explicit approval. Public registration stays disabled.
+
+### Stage E operator sequence and script review
+
+The user approved a fresh 60-minute private Sydney demonstration on December 4. Use the following two private paths with independent SSH restrictions. The registration website stays on `http://127.0.0.1:4300/#registration` using local tunnel port 4401 to EC2 loopback 4001. The admin uses `http://localhost:3001/login` using local tunnel port 4402 to EC2 loopback 4002. The distinct browser hostname keeps the admin session cookie separate from the registration adapter. Port 4000 remains the baseline.
+
+An isolated root-owned release and separate admin service and restricted SSH accounts were staged. Linux Prisma validation and production build passed. EC2 reported 26 tests passed and two PostgreSQL integration groups skipped. The local disposable suite had already passed 30 tests. The isolated admin archive SHA-256 is `b14056adabfae23530a3a3d7defb21a1cb52a1abc14347e86e3c03e219301b17`.
+
+**Preparation prompts.** The masked DBA coordinator verifies TLS and the demo scope, then prepares the reader in `NOLOGIN` state with an expired password deadline and places its generated password into protected EC2 storage. The separate account command prompts for a new temporary web admin password twice, then creates a root-owned verifier for `stage-e-admin@example.invalid`. The operator uses that chosen password only on the local admin login page. The registration start script separately asks for the masked `rio_admin` password. Each tunnel may prompt for the existing SSH operator key's passphrase. The database reader password and the registration operator token are handled by the launchers.
+
+After preparation and clearance to start, run this in a VS Code PowerShell terminal. This action starts the 60-minute clock. Keep its restricted registration tunnel open.
+
+```powershell
+Set-Location E:\RIOproject
+.\scripts\start-demo.ps1 -DurationMinutes 60
+```
+
+After the registration adapter and tunnel are ready, run the admin companion in a second VS Code PowerShell terminal. It uses a separate forwarding account and SSH alias, checks the authenticated source before enabling the reader, and takes the absolute cutoff from the active registration window. Its timer revokes only admin access. It never deletes participant rows or S3 objects.
+
+```powershell
+$stage = Join-Path $env:LOCALAPPDATA 'RIOproject\private-releases\20261204-admin-stage-e-b3d11bc8'
+& (Join-Path $stage 'Start-StageEAdmin.ps1')
+```
+
+If the local admin frontend has been stopped, in a separate terminal run `Set-Location E:\RIOproject\admin`, set `$env:RIO_ADMIN_UPSTREAM_PORT = '4402'`, then run `npm.cmd run start`. Use the localhost login URL. Verify an unsigned request from PowerShell with `curl.exe -s -o NUL -w "%{http_code}" http://localhost:3001/api/admin/participants`. After a successful upload use the returned submission reference in `http://localhost:3001/api/admin/submissions/<submission-id>/images/MAIN` and check an unauthenticated request returns 401. Repeat for verification if needed. Never copy issued signed URLs into docs or chat.
+
+**Inspection hold.** Save the two public references from the website confirmation in protected operator evidence. Confirm the dashboard, participants view, gallery round and both images. Verify matching RDS records by exact references. The deadline revokes access without deleting submitted rows. Run exact-ID cleanup only after the user confirms inspection is complete. Restore the default disabled public export after cleanup. No scoring, AI detection or winner publication is approved.
+
+**Existing script review.** The registration scripts can run beside the separate admin companion when registration starts first and the paths use separate ports and SSH identities. The existing start and stop scripts use broad process name or command-line matching, do not reserve admin ports, and couple the normal stop command with data deletion and a frontend rebuild. The older remote cleanup helper derives participant IDs with a fallback based on fictional phone range and creation time. For combined runs, propose a shared run manifest with exact process IDs and addresses, a common absolute expiry, a dedicated access-only close action, and a separate exact-ID cleanup action requiring owner confirmation and an independently verified manifest. Neither existing script was edited. Do not call `stop-demo.ps1` with data cleanup enabled before the confirmation.
+
+The Stage E window was **06:32:07–07:32:07 UTC (12:02:07–13:02:07 IST)** on December 4. The RDS reader authenticated with verified TLS and read-only transactions. EC2 systemd exposes credentials with mode 0440 on this host, so the isolated service copies only the admin verifier into its mode-0700 systemd runtime directory with mode 0600. Systemd removes that runtime directory when the isolated service stops. The original password-hash file checks remain in place. Anonymous participant and image endpoints returned HTTP 401 through both the EC2 service and the local proxy.
+
+After the manual upload, the operator can verify the exact two public references securely through the scoped EC2 helper while the admin API is active. Substitute the fictional references from the registration confirmation. The helper checks the RDS relationship and the two exact private S3 objects without returning a signed URL, object key or personal information.
+
+```powershell
+$ownerKey = if ($env:RIO_DEMO_ADMIN_KEY) { $env:RIO_DEMO_ADMIN_KEY } else { Join-Path $env:USERPROFILE 'Downloads\rio-backend-key.pem' }
+$ec2 = 'ec2-13-239-85-156.ap-southeast-2.compute.amazonaws.com'
+ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $ownerKey "ubuntu@$ec2" 'sudo -n /bin/bash /etc/rio-kolam/admin-demo/verify-entry.sh <participant-id> <submission-id>'
+```
+
+Replace both angle-bracket placeholders before running. To provision the temporary web verifier from a VS Code terminal before a future approved run, use the same `$ownerKey` and `$ec2` with `ssh -tt -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $ownerKey "ubuntu@$ec2" 'sudo -n /bin/bash /etc/rio-kolam/admin-demo/create-account.sh'`. It asks for the new temporary password twice at masked prompts.
+
+
+## 2026-12-04 — Manual private members demo
+
+The earlier Stage E window closed at 07:32:07 UTC. Read-only EC2 inspection later confirmed the baseline service active at PID 12827, listening on 127.0.0.1:4000 only. Neither demo backend was listening. The instance role's bucket versioning query returned no enabled status. The separate Block Public Access read was denied by IAM. The bucket owner's earlier console confirmation still applies as the last verified setting. The password-reset completion and authenticated AWS admin inspection were not verified. Preserve the earlier inspection records and images until the owner explicitly authorizes exact-ID cleanup.
+
+### Prepare the isolated AWS release
+
+1. Review a checksummed release containing the rebuilt backend. Keep the current port 4000 release and unit untouched. Prepare separate disabled `rio-kolam-members-photo.service` and `rio-kolam-members-admin.service` units using the previous Stage E systemd and TLS templates. Use unprivileged accounts, `/usr/bin/node`, root-managed Sydney RDS CA and protected systemd credentials. The new units remain manually started and stopped. They do not use the previous timer or the expired release verifier.
+2. Through the existing masked and TLS-verified DBA session, check for collisions with rounds numbered 1–3 and the selected fictional mobiles. Preserve historical data. Use three new synthetic round IDs only when the numbers are available or an existing approved competition schedule can be reused safely. Enter the intended Asia/Kolkata boundaries as timestamps with explicit `+05:30` offsets. Verify the resulting UTC instants and absence of overlapping open rounds. Leave production dates pending confirmation. Set the photo service's `RIO_PRIVATE_DEMO_DYNAMIC_ROUNDS=true`, `RIO_PRIVATE_DEMO_ROUND_IDS=<week1-uuid>,<week2-uuid>,<week3-uuid>`, `RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE=true`, and `RIO_PRIVATE_DEMO_FLEXIBLE_SYNTHETIC=true` with the existing independent private registration and S3 flags. Omit the legacy pinned photo-round ID and absolute application deadline in this specific profile.
+3. Reuse the existing DBA role grant templates. Add only the extra round column needed by the resolver after approval: `GRANT SELECT (number) ON public.rounds TO rio_private_photo_test;`. Do this only if the role exists and the other privileges have been verified. Preserve the database credential validity controls and use protected DBA rotation if continued access is needed. The existing `rio_admin_reader` grant template already includes the required columns. Keep both roles NOLOGIN until the owner approves activation of this release. Reuse the private S3 development bucket and EC2 IAM role.
+4. Use a new masked temporary admin password as described below. Keep a stable protected registration operator credential for each approved demo run so returning codes remain valid during that run. Use a separately restricted SSH account and approved source with only loopback destinations `127.0.0.1:4001` and `127.0.0.1:4002` in its forwarding policy, key-only authentication and no session, agent, X11 or remote forwarding. Do not relax the source filter. Set `RIO_ADMIN_ORIGIN=http://localhost:3001` for the private local bridge, or the exact approved separate HTTPS admin origin at cutover. Keep admin sessions, rate limits, 10-minute upload grants and 60-second image URLs.
+5. After approval, start just the two new private units and verify both bind exclusively to loopback and the baseline remains unchanged.
+
+```bash
+sudo systemctl start rio-kolam-members-photo.service rio-kolam-members-admin.service
+sudo systemctl is-active rio-kolam-members-photo.service rio-kolam-members-admin.service rio-kolam-backend.service
+ss -H -ltn '( sport = :4000 or sport = :4001 or sport = :4002 )'
+```
+
+### Exact local build and launch commands
+
+Use PowerShell 7 in VS Code. The new opt-in private export writes to ignored `frontend/out-private`. The normal export remains under `frontend/out` with registration disabled.
+
+```powershell
+Set-Location E:\RIOproject\frontend
+$env:NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM = 'true'
+$env:RIO_ISOLATE_PRIVATE_WEBSITE_EXPORT = 'true'
+Remove-Item Env:NEXT_PUBLIC_ENABLE_LOCAL_REGISTRATION -ErrorAction SilentlyContinue
+try {
+    npm.cmd run build
+    if ($LASTEXITCODE) { throw 'Private export failed.' }
+} finally {
+    Remove-Item Env:NEXT_PUBLIC_ENABLE_PRIVATE_TEST_FORM,Env:RIO_ISOLATE_PRIVATE_WEBSITE_EXPORT -ErrorAction SilentlyContinue
+}
+Set-Location E:\RIOproject\backend
+npm.cmd run build
+if ($LASTEXITCODE) { throw 'Backend build failed.' }
+Set-Location E:\RIOproject\admin
+npm.cmd run build
+if ($LASTEXITCODE) { throw 'Admin build failed.' }
+Set-Location E:\RIOproject
+pwsh -NoProfile -File .\scripts\members-demo.ps1 Start -StaticDirectory 'E:\RIOproject\frontend\out-private' -TunnelTarget '<restricted-user>@<verified-ec2-host>' -TunnelKey '<absolute-restricted-private-key-path>' -OwnerTarget '<authorized-owner>@<verified-ec2-host>' -OwnerKey '<absolute-owner-private-key-path>'
+```
+
+The private registration URL is `http://127.0.0.1:4300/#registration` and the private admin URL is `http://localhost:3001/login` for the operator computer only. Use an authorized loaded SSH identity if the key needs a passphrase. The launcher refuses existing listeners or a missing required build. It captures the protected operator token via SSH and supplies it only to the adapter process. For approved external access, pass `-RegistrationOrigin 'https://<approved-registration-host>'` and configure the exact admin HTTPS origin in the admin service. Use distinct HTTPS hostnames to isolate the admin cookie.
+
+The earlier masked account procedure still applies from the authorized VS Code terminal if the prepared helper and protected verifier path are verified for the new release. Invoke only after the current lockout has cleared and the scope is confirmed. Enter the chosen password twice in the terminal. Use it on the approved admin origin with the account email configured by the operator. Never pass the password as a command argument or copy it into chat.
+
+```powershell
+ssh -tt -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i '<absolute-owner-private-key-path>' '<authorized-owner>@<verified-ec2-host>' 'sudo -n /bin/bash /etc/rio-kolam/admin-demo/create-account.sh'
+```
+
+### Manual stop without data cleanup
+
+Stop only the local processes owned by the launcher, then the two isolated cloud units. Close the approved HTTPS relay and have the owner revoke the temporary database and forwarding access. Retain all completed submissions and photos. Data cleanup is a separate exact-ID operation with explicit approval.
+
+```powershell
+Set-Location E:\RIOproject
+pwsh -NoProfile -File .\scripts\members-demo.ps1 Stop
+ssh -t -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i '<absolute-owner-private-key-path>' '<authorized-owner>@<verified-ec2-host>' 'sudo systemctl stop rio-kolam-members-photo.service rio-kolam-members-admin.service'
+```
+
+### Shared HTTPS access recommendation
+
+First check for an approved GitHub organization restricted exclusively to the named testers. Microsoft Dev Tunnels can issue two provider-hosted HTTPS URLs for the authenticated website and admin ports and opens only outbound relay connections. Its standard CLI audience controls grant access to the whole selected GitHub organization or Entra tenant. Use an organization only if every member is an authorized tester. Do not enable anonymous access, share connect bearer tokens, or enable request/body inspection. If there is no approved narrowly scoped organization, Tailscale Serve can grant only named tester identities on a company-approved tailnet without a public gateway. Confirm company plan eligibility before adopting it. Use Serve with access rules for the two HTTPS listeners, never Funnel. Verify signed-out denial, signed-in access from the supervisor's computer, cross-origin rejection, and anonymous admin/image denial before sharing URLs. The repo currently has no approved ingress or verified remote links.
+
+References: [Microsoft CLI and access settings](https://learn.microsoft.com/azure/developer/dev-tunnels/cli-commands), [Microsoft tunnel security](https://learn.microsoft.com/azure/developer/dev-tunnels/security), [Tailscale Serve access](https://tailscale.com/docs/features/tailscale-serve), [Tailscale plans](https://tailscale.com/pricing).
+
+
+## 2026-12-04 — Laptop-only demonstration supersedes shared ingress
+
+Use `http://127.0.0.1:4300/#registration` and `http://localhost:3001/login`. The shared HTTPS recommendation above is historical and expressly outside the current scope. The supervisor demonstration takes place directly on the operator's laptop. Both sites use the existing EC2 owner route and a separately restricted operator tunnel. The isolated units have no fixed systemd runtime timer, and access credentials retain their separate protections. Use the current private release only, and preserve all completed records and objects when stopping it.
+
+
+### Laptop-only start and stop commands for the restored release
+
+The live preparation uses `/etc/rio-kolam/members-demo`, `rio-kolam-members-photo.service` on EC2 loopback 4001, and `rio-kolam-members-admin.service` on EC2 loopback 4002. Both systemd units report `RuntimeMaxUSec=infinity`. Database login credentials have independent 24-hour validity for this restoration. If needed, the authorized DBA renews them after verifying the two role names, the TLS session and the demo scope. The systemd services have no scheduled stop. The web admin uses `stage-e-admin@example.invalid` and the newly chosen masked password.
+
+From the laptop, the SSH tunnel prompts for the existing encrypted operator key passphrase. Keep that PowerShell window open.
+
+```powershell
+$ec2 = 'ec2-13-239-85-156.ap-southeast-2.compute.amazonaws.com'
+$operatorKey = Join-Path $env:USERPROFILE '.ssh\rio-kolam-operator'
+ssh.exe -F none -N -T -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -i $operatorKey -L '127.0.0.1:4401:127.0.0.1:4001' -L '127.0.0.1:4402:127.0.0.1:4002' "rio-kolam-operator@$ec2"
+```
+
+If the EC2 units are already active, launch only the two local apps. Otherwise start the isolated units first using the authorized owner key. Verify the SSH source is still the enrolled operator address before starting remotely after a network change.
+
+```powershell
+Set-Location E:\RIOproject
+$ec2 = 'ec2-13-239-85-156.ap-southeast-2.compute.amazonaws.com'
+$ownerKey = Join-Path $env:USERPROFILE 'Downloads\rio-backend-key.pem'
+$operatorKey = Join-Path $env:USERPROFILE '.ssh\rio-kolam-operator'
+ssh.exe -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $ownerKey "ubuntu@$ec2" 'sudo -n /bin/bash /etc/rio-kolam/members-demo/start.sh'
+pwsh -NoProfile -File .\scripts\members-demo.ps1 Start -StaticDirectory 'E:\RIOproject\frontend\out-private' -TunnelTarget "rio-kolam-operator@$ec2" -TunnelKey $operatorKey -OwnerTarget "ubuntu@$ec2" -OwnerKey $ownerKey -UseExistingTunnel
+```
+
+When the demonstration is done, the local Stop command closes its owned processes and the adopted SSH tunnel. The remote command stops only the two members units and removes only this demo's SSH enrollment. Keep the protected verifier and existing competition records and objects. Ask the DBA to revoke the two demo logins with `ALTER ROLE rio_private_photo_test NOLOGIN;` and `ALTER ROLE rio_admin_reader NOLOGIN;` through the existing masked TLS session when ending access entirely.
+
+```powershell
+Set-Location E:\RIOproject
+pwsh -NoProfile -File .\scripts\members-demo.ps1 Stop
+$ec2 = 'ec2-13-239-85-156.ap-southeast-2.compute.amazonaws.com'
+$ownerKey = Join-Path $env:USERPROFILE 'Downloads\rio-backend-key.pem'
+ssh.exe -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $ownerKey "ubuntu@$ec2" 'sudo -n systemctl stop rio-kolam-members-photo.service rio-kolam-members-admin.service && sudo -n rm -f -- /etc/ssh/sshd_config.d/95-rio-kolam-members.conf /etc/ssh/rio-kolam-members.keys && sudo -n /usr/sbin/sshd -t && sudo -n systemctl reload ssh'
+```
+
+
+## 2026-12-04 — Indian mobile correction deployed to the private laptop demo
+
+The existing Sydney members photo unit uses a registration-only release override at `/etc/systemd/system/rio-kolam-members-photo.service.d/20-indian-mobiles.conf`. The override enables the Indian mobile feature solely for that unit. The local `members-demo.ps1` start configuration enables the matching adapter flag and uses the isolated `out-private` export. The earlier fictional-US test profiles remain separate. Use consented test details only and keep the participant mobile and returning code out of logs and documentation. Never rerun the historical fictional-only initialization script against records from the Indian mobile demo.
+
+The refreshed release restarts only `rio-kolam-members-photo.service` (EC2 loopback 4001) and the local website adapter (4300). Both admin services, the restricted SSH forwards and the port 4000 baseline remain active. The existing laptop-only start/stop commands still apply. RDS schema, grants, S3 and public deployment were outside the correction.
+
+
+## 2026-12-05 — Permanent Vercel admin preparation
+
+**Implemented — Awaiting Review.** The permanent service template and HTTPS proxy support are ready for local verification. Sydney currently exposes ports 4000, 4001 and 4002 on loopback. The active admin API is the temporary members service. No HTTPS listener was found on port 443 and the permanent service is not installed. Company hostname, TLS termination and ingress approval, dedicated RDS/IAM access, masked account enrollment, live smoke testing and the user's manual Vercel deployment remain pending.
+
+### Vercel project settings
+
+Import `contact-igt/Rio-dec-event`. Use `feature/admin-panel` as the Production Branch, `admin` as Root Directory, Next.js as Framework Preset, Node.js 24.x, `npm ci` as install command and `npm run build` as build command. Keep the framework-managed Output Directory. Set the following for **Production only**, with Vercel's System Environment Variables enabled. Preview deployments cannot use the live proxy profile.
+
+| Vercel variable | Value |
+| --- | --- |
+| `RIO_ADMIN_DEPLOYMENT` | `vercel` |
+| `RIO_ADMIN_SITE_ORIGIN` | Exact approved browser HTTPS origin, including `https://` and no path or trailing slash |
+| `RIO_ADMIN_UPSTREAM_ORIGIN` | Distinct approved AWS HTTPS gateway origin, including `https://` and no path, port or trailing slash |
+| `RIO_ADMIN_PROXY_TOKEN` | Sensitive server-only value from the owner-approved vault, matching the EC2 `proxy-token` credential. Generate 32 random bytes and encode as 64 lowercase hex characters |
+
+No PostgreSQL password, AWS access key, admin password or S3 credential belongs in Vercel. Never use a `NEXT_PUBLIC_` prefix. Use the verified production URL in both Vercel site origin and EC2 `RIO_ADMIN_ORIGIN`. Use the existing laptop visitor path for local development without the hosted variables. See [Vercel project settings](https://vercel.com/docs/project-configuration/project-settings), [Node.js versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions) and [environment scopes](https://vercel.com/docs/environment-variables).
+
+### AWS ingress requiring approval
+
+Prefer an existing approved HTTPS gateway. If none exists, the smallest Sydney change is a dedicated DNS record pointing to the existing EC2 host, an automatically renewed publicly trusted certificate for that name, and an owner-approved reverse proxy listening on TCP 443. Use a preapproved Vercel egress allowlist when available. The proxy routes only `/api/admin/` to `http://127.0.0.1:4002`, preserves authorization, Origin, session cookies and Set-Cookie, and declines unrelated paths. Disable access logs for this upstream so queries, cookies and bearer headers do not enter logs. Keep reverse-proxy error logs free of request payloads and secrets. Verify the proxy requires valid TLS and the admin application rejects a missing, invalid or browser-supplied gateway credential before body parsing. Vercel supplies its server credential after its exact-origin check. Port 4002 stays loopback-only. RDS and S3 stay private. Approval is required before making any security group, certificate, hostname, gateway or IAM changes or incurring cost.
+
+Minimum reverse-proxy routing shape, to be reviewed with the company before application:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name <approved-admin-gateway-host>;
+    ssl_certificate <approved-full-chain-path>;
+    ssl_certificate_key <protected-private-key-path>;
+
+    client_max_body_size 2k;
+
+    location ^~ /api/admin/ {
+        access_log off;
+        proxy_pass http://127.0.0.1:4002;
+    }
+    location / { return 404; }
+}
+```
+
+### Durable credentials and service
+
+Create the separate `rio_admin_live_reader` login under the existing DBA's authorization. Create with NOLOGIN until a vault-generated password is set through masked `psql` `\password rio_admin_live_reader`. Use the company rotation schedule rather than the demo's 24-hour validity. Grant CONNECT on `rio_kolam`, USAGE on `public` and exactly these column SELECTs. Verify that effective privileges exclude writes, schema CREATE, inherited elevated memberships and migration-ledger reads before enabling login.
+
+```sql
+CREATE ROLE rio_admin_live_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 4;
+GRANT CONNECT ON DATABASE rio_kolam TO rio_admin_live_reader;
+GRANT USAGE ON SCHEMA public TO rio_admin_live_reader;
+GRANT SELECT (id, public_id, name, relation_name, age, whatsapp, email, locality, address, created_at, consent_at) ON public.participants TO rio_admin_live_reader;
+GRANT SELECT (id, number, opens_at, closes_at, status) ON public.rounds TO rio_admin_live_reader;
+GRANT SELECT (id, public_id, participant_id, round_id, slot, submitted_at, status) ON public.submissions TO rio_admin_live_reader;
+GRANT SELECT (id, submission_id, kind, object_key, content_type) ON public.submission_images TO rio_admin_live_reader;
+```
+
+Prepare the same-account role `rio-kolam-admin-image-reader` with only `s3:GetObject` on `arn:aws:s3:::rio-kolam-submissions-dev-sydney/private-photo-tests/*`. Allow the existing EC2 instance role to assume only this added role and trust only that specific EC2 role. The admin obtains temporary STS credentials from IMDSv2-backed EC2 credentials. The code pins the role name, owner, region, private object prefix and 60-second signing lifetime. Keep upload permissions with the separate registration workflow. If production uploads later move to a production bucket or prefix, review that scope separately.
+
+Stage the compiled release at a root-owned `/opt/rio-kolam/admin-current` symlink. Create root-owned `/etc/rio-kolam/admin-live` with mode 0700. Its `service.env` uses `NODE_ENV=production`, `RIO_ADMIN_DB_MODE=sydney-live`, `RIO_RDS_STAGE=sydney-development` for the existing Sydney RDS target, `RIO_RDS_HOST=<approved-existing-host>`, `RIO_RDS_CA_FILE=<trusted-Sydney-CA-path>`, `RIO_ADMIN_ORIGIN=<approved-admin-HTTPS-origin>`, `RIO_ADMIN_BUCKET_OWNER=<approved-account-id>` and `RIO_ADMIN_S3_ROLE_ARN=<approved-image-reader-role-ARN>`. The systemd template populates the credential-path variables. Keep the `account.json`, `db-password` and `proxy-token` credential files at mode 0600, owned by root. Use TLS and hostname validation for RDS. Keep application sessions on the single admin process. Sessions last 30 minutes, can be revoked on logout and require a fresh sign-in after a process restart. The account verifier survives both expiry and restart.
+
+Use the masked account helper after approval. Substitute the operator-approved administrator email. The helper writes a verifier only to a new absolute path. For rotation write to a new mode-0600 file, confirm ownership and atomically replace the original before restarting the admin service. Rotate the RDS password through the masked DBA path and update its protected credential before restarting. Rotate the gateway secret across EC2 and Vercel together and verify revocation of the old value.
+
+```bash
+sudo bash -c 'umask 077; systemd-ask-password "New RIO admin password" | /usr/bin/node /opt/rio-kolam/admin-current/dist/admin-auth.js "<approved-email>" /etc/rio-kolam/admin-live/account.json'
+sudo systemd-analyze verify /etc/systemd/system/rio-kolam-admin.service
+sudo systemctl daemon-reload
+sudo systemctl stop rio-kolam-members-admin.service
+sudo systemctl enable --now rio-kolam-admin.service
+```
+
+Cut over only after credential and gateway approval. Check health, TLS origin, wrong proxy credential denial, wrong browser Origin rejection, Secure HttpOnly SameSite=Strict cookies, re-login after expiry, logout, dashboard, member records, submission history and authorized signed image retrieval from the manually deployed Vercel URL. Keep the registration and port 4000 services running throughout.

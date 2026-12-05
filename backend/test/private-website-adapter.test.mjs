@@ -13,7 +13,7 @@ import sharp from "sharp";
 import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
-import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
+import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
 import {
   createPrivateWebsiteAdapterApp,
   resolvePrivateWebsiteAdapterConfiguration,
@@ -56,6 +56,13 @@ test("adapter configuration fails closed and rejects unsafe ports, origins, and 
   };
 
   assert.equal(resolvePrivateWebsiteAdapterConfiguration(valid).port, 4300);
+  const workflow = { RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW: "true" };
+  assert.equal(resolvePrivateWebsiteAdapterConfiguration({
+    ...valid, ...workflow, RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+  }).indianMobiles, true);
+  assert.equal(resolvePrivateWebsiteAdapterConfiguration({
+    ...valid, ...workflow, RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://registration.example.invalid",
+  }).adapterOrigin, "https://registration.example.invalid");
   assert.equal(
     resolvePrivateWebsiteAdapterConfiguration({
       ...valid,
@@ -75,6 +82,10 @@ test("adapter configuration fails closed and rejects unsafe ports, origins, and 
     { RIO_PRIVATE_API_BASE_URL: "https://127.0.0.1:4401" },
     { RIO_PRIVATE_API_BASE_URL: "http://example.com:4401" },
     { RIO_PRIVATE_API_ORIGIN: "https://example.com" },
+    { RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://registration.example.invalid" },
+    { RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true" },
+    { ...workflow, RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "http://registration.example.invalid" },
+    { ...workflow, RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://registration.example.invalid/path" },
     { RIO_PRIVATE_OPERATOR_TOKEN: "not-valid-token" },
     { RIO_PRIVATE_OPERATOR_TOKEN: token, RIO_PRIVATE_OPERATOR_TOKEN_FILE: tokenFile },
     { RIO_PRIVATE_OPERATOR_TOKEN: undefined },
@@ -384,7 +395,7 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     GRANT SELECT (id, public_id, whatsapp, name, relation_name, age, email, locality, address) ON public.participants TO ${role};
     GRANT INSERT (id, public_id, whatsapp, name, relation_name, age, email, locality, address, consent_at, created_at, updated_at)
       ON public.participants TO ${role};
-    GRANT SELECT (id, status, opens_at, closes_at) ON public.rounds TO ${role};
+    GRANT SELECT (id, number, status, opens_at, closes_at) ON public.rounds TO ${role};
     GRANT SELECT (id, public_id, participant_id, round_id, slot, status, reservation_expires_at) ON public.submissions TO ${role};
     GRANT INSERT (id, public_id, participant_id, round_id, slot, status, reservation_expires_at, created_at, updated_at)
       ON public.submissions TO ${role};
@@ -497,6 +508,92 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     assert.equal(row.public_id, retryPayload.publicId);
     assert.ok(objects.has(row.object_key));
   }
+
+  await t.test("private Indian mobile workflow verifies identity and renews two completed-entry slots by round", async (memberTest) => {
+    const roundTwo = randomUUID();
+    const roundThree = randomUUID();
+    const boundary = nowMs + 120_000;
+    await admin.query("UPDATE public.rounds SET closes_at=$2 WHERE id=$1", [roundId, new Date(boundary)]);
+    await admin.query(`INSERT INTO public.rounds (id, number, opens_at, closes_at, status, updated_at)
+      VALUES ($1, 2, $3, $4, 'OPEN', $3), ($2, 3, $4, $5, 'PLANNED', $3)`,
+    [roundTwo, roundThree, new Date(boundary), new Date(boundary + 120_000), new Date(boundary + 240_000)]);
+    let instant = nowMs;
+    const clock = () => instant;
+    const openRound = privateCompetitionRound(prisma, [roundId, roundTwo, roundThree], (id) =>
+      createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true }), clock);
+    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true });
+    const workflowBackend = await listen(memberTest, createPrivateRegistrationApp(
+      prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes));
+    const workflowAdapter = createPrivateWebsiteAdapterApp({
+      upstreamBaseUrl: workflowBackend.origin, upstreamOrigin, operatorToken: token, staticDir, participantWorkflow: true, indianMobiles: true,
+    });
+    const workflow = await listen(memberTest, workflowAdapter.app);
+    workflowAdapter.setListeningPort(workflow.port);
+    const phone = "6000000018";
+    const register = (overrides) => json("registrations", { ...fixture, age: 18, whatsapp: phone, ...overrides });
+    function json(path, body) {
+      return fetch(`${workflow.origin}/api/private-test/${path}`, {
+        method: "POST", headers: { Origin: workflow.origin, "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+    }
+    const lookup = async (returningCode) => {
+      const result = await json("member-status", { whatsapp: "+91 60000 00018", returningCode });
+      assert.equal(result.status, 200);
+      return result.json();
+    };
+    assert.deepEqual(await lookup(), { registered: false, remaining: 2, week: 1 });
+    assert.equal((await register({ age: 17 })).status, 422);
+    assert.equal((await register({ age: 61 })).status, 422);
+    assert.equal((await register({ fullName: "" })).status, 422);
+    assert.equal((await register({ whatsapp: "not-a-phone" })).status, 422);
+    assert.equal((await register({ whatsapp: "+12025550118" })).status, 422);
+    assert.equal((await json("member-status", { whatsapp: "+91 50000 00018" })).status, 422);
+    const registered = await register({});
+    assert.equal(registered.status, 201);
+    const member = await registered.json();
+    assert.equal((await register({ age: 60, whatsapp: "+916000000160" })).status, 201);
+    assert.equal((await register({ whatsapp: "+91 60000 00018" })).status, 409);
+    assert.deepEqual(await lookup(), { registered: true, remaining: null, week: 1 });
+    assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 1 });
+    assert.equal((await json("member-status", { whatsapp: "6000000160", returningCode: member.returningCode })).status, 401);
+    const alternate = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#554290" } }).png().toBuffer();
+    function submit(code, second = true, key = randomUUID(), main = png) {
+      const form = makeForm();
+      form.set("publicId", member.publicId);
+      form.set("kolam", new Blob([main], { type: "image/png" }), "kolam.png");
+      if (!second) form.delete("verification");
+      return fetch(`${workflow.origin}/api/private-test/submissions`, {
+        method: "POST", body: form,
+        headers: { Origin: workflow.origin, "Idempotency-Key": key,
+          "X-RIO-Participant-Mobile": phone, ...(code ? { "X-RIO-Participant-Code": code } : {}) },
+      });
+    }
+    assert.equal((await submit()).status, 401);
+    assert.equal((await submit(member.returningCode, false)).status, 400);
+    failVerification = true;
+    const failedKey = randomUUID();
+    assert.equal((await submit(member.returningCode, true, failedKey)).status, 503);
+    assert.equal((await lookup(member.returningCode)).remaining, 2);
+    const first = await submit(member.returningCode, true, failedKey);
+    assert.equal(first.status, 201);
+    assert.equal((await first.json()).remaining, 1);
+    const second = await submit(member.returningCode, true, randomUUID(), alternate);
+    assert.equal(second.status, 201);
+    assert.equal((await second.json()).remaining, 0);
+    assert.equal((await submit(member.returningCode)).status, 409);
+    instant = boundary;
+    assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 2 });
+    const next = await submit(member.returningCode);
+    assert.equal(next.status, 201);
+    assert.equal((await next.json()).week, 2);
+    const rows = await admin.query(`SELECT r.number, count(DISTINCT s.id)::int AS completed, count(i.id)::int AS images
+      FROM public.participants p JOIN public.submissions s ON s.participant_id=p.id
+      JOIN public.rounds r ON s.round_id=r.id JOIN public.submission_images i ON i.submission_id=s.id
+      WHERE p.public_id=$1 AND s.status='SUBMITTED' GROUP BY r.number ORDER BY r.number`, [member.publicId]);
+    assert.deepEqual(rows.rows, [{ number: 1, completed: 2, images: 4 }, { number: 2, completed: 1, images: 2 }]);
+    instant = boundary + 120_000;
+    assert.equal((await json("member-status", { whatsapp: phone, returningCode: member.returningCode })).status, 409);
+  });
 });
 
 test("adapter works with flexible demo mode for varied fictional participant details while enforcing weekly limits and fictional WhatsApp range", async (t) => {

@@ -28,3 +28,23 @@ The isolated Sydney registration and photo cloud tests passed and the temporary 
 - **Ignore coverage.** Added targeted exclusions for common AWS and SSH credential paths, local secrets, exports and private artifacts. Git probes verified the exclusions and preserved both environment templates and the Prisma schema and migration SQL. Keep arbitrary secret files outside the checkout.
 - **Local database guard.** Server startup uses the canonicalized connection string from `backend/src/local-registration-db.ts` in local registration mode. Tests using the installed driver confirm that URL query overrides are rejected and inherited connection defaults cannot redirect the localhost configuration. The public route remains disabled.
 - **Private operator deadline (P2).** The private entry point now fails startup without a future approved UTC deadline and rejects authenticated requests at that deadline or later. It checks again after parsing to prevent a late body from reaching the database. The cloud test remains pending.
+
+## Phase 05 admin integration limits
+
+The integrated admin workspace uses protected sessions and a dedicated read-only role. The single-process session store drops sessions on restart. The disposable verification substituted S3 transport and did not exercise the actual EC2 role, RDS connectivity or private admin tunnel. A scheduler, judging and tie rules, and winner publication are pending product approval. Ayyappan's module is optional.
+
+
+## 2026-12-04 — Shared demonstration blockers
+
+The Stage E deadline elapsed before the interrupted password reset and authenticated cloud admin inspection could be verified. EC2 confirms neither private port is listening and the health-only baseline is active. Earlier demo records and objects are outside scope for deletion. The next isolated release requires owner-side masked DBA reactivation and a fresh admin verifier. The EC2 IAM role currently cannot read the bucket-level Public Access Block setting. Use the prior console verification or have the bucket owner recheck it. No company-approved HTTPS path or independently verified link exists yet. Production round boundaries, returning identity verification and public submissions remain separately gated.
+
+
+Local verification left one stopped disposable PostgreSQL fixture directory at `C:\Users\admin\AppData\Local\Temp\rio-admin-browser-SMXhpU`. Automatic removal was blocked by terminal policy. It belongs to the local browser test, not RIO's local or RDS databases. No process is using it after `pg_ctl -m fast -w stop`.
+
+
+For the restored laptop-only Sydney run, the old Stage E lockout and expired verifier were superseded by the new isolated verifier. The remaining admin verification requires operator sign-in at `http://localhost:3001/login`. Live registration and the matching RDS/S3 content checks passed, both apps remain up, and unsigned image access was denied. No external HTTPS links are required.
+
+
+## 2026-12-05 — Permanent admin deployment blockers
+
+A read-only EC2 inspection found no HTTPS listener on port 443 and no installed permanent admin service. Still required are an approved gateway hostname and ingress, durable masked AWS credentials and permission verification, service cutover and a live cross-environment smoke check after manual Vercel deployment. The current I/O limits are documented in [[15-Deployment-Plan]].

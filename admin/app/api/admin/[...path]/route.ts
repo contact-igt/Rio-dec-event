@@ -1,0 +1,63 @@
+import { type NextRequest } from "next/server";
+import { adminCookie, adminUpstream } from "../../../../lib/server-api";
+
+type Context = { params: Promise<{ path: string[] }> };
+const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
+const adminId = /^RIO-(?:DEMO-)?[a-f0-9-]{36}$/i;
+
+function allowed(path: string[], method: string) {
+  const [group, id, images, kind] = path;
+  if (method === "POST") return path.length === 2 && group === "auth" && (id === "login" || id === "logout");
+  if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);
+  if (path.length === 2) return (group === "auth" && id === "me") || (["participants", "submissions"].includes(group) && adminId.test(id));
+  return path.length === 4 && group === "submissions" && adminId.test(id) && images === "images" &&
+    (kind === "MAIN" || kind === "VERIFICATION");
+}
+
+async function proxy(request: NextRequest, context: Context) {
+  const { path } = await context.params;
+  if (!allowed(path, request.method)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
+  try {
+    const upstream = adminUpstream();
+    if (upstream.siteOrigin && request.method === "POST" &&
+        (request.headers.get("origin") !== upstream.siteOrigin ||
+          (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin"))) {
+      return Response.json({ code: "ORIGIN_NOT_ALLOWED" }, { status: 403, headers });
+    }
+    const forward = new Headers();
+    if (upstream.authorization) forward.set("authorization", upstream.authorization);
+    const cookie = adminCookie(request.cookies.get("rio_admin_session")?.value);
+    if (cookie) forward.set("cookie", cookie);
+    for (const name of ["origin", "sec-fetch-site", "content-type"]) {
+      const value = request.headers.get(name);
+      if (value) forward.set(name, value);
+    }
+    const init: RequestInit & { duplex?: "half" } = {
+      method: request.method, headers: forward, cache: "no-store", redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    };
+    if (request.method === "POST" && request.body) { init.body = request.body; init.duplex = "half"; }
+    const query = path.length === 4 ? "" : request.nextUrl.search;
+    const response = await fetch(`${upstream.base}/${path.map(encodeURIComponent).join("/")}${query}`, init);
+    const outgoing = new Headers(headers);
+    const type = response.headers.get("content-type");
+    if (type) outgoing.set("content-type", type);
+    for (const cookie of response.headers.getSetCookie()) outgoing.append("set-cookie", cookie);
+    const retry = response.headers.get("retry-after");
+    if (retry) outgoing.set("retry-after", retry);
+    if (response.status === 302 && path.length === 4) {
+      const location = new URL(response.headers.get("location") ?? "");
+      if (location.origin !== "https://rio-kolam-submissions-dev-sydney.s3.ap-southeast-2.amazonaws.com" ||
+          !location.pathname.startsWith("/private-photo-tests/") || !location.searchParams.has("X-Amz-Signature")) {
+        return Response.json({ code: "ADMIN_UNAVAILABLE" }, { status: 503, headers });
+      }
+      outgoing.set("location", location.href);
+    }
+    return new Response(response.body, { status: response.status, headers: outgoing });
+  } catch {
+    return Response.json({ code: "ADMIN_UNAVAILABLE" }, { status: 503, headers });
+  }
+}
+
+export const GET = proxy;
+export const POST = proxy;

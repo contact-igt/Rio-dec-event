@@ -1,0 +1,36 @@
+export type ImageKind = "MAIN" | "VERIFICATION";
+export type Round = {
+  number: number; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
+  _count: { submissions: number };
+};
+export type Person = {
+  publicId: string; name: string; age: number; whatsapp: string; email: string | null; locality: string; createdAt: string;
+  _count: { submissions: number };
+};
+export type PersonDetail = Person & { relationName: string; address: string; consentAt: string };
+export type Entry = {
+  publicId: string; participant: { publicId: string; name: string }; round: { number: number }; slot: number;
+  submittedAt: string; status: "SUBMITTED"; images: { kind: ImageKind }[];
+};
+export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDetail; previous: string | null; next: string | null };
+export type ParticipantDetail = PersonDetail & {
+  submissions: Entry[]; page: number; limit: number;
+  weeks: { week: number; completed: number; remaining: number | null }[];
+};
+export type Page<T> = { rows: T[]; total: number; page: number; limit: number };
+export type Dashboard = { participants: number; submissions: number; rounds: Round[]; recent: Entry[]; currentRound: number | null };
+
+export class AdminError extends Error {
+  constructor(readonly status: number) { super("Admin request failed"); }
+}
+
+export async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch("/api/admin" + path, { cache: "no-store", ...init });
+  if (!response.ok) throw new AdminError(response.status);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+const date = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const timestamp = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+export const shortDate = (value: string) => date.format(new Date(value));
+export const dateTime = (value: string) => timestamp.format(new Date(value));

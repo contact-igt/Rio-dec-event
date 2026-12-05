@@ -20,7 +20,7 @@ Mobile and desktop layouts, CTA navigation, accessible form labels, local previe
 Update progress, append development log and record any issues. Mark completed implementation as Implemented — Awaiting Review. Stop after this task.
 
 ## Current campaign brief and restrictions
-Build the RIO Margazhi Kolam Competition 2026 landing page for RIO Children's Hospital, with a December 16, 2026 launch and four weekly rounds. Use the actual hospital brand and a distinct implementation informed by the Prenatal Yoga reference layout. See [[07-UI-UX-Requirements]], [[09-Competition-Rules]], and [[14-Testing-Plan]]. Registration and returning submission are local previews. The WhatsApp number is the only contact-number field in Phase 02. Enforce age 18 minimum with no upper limit while the proposed age 60 cap awaits confirmation. Show prizes and schedule placeholders, keep unconfirmed sponsor and previous photographs hidden, and omit unpublished legal links. Do not publish the unfinished form or modify the hospital site.
+Build the RIO Margazhi Kolam Competition 2026 landing page for RIO Children's Hospital, with a December 16, 2026 launch and three weekly rounds. Use the actual hospital brand and a distinct implementation informed by the Prenatal Yoga reference layout. See [[07-UI-UX-Requirements]], [[09-Competition-Rules]], and [[14-Testing-Plan]]. Registration and returning submission are local previews. The WhatsApp number is the only contact-number field in Phase 02. Enforce ages 18 through 60 inclusive. Show prizes and schedule placeholders, keep unconfirmed sponsor and previous photographs hidden, and omit unpublished legal links. Do not publish the unfinished form or modify the hospital site.
 
 ## Approved local redesign
 

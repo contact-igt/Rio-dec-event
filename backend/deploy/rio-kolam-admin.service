@@ -1,0 +1,33 @@
+[Unit]
+Description=RIO read-only admin API
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=rio-kolam-admin-service
+Group=rio-kolam-admin-service
+WorkingDirectory=/opt/rio-kolam/admin-current
+EnvironmentFile=/etc/rio-kolam/admin-live/service.env
+LoadCredential=account:/etc/rio-kolam/admin-live/account.json
+LoadCredential=db-password:/etc/rio-kolam/admin-live/db-password
+LoadCredential=proxy-token:/etc/rio-kolam/admin-live/proxy-token
+Environment=RIO_ADMIN_ACCOUNT_FILE=/run/rio-kolam-admin/account.json
+Environment=RIO_ADMIN_DB_PASSWORD_FILE=%d/db-password
+Environment=RIO_ADMIN_PROXY_TOKEN_FILE=%d/proxy-token
+RuntimeDirectory=rio-kolam-admin
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/install -m 0600 %d/account /run/rio-kolam-admin/account.json
+ExecStart=/usr/bin/node dist/admin-server.js
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

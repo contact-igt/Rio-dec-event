@@ -25,11 +25,17 @@ const textFields = {
 } as const;
 const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible"]);
 
-function normalizeWhatsApp(value: unknown) {
+export function normalizeWhatsApp(value: unknown) {
   if (typeof value !== "string" || value.length > 40) return null;
   const digits = value.trim().replace(/[\s()-]/g, "");
   const international = /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
   return /^\+[1-9]\d{7,14}$/.test(international) ? international : null;
+}
+
+export function normalizePrivateDemoMobile(value: unknown, indianMobiles: boolean) {
+  const normalized = normalizeWhatsApp(value);
+  const pattern = indianMobiles ? /^\+91[6-9]\d{9}$/ : /^\+120255501\d{2}$/;
+  return normalized && pattern.test(normalized) ? normalized : null;
 }
 
 export function registrationRouter(
@@ -90,8 +96,8 @@ export function registrationRouter(
     const locality = requiredText("locality");
     const address = requiredText("address");
     const age = input.age;
-    const validAge = typeof age === "number" && Number.isInteger(age) && age >= 18 && age <= 2_147_483_647;
-    if (!validAge) fields.age = "Enter a whole-number age of 18 or above.";
+    const validAge = typeof age === "number" && Number.isInteger(age) && age >= 18 && age <= 60;
+    if (!validAge) fields.age = "Enter a whole-number age from 18 to 60.";
     const whatsapp = normalizeWhatsApp(input.whatsapp);
     if (!whatsapp) fields.whatsapp = "Enter a 10-digit Indian number or an international number with its + country code.";
     const email = typeof input.email === "string" ? input.email.trim() : "";

@@ -1,0 +1,49 @@
+"use client";
+
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { DataState, PrivatePhoto, useAdminData } from "./live";
+import { PageHeading, Status } from "./ui";
+import { dateTime, type EntryDetail as Entry, type ImageKind } from "../lib/api";
+
+const photoKinds: ImageKind[] = ["MAIN", "VERIFICATION"];
+
+export function EntryDetail({ id }: { id: string }) {
+  const { data: entry, error, refresh } = useAdminData<Entry>(`/submissions/${id}`);
+  const person = entry?.participant;
+  return <>
+    <Link className="text-link back-link" href="/gallery"><ArrowLeft size={17} /> Back to gallery</Link>
+    <PageHeading title={id} action={entry && <Status value="Submitted" />}>
+      {entry && person ? `${person.name} · Week ${entry.round.number} · Slot ${entry.slot}` : "Entry details"}
+    </PageHeading>
+    {!entry || !person ? <DataState error={error} retry={refresh} /> : <div className="review-layout">
+      <section className="panel inset">
+        <h2>Submission photos</h2>
+        <div className="review-photos">{photoKinds.map((kind) => <figure key={kind}>
+          <PrivatePhoto id={entry.publicId} kind={kind} available={entry.images.some((image) => image.kind === kind)} enlarge />
+          <figcaption>{kind === "MAIN" ? "Kolam photo" : "Participant verification photo"}</figcaption>
+        </figure>)}</div>
+      </section>
+      <div className="stack">
+        <section className="panel inset"><h2>Entry details</h2><dl className="detail-grid compact">
+          <div><dt>Participant</dt><dd>{person.name}</dd></div><div><dt>Participant ID</dt><dd>{person.publicId}</dd></div>
+          <div><dt>Week and slot</dt><dd>Week {entry.round.number}, slot {entry.slot}</dd></div>
+          <div><dt>Submitted (IST)</dt><dd>{dateTime(entry.submittedAt)}</dd></div>
+          <div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>
+          <div><dt>Locality</dt><dd>{person.locality}</dd></div>
+        </dl></section>
+        <section className="panel inset"><h2>Manual review</h2>
+          <p className="muted small">Scoring and review storage are pending approval.</p>
+          <fieldset className="form-stack" disabled>
+            <label>Marks <input type="number" /></label><label>Remarks <textarea rows={3} /></label>
+            <button className="button button--primary">Save review</button>
+          </fieldset>
+        </section>
+      </div>
+    </div>}
+    {entry && <div className="entry-navigation">
+      {entry.previous && <Link className="button button--secondary" href={`/gallery/${entry.previous}`}><ArrowLeft size={16} /> Previous entry</Link>}
+      {entry.next && <Link className="button button--secondary" href={`/gallery/${entry.next}`}>Next entry <ArrowRight size={16} /></Link>}
+    </div>}
+  </>;
+}

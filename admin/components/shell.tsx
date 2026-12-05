@@ -1,0 +1,75 @@
+"use client";
+
+import { CalendarDays, ChevronRight, House, Images, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, Trophy, Users, ChartNoAxesColumnIncreasing } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { adminRequest } from "../lib/api";
+import { Brand, Modal } from "./ui";
+
+const navigation = [
+  { href: "/dashboard", name: "Dashboard", icon: House },
+  { href: "/participants", name: "Participants", icon: Users },
+  { href: "/gallery", name: "Gallery & Judging", icon: Images },
+  { href: "/rankings", name: "Rankings", icon: ChartNoAxesColumnIncreasing },
+  { href: "/winners", name: "Winners", icon: Trophy },
+  { href: "/rounds", name: "Rounds & Schedule", icon: CalendarDays },
+  { href: "/settings", name: "Settings", icon: Settings },
+];
+
+function MenuLinks({ pathname, signOut, onNavigate }: { pathname: string; signOut(): void; onNavigate?: () => void }) {
+  return <nav className="sidebar-nav" aria-label="Admin navigation">
+    {navigation.map(({ href, name, icon: Icon }, index) => {
+      const active = pathname === href || pathname.startsWith(href + "/");
+      return <Link className={`nav-link${index === 6 ? " nav-link--settings" : ""}`} aria-current={active ? "page" : undefined}
+        key={href} href={href} onClick={onNavigate} title={name}><Icon size={20} aria-hidden /><span>{name}</span></Link>;
+    })}
+    <button type="button" className="nav-link" onClick={signOut} title="Logout"><LogOut size={20} aria-hidden /><span>Logout</span></button>
+  </nav>;
+}
+
+export function Shell({ children, email }: { children: ReactNode; email: string }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
+  const active = navigation.find((item) => pathname === item.href || pathname.startsWith(item.href + "/"));
+  async function signOut() {
+    try {
+      await adminRequest("/auth/logout", { method: "POST" });
+      router.replace("/login");
+      router.refresh();
+    } catch { setLogoutError(true); }
+  }
+  return <div className={`shell${collapsed ? " shell--collapsed" : ""}`}>
+    <a className="skip-link" href="#main">Skip to content</a>
+    <aside className="sidebar">
+      <Link href="/dashboard" className="sidebar-logo" aria-label="RIO Admin dashboard"><Brand /></Link>
+      <div className="sidebar-title">Margazhi Kolam<br /><span>Competition 2026</span></div>
+      <MenuLinks pathname={pathname} signOut={signOut} />
+      <button type="button" className="nav-link collapse-button" onClick={() => setCollapsed(!collapsed)}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+        {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}<span>Collapse sidebar</span>
+      </button>
+    </aside>
+    <div className="shell-content">
+      <header className="topbar">
+        <div className="breadcrumb">
+          <button className="icon-button mobile-menu" type="button" aria-label="Open navigation" onClick={() => setDrawer(true)}><Menu size={21} /></button>
+          <span className="breadcrumb-root">Admin workspace</span><ChevronRight size={14} aria-hidden />
+          <strong>{active?.name ?? "Administration"}</strong>
+        </div>
+        <div className="topbar-side">
+          <Link href="/settings" className="profile-link" aria-label="Admin profile settings">
+            <span className="avatar">{email.slice(0, 1).toUpperCase()}</span><span>{email}</span>
+          </Link>
+        </div>
+      </header>
+      <main id="main" className="main" tabIndex={-1}>{logoutError && <p className="field-error" role="alert">Could not sign out. Try again.</p>}{children}</main>
+    </div>
+    {drawer && <Modal title="Admin navigation" onClose={() => setDrawer(false)} className="nav-drawer">
+      <MenuLinks pathname={pathname} signOut={() => { setDrawer(false); void signOut(); }} onNavigate={() => setDrawer(false)} />
+    </Modal>}
+  </div>;
+}
