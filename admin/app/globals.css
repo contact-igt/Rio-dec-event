@@ -219,6 +219,8 @@ select { padding-right: 8px; }
 .login-card .button { margin-top: 11px; }
 .field-icon { display: flex; gap: 8px; align-items: center; min-width: 0; border: 1px solid #ccd1e5; color: var(--navy); border-radius: 7px; padding-inline: 9px 4px; }
 .field-icon .icon-button { min-height: 33px; width: 33px; flex-basis: 33px; border-color: transparent; }
+.judge-password-field { display: grid; gap: 4px; min-width: 0; }
+.form-stack .field-icon input { border: 0; padding: 0; }
 .login-photo { min-height: 100%; position: relative; background: #777c9b; }
 .login-photo img { object-position: 56% center; }
 

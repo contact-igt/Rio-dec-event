@@ -141,3 +141,8 @@ The user authorized the sequential ID correction, non-destructive migration prep
 ## 2026-12-05 — Registration and independent judging workflow
 
 The user authorized implementation and verification of the short submission IDs, restricted live integration, separate admin and judge roles, judge account management, independent scoring and weekly average and highest-entry reporting. Existing live database migration and DBA access gates still apply. The user confirmed ingress had been saved and will configure and deploy Vercel manually. Public registration, final winners, result publication, AI, certificates, notification features and purchases remain outside scope.
+
+
+## 2026-12-07 -- Client judge form and score-scale changes
+
+The user approved independent password visibility controls, ten-point score entry and display, local verification, and delivery to feature/admin-panel. Status is **Implemented — Awaiting Review**. Hosted backend deployment and database changes are outside this release.

@@ -143,3 +143,8 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-05 — Short entries, judges and independent scoring
 
 **Implemented — Awaiting Review locally.** Registration and gallery show short entry references with legacy paths preserved. The existing admin app supports separate judge login, judge management, protected assigned-round reads, draft and finalized scoring, audit history, provisional/final averages and the highest final entry per participant/week. The scoring database role stays separate. The standalone fixture profile still works. Tests and builds passed. Trusted EC2 HTTPS and renewal passed. Hosted API readiness remains pending the Vercel origins, migrations, dedicated roles and controlled live acceptance described in [[15-Deployment-Plan]].
+
+
+## 2026-12-07 -- Judge password controls and ten-point scores
+
+**Implemented — Awaiting Review.** Create Judge and Reset Password now have independent masked-by-default visibility controls. Judge entry, criteria, individual totals and averages render out of 10. Verified all valid increments round-trip to existing integer points. Admin lint, typecheck, build and five tests passed. All 36 backend tests and desktop/mobile browser checks passed. A manual admin frontend deployment remains pending.

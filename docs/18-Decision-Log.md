@@ -238,3 +238,8 @@ Use a PostgreSQL bigint sequence and keep UUID primary keys. Allocate existing r
 ## 2026-12-05 — Independent score and short entry references
 
 Use existing participant, round and slot uniqueness for short entry references while preserving existing idempotency and storage identifiers. Maintain one separate judging database connection. Reuse the existing admin authentication service and give judges distinct password accounts and sessions. Require the roster to be fixed after the first saved review. An entry can show a provisional average from finalized scores and becomes final only after all required judges finalize. Highlight each highest final entry while keeping tied entries visible for later review.
+
+
+## 2026-12-07 -- Preserve the judging storage scale
+
+Present and accept scores out of 10 in tenths. The admin frontend converts at the existing API boundary. Historical 63 points appear as 6.3/10 and an entered 0.1 is stored as one point. Keep integer storage, revisions, server-side limits and exact ranking comparisons to preserve order and ties. No score backfill or database migration is required.

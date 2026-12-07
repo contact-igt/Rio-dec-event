@@ -6,8 +6,8 @@ Women aged 18 to 60 inclusive. Three configurable weekly rounds begin with the c
 
 Entries must be original handmade Kolams. AI-generated images, another person's Kolam, and religious deity designs are not accepted. Social awareness and healthcare themes are encouraged. Include one clear photo showing the entire Kolam with the participant's name written below it and a second photo showing the participant with the same Kolam. Collect prizes in person at an approved RIO hospital unit. GPay and NEFT payments are unavailable. Final terms and the required collection documents are pending.
 
-## 2026-12-05 — Independent manual scoring
+## 2026-12-07 — Independent manual scoring
 
-Judge each entry independently. Award up to 25 marks for creativity and originality, 25 for precision and neatness, 20 for symmetry and balance, 15 for complexity and skill, and 15 for overall visual appeal. The total is 100. Traditional black-and-white entries can earn full marks.
+Judge each entry independently. Award up to 2.5 marks for creativity and originality, 2.5 for precision and neatness, 2 for symmetry and balance, 1.5 for complexity and skill, and 1.5 for overall visual appeal. Enter criterion marks in increments of 0.1 for a total out of 10. Traditional black-and-white entries can earn full marks.
 
 The required roster stays fixed once scoring starts. Average the completed required scores without counting missing marks as zero. A result remains provisional until all required judges finalize. Compare finalized eligible entries for the same participant and competition week. Keep separate scores for both entries and flag tied highest averages for review. Final winner selection, publication and AI ranking remain pending.

@@ -44,3 +44,8 @@ The meeting requested creation of multiple judge accounts by authorized administ
 ## 2026-12-05 — Role-based admin and judge workflow
 
 The same admin application contains Judge Management, separate judge login, assigned-round Members and Gallery, review progress and Scoring. The server restricts pages and APIs by role, filters assigned rounds and omits participant contacts from judge reads. Admins manage accounts and rosters and see individual criteria, comments and averages. Judges edit only their own drafts and finalize independently. The standalone fixture mode remains available. RDS migration, hosted permissions and live cutover are pending their approval.
+
+
+## 2026-12-07 -- Ten-point judge scoring and password visibility
+
+Create Judge and Reset Password each start with both password fields masked. Use the eye button beside each field to reveal or hide only that field. Judge criteria, totals, submission details, and weekly averages use the ten-point scale. The admin frontend continues to use the existing integer-point API. Deploy the admin frontend only to apply the change.

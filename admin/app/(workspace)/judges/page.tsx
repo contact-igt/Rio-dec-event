@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
 import { Modal, PageHeading } from "../../../components/ui";
 import { AdminError, adminRequest, type Round } from "../../../lib/api";
+import { formatJudgingScore } from "../../../lib/judging-scale";
 
 type Judge = { id: string; name: string; email: string; active: boolean };
 type Week = { locked: boolean; judgeIds: string[]; rows: { publicId: string; submissionId?: string; participantId: string;
@@ -14,6 +16,19 @@ async function post(path: string, payload: object) {
   return adminRequest(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
 }
 
+function JudgePasswordField({ label, name }: { label: string; name: "password" | "confirmPassword" }) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  return <div className="judge-password-field">
+    <label htmlFor={id}>{label}</label>
+    <div className="field-icon">
+      <input id={id} name={name} type={visible ? "text" : "password"} minLength={14} maxLength={256} required autoComplete="new-password" />
+      <button type="button" className="icon-button" aria-controls={id} aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
+        onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}</button>
+    </div>
+  </div>;
+}
+
 export default function Judges() {
   const judges = useAdminData<{ rows: Judge[] }>("/judges");
   const rounds = useAdminData<{ rows: Round[]; currentRound: number | null }>("/rounds");
@@ -21,6 +36,7 @@ export default function Judges() {
   const week = selected ?? rounds.data?.currentRound ?? rounds.data?.rows[0]?.number;
   const assignment = useAdminData<Week>(week ? `/judging/weeks/${week}` : null);
   const [reset, setReset] = useState<Judge>();
+  const [passwordFieldsVersion, setPasswordFieldsVersion] = useState(0);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -44,10 +60,13 @@ export default function Judges() {
     if (password !== confirmPassword) { setError("The passwords do not match."); return; }
     void action(() => reset ? post(`/judges/${reset.id}`, { action: "password", password, confirmPassword }) : post("/judges", {
       name: values.get("name"), email: values.get("email"), password, confirmPassword, active: values.has("active"),
-    }), () => { form.reset(); setReset(undefined); judges.refresh(); }, reset ? "Password reset. Previous judge sessions have ended." : "Judge created.");
+    }), () => {
+      form.reset();
+      if (!reset) setPasswordFieldsVersion((version) => version + 1);
+      setReset(undefined);
+      judges.refresh();
+    }, reset ? "Password reset. Previous judge sessions have ended." : "Judge created.");
   }
-  const passwordFields = <><label>Initial password<input name="password" type="password" minLength={14} maxLength={256} required autoComplete="new-password" /></label>
-    <label>Confirm password<input name="confirmPassword" type="password" minLength={14} maxLength={256} required autoComplete="new-password" /></label></>;
 
   return <>
     <PageHeading title="Judges">Manage individual accounts, weekly assignments and scoring progress.</PageHeading>
@@ -56,7 +75,8 @@ export default function Judges() {
       <form method="post" action="/api/admin/judges" className="form-stack" onSubmit={saveJudge}>
         <label>Judge name<input name="name" required maxLength={120} /></label>
         <label>Email address<input name="email" type="email" required maxLength={254} /></label>
-        {passwordFields}
+        <JudgePasswordField key={`initial-${passwordFieldsVersion}`} label="Initial password" name="password" />
+        <JudgePasswordField key={`confirm-${passwordFieldsVersion}`} label="Confirm password" name="confirmPassword" />
         <label className="check-row"><input name="active" type="checkbox" defaultChecked /> Active account</label>
         <button className="button button--primary" disabled={pending}>Create judge</button>
       </form>
@@ -88,14 +108,16 @@ export default function Judges() {
           <table><thead><tr><th>Registration ID</th><th>Submission ID</th><th>Completed</th><th>Pending</th><th>Average</th><th>Status</th></tr></thead>
             <tbody>{assignment.data.rows.map((entry) => <tr key={entry.publicId}><th scope="row">{entry.participantId}</th>
               <td><Link className="text-link" href={`/gallery/${entry.submissionId ?? entry.publicId}`}>{entry.submissionId ?? entry.publicId}</Link></td>
-              <td>{entry.completed}</td><td>{entry.pending}</td><td>{entry.average?.toFixed(2) ?? "—"}</td>
+              <td>{entry.completed}</td><td>{entry.pending}</td><td>{entry.average == null ? "—" : formatJudgingScore(entry.average)}</td>
               <td>{entry.status.toLowerCase()}{entry.highest ? " · Highest final score" : ""}</td></tr>)}</tbody></table>
         </div>
       </>)}
     </section>
     {reset && <Modal title={`Reset password for ${reset.name}`} onClose={() => setReset(undefined)}>
       <form method="post" action={`/api/admin/judges/${reset.id}`} className="form-stack" onSubmit={saveJudge}>
-        {passwordFields}{error && <p className="field-error" role="alert">{error}</p>}
+        <JudgePasswordField label="New password" name="password" />
+        <JudgePasswordField label="Confirm password" name="confirmPassword" />
+        {error && <p className="field-error" role="alert">{error}</p>}
         <button className="button button--primary" disabled={pending}>Set new password</button>
       </form>
     </Modal>}
