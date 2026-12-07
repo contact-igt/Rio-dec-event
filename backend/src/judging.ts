@@ -3,12 +3,13 @@ import { createAdminAccount, type StaffIdentity } from "./admin-auth.js";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
 
-export const rubric = [
-  { key: "creativity", label: "Creativity and Originality", maximum: 25 },
-  { key: "precision", label: "Precision and Neatness", maximum: 25 },
-  { key: "symmetry", label: "Symmetry and Balance", maximum: 20 },
-  { key: "skill", label: "Complexity and Skill", maximum: 15 },
-  { key: "appeal", label: "Overall Visual Appeal", maximum: 15 },
+const scale = "weighted-tenths-v1";
+const rubric = [
+  { key: "creativity", label: "Creativity and Originality", weight: 25 },
+  { key: "precision", label: "Precision and Neatness", weight: 25 },
+  { key: "symmetry", label: "Symmetry and Balance", weight: 20 },
+  { key: "skill", label: "Complexity and Skill", weight: 15 },
+  { key: "appeal", label: "Overall Visual Appeal", weight: 15 },
 ] as const;
 
 const judgeSelect = { id: true, name: true, email: true, active: true } as const;
@@ -58,23 +59,40 @@ async function lockWeek(db: Prisma.TransactionClient, roundId: string) {
 
 function scoreInput(input: unknown) {
   if (!input || typeof input !== "object") return undefined;
-  const { marks, comments, finalize, version } = input as Record<string, unknown>;
-  if (!marks || typeof marks !== "object" || Array.isArray(marks) || Object.keys(marks).length !== rubric.length ||
+  const { scale: inputScale, marks, comments, finalize, version } = input as Record<string, unknown>;
+  if (inputScale !== scale || !marks || typeof marks !== "object" || Array.isArray(marks) || Object.keys(marks).length !== rubric.length ||
       typeof comments !== "string" || comments.length > 2000 || comments.includes("\0") || typeof finalize !== "boolean" ||
       typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) return undefined;
-  const values: Record<string, number> = {};
+  const criteria: Record<string, number | null> = {};
+  let weighted = 0;
   for (const criterion of rubric) {
     const value = (marks as Record<string, unknown>)[criterion.key];
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > criterion.maximum) return undefined;
-    values[criterion.key] = value;
+    if (value === null && !finalize) {
+      criteria[criterion.key] = null;
+      continue;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 100) return undefined;
+    criteria[criterion.key] = value;
+    weighted += value * criterion.weight;
   }
-  return { marks: values, comments: comments.trim(), finalize, version, total: Object.values(values).reduce((a, b) => a + b, 0) };
+  return { marks: { scale, criteria }, comments: comments.trim(), finalize, version,
+    total: new Prisma.Decimal(weighted).div(100) };
 }
 
-function scoreSummary(required: number, scores: { total: number; finalizedAt: Date | null }[]) {
+function displayScore({ marks, total, ...rest }: Prisma.JudgeScoreGetPayload<{ select: typeof scoreSelect }>) {
+  const stored = marks as Record<string, Prisma.JsonValue>;
+  const weighted = stored.scale === scale;
+  const criteria = weighted ? stored.criteria as Record<string, Prisma.JsonValue> : stored;
+  return { ...rest, legacy: !weighted, total: total.div(10).toNumber(), marks: Object.fromEntries(rubric.map(({ key, weight }) => {
+    const mark = criteria[key];
+    return [key, typeof mark === "number" ? weighted ? mark / 10 : mark * 10 / weight : null];
+  })) };
+}
+
+function scoreSummary(required: number, scores: { total: Prisma.Decimal; finalizedAt: Date | null }[]) {
   const finalized = scores.filter(({ finalizedAt }) => finalizedAt !== null);
-  const sum = finalized.reduce((total, score) => total + score.total, 0);
-  const average = finalized.length ? Math.round(sum * 100 / finalized.length) / 100 : null;
+  const sum = finalized.reduce((total, score) => total + score.total.mul(100).toNumber(), 0);
+  const average = finalized.length ? sum / (finalized.length * 1000) : null;
   return { required, completed: finalized.length, pending: required - finalized.length, average,
     status: required === 0 ? "UNASSIGNED" : finalized.length === required ? "FINAL" : "PROVISIONAL",
     sum };
@@ -150,7 +168,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string) {
       participantId: entry.participant.publicId, ...scoreSummary(count, entry.judgeScores) }));
     const best = new Map<string, number>();
     for (const entry of scores) if (entry.status === "FINAL") best.set(entry.participantId, Math.max(best.get(entry.participantId) ?? -1, entry.sum));
-    return response.json({ locked: Boolean(week?.lockedAt), judgeIds: week?.assignments.map(({ judgeId }) => judgeId) ?? [],
+    return response.json({ scale, locked: Boolean(week?.lockedAt), judgeIds: week?.assignments.map(({ judgeId }) => judgeId) ?? [],
       rows: scores.map(({ sum, ...entry }) => ({ ...entry, highest: entry.status === "FINAL" && best.get(entry.participantId) === sum })) });
   });
 
@@ -165,12 +183,15 @@ export function judgingApi(db: PrismaClient, adminEmail: string) {
         const assigned = await tx.judgingAssignment.findUnique({ where: { roundId_judgeId: { roundId: entry.roundId, judgeId: staff.id } } });
         if (!assigned) throw new JudgingConflict(404, "NOT_FOUND");
         const mine = await tx.judgeScore.findUnique({ where: { submissionId_judgeId: { submissionId: entry.id, judgeId: staff.id } }, select: scoreSelect });
-        return { rubric, mine };
+        return { scale, rubric, mine: mine ? displayScore(mine) : null };
       }
       const roster = await tx.judgingAssignment.findMany({ where: { roundId: entry.roundId }, select: { judgeId: true, judge: { select: { name: true } } } });
       const scores = await tx.judgeScore.findMany({ where: { submissionId: entry.id, judgeId: { in: roster.map((judge) => judge.judgeId) } }, select: scoreSelect });
       const { sum: _sum, ...summary } = scoreSummary(roster.length, scores);
-      return { rubric, summary, judges: roster.map(({ judgeId: id, judge }) => ({ name: judge.name, score: scores.find((score) => score.judgeId === id) ?? null })) };
+      return { scale, rubric, summary, judges: roster.map(({ judgeId: id, judge }) => {
+        const score = scores.find((candidate) => candidate.judgeId === id);
+        return { name: judge.name, score: score ? displayScore(score) : null };
+      }) };
     }, { isolationLevel: "RepeatableRead" });
     return response.json(result);
   });
@@ -192,9 +213,13 @@ export function judgingApi(db: PrismaClient, adminEmail: string) {
         const assigned = await tx.judgingAssignment.findUnique({ where: { roundId_judgeId: { roundId: entry.roundId, judgeId: staff.id } } });
         if (!assigned) throw new JudgingConflict(404, "NOT_FOUND");
         const identity = { submissionId: entry.id, judgeId: staff.id };
-        const previous = await tx.judgeScore.findUnique({ where: { submissionId_judgeId: identity }, select: { id: true, version: true, finalizedAt: true } });
+        const previous = await tx.judgeScore.findUnique({ where: { submissionId_judgeId: identity }, select: { id: true, version: true, finalizedAt: true, marks: true } });
         if (previous?.finalizedAt) throw new JudgingConflict(409, "SCORE_FINALIZED");
         if ((previous?.version ?? 0) !== input.version) throw new JudgingConflict(409, "SCORE_CHANGED");
+        const priorMarks = previous?.marks as Record<string, Prisma.JsonValue> | undefined;
+        if (priorMarks && priorMarks.scale !== scale && rubric.some(({ key }) => input.marks.criteria[key] === null)) {
+          throw new JudgingConflict(422, "LEGACY_MARKS_REQUIRED");
+        }
         const now = new Date();
         await tx.judgingWeek.updateMany({ where: { roundId: entry.roundId, lockedAt: null }, data: { lockedAt: now } });
         const version = input.version + 1;
@@ -205,7 +230,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string) {
           : await tx.judgeScore.create({ data: { ...identity, ...data }, select: { id: true, ...scoreSelect } });
         await tx.judgeScoreRevision.create({ data: { scoreId: saved.id, marks, total, comments, version, finalized: input.finalize }, select: { scoreId: true } });
         const { id: _id, ...result } = saved;
-        return result;
+        return displayScore(result);
       });
       return response.json(score);
     });

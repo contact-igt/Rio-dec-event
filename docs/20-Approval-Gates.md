@@ -151,3 +151,8 @@ The user approved independent password visibility controls, ten-point score entr
 ## 2026-12-07 -- Weighted score precision and tie review
 
 The user requested raw ten-point weighted criteria and documentation of proposed tie-breaking. The required change to the integer totals has been reported before implementation. No database change or hosted migration is authorized by this entry. The tie-breaking policy and winner workflow remain **Pending Approval**.
+
+
+## 2026-12-07 -- Weighted judging correction approved for local implementation
+
+The user approved the scoped precision migration, exact weighted calculations, local migration and verification. Status is **Implemented — Awaiting Review**. Hosted RDS migration, hosted backend rollout, Vercel Production changes, and winner selection remain pending separate approval.

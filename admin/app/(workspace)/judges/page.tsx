@@ -6,10 +6,10 @@ import { useId, useState, type FormEvent } from "react";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
 import { Modal, PageHeading } from "../../../components/ui";
 import { AdminError, adminRequest, type Round } from "../../../lib/api";
-import { formatJudgingScore } from "../../../lib/judging-scale";
+import { formatJudgingScore, judgingScale } from "../../../lib/judging-scale";
 
 type Judge = { id: string; name: string; email: string; active: boolean };
-type Week = { locked: boolean; judgeIds: string[]; rows: { publicId: string; submissionId?: string; participantId: string;
+type Week = { scale?: string; locked: boolean; judgeIds: string[]; rows: { publicId: string; submissionId?: string; participantId: string;
   completed: number; pending: number; average: number | null; status: string; highest: boolean }[] };
 
 async function post(path: string, payload: object) {
@@ -93,7 +93,8 @@ export default function Judges() {
     </section>
     <section className="panel inset"><h2>Weekly judging and scores</h2>
       {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />}
-      {week && (!assignment.data ? <DataState error={assignment.error} retry={assignment.refresh} /> : <>
+      {week && (!assignment.data ? <DataState error={assignment.error} retry={assignment.refresh} />
+        : assignment.data.scale !== judgingScale ? <p role="status">The updated scoring API is unavailable.</p> : <>
         <p>{assignment.data.locked ? "Required judges are locked because scoring has started." : "Choose the required judges before scoring begins."}</p>
         <form method="post" className="form-stack" key={`${week}:${assignment.data.judgeIds.join(",")}`} onSubmit={(event) => {
           event.preventDefault();

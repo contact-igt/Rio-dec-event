@@ -248,3 +248,8 @@ Present and accept scores out of 10 in tenths. The admin frontend converts at th
 ## 2026-12-07 -- Review decision needed for weighted totals
 
 The previously approved ten-point display retained whole-number storage. The new raw ten-point criteria with percentage weights need finer precision. Proposed exact numeric totals in existing storage units and versioned raw marks in JSONB. Preserve historical rows and tie order. Client tie-breaking approval is separate from the schema decision.
+
+
+## 2026-12-07 -- Approved precision migration
+
+The user approved numeric totals in the current storage units, plus a coordinated backend and admin update. The API uses an explicit weighted-tenths-v1 contract. Integer products preserve each score and exact sums rank finalist entries sharing the same required roster. Equal entries stay flagged, and the proposed between-participant tie rules remain pending separate approval.

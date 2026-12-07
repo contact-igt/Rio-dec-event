@@ -615,3 +615,10 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 
 - Reviewed the judging SQL, Prisma models, server inputs and aggregation, and admin score conversion. Ran an exact integer-product check: 0.1 at 25% yields 0.025/10, and 0.1 at 15% yields 0.015/10. Neither fits the existing whole-number columns. Maximum marks resolve exactly to 10/10.
 - Documented the required precision change, historical score and draft safeguards, exact comparison rules and the proposed tie policy. Scoring code, migrations, database contents and hosted services were not changed. Application regression and browser checks await the implementation.
+
+
+## 2026-12-07 -- Exact weighted scoring and local migration
+
+- Added the approved precision migration and applied it to loopback PostgreSQL with a masked local administrator prompt. Verified migration history, both numeric(5,2) columns and unchanged counts of 7 participants, 0 submissions, 0 scores and 0 revisions. Restarted the local admin API and frontend. Port 4000 remained ready.
+- Added a versioned score payload with raw criterion tenths, server-side weights, null for missing draft marks, and full-precision aggregation before formatting. Historical totals and revisions remain intact. The existing finalized-review lock, role and roster checks, optimistic versioning and same-participant equal-entry handling remain enforced.
+- Prisma validation, both type checks and production builds, admin lint, 36 backend tests and five admin tests passed. Disposable PostgreSQL tests exercised pre-migration finalized data, fractional totals, multiple judges, equal entries, missing marks, drafts and locks. Desktop and mobile browser checks verified weighted inputs, exact preview, draft and finalization behavior. Hosted systems and winner logic were not changed.

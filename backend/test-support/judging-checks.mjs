@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -54,6 +54,17 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await call("/submissions/RIO001-W1-01", judgeOne)).status, 404);
   await ok("/judging/weeks/1", admin, { judgeIds: [one.id, two.id] }, 204);
   await ok("/judging/weeks/2", admin, { judgeIds: [one.id] }, 204);
+  const legacyId = randomUUID();
+  const legacyMarks = { creativity: 15, precision: 15, symmetry: 13, skill: 10, appeal: 10 };
+  const legacy = await owner.query(`INSERT INTO public.judge_scores
+      (id,submission_id,judge_id,marks,total,comments,version,finalized_at,updated_at)
+      SELECT $1,s.id,$2,$3,63,'Historical fixture',1,now(),now()
+      FROM public.submissions s JOIN public.participants p ON p.id=s.participant_id JOIN public.rounds r ON r.id=s.round_id
+      WHERE p.public_id='RIO001' AND r.number=2 AND s.slot=1`, [legacyId, one.id, legacyMarks]);
+  assert.equal(legacy.rowCount, 1);
+  await owner.query(`INSERT INTO public.judge_score_revisions (score_id,version,marks,total,comments,finalized)
+    VALUES ($1,1,$2,63,'Historical fixture',true)`, [legacyId, legacyMarks]);
+  await owner.query(await readFile(new URL("../prisma/migrations/20261207000000_weighted_judge_score_precision/migration.sql", import.meta.url), "utf8"));
   const remote = await ok("/participants/RIO001", judgeTwo);
   assert.equal(remote.publicId, "RIO001");
   assert.ok(remote.submissions.every((entry) => entry.round.number === 1));
@@ -65,43 +76,56 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await call("/submissions/RIO001-W1-01/images/VERIFICATION", judgeTwo)).status, 302);
 
   const entry = "/judging/entries/RIO001-W1-01";
-  const marks85 = { creativity: 20, precision: 20, symmetry: 17, skill: 14, appeal: 14 };
-  const marks95 = { creativity: 24, precision: 24, symmetry: 19, skill: 14, appeal: 14 };
-  const save = (marks, version = 0, finalize = true) => ({ marks, comments: "Fictional review", version, finalize });
-  assert.equal((await call(entry, admin, save(marks85))).status, 403);
-  assert.equal((await call(entry, judgeOne, save(marks85), "https://wrong.example.invalid")).status, 403);
-  assert.equal((await call(entry, judgeOne, save({ ...marks85, appeal: 16 }))).status, 422);
-  const attempts = await Promise.all([call(entry, judgeOne, save(marks85, 0, false)), call(entry, judgeOne, save(marks85, 0, false))]);
+  const scale = "weighted-tenths-v1";
+  const firstMarks = { creativity: 1, precision: 0, symmetry: 0, skill: 0, appeal: 0 };
+  const secondMarks = { creativity: 0, precision: 0, symmetry: 0, skill: 1, appeal: 0 };
+  const partial = { ...firstMarks, appeal: null };
+  const save = (marks, version = 0, finalize = true) => ({ scale, marks, comments: "Fictional review", version, finalize });
+  assert.equal((await call(entry, admin, save(firstMarks))).status, 403);
+  assert.equal((await call(entry, judgeOne, save(firstMarks), "https://wrong.example.invalid")).status, 403);
+  for (const appeal of [null, 101, -1, 1.5, "1"]) {
+    assert.equal((await call(entry, judgeOne, save({ ...firstMarks, appeal }))).status, 422);
+  }
+  assert.equal((await call(entry, judgeOne, { ...save(firstMarks), scale: undefined })).status, 422);
+  const attempts = await Promise.all([call(entry, judgeOne, save(partial, 0, false)), call(entry, judgeOne, save(partial, 0, false))]);
   assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
+  assert.deepEqual((await ok(entry, judgeOne)).mine.marks, { creativity: 0.1, precision: 0, symmetry: 0, skill: 0, appeal: null });
+  assert.equal((await ok(entry, admin)).summary.average, null);
   assert.equal((await call("/judging/weeks/1", admin, { judgeIds: [one.id] })).status, 409);
   const independent = await ok(entry, judgeTwo);
-  assert.deepEqual(Object.keys(independent).sort(), ["mine", "rubric"]);
+  assert.deepEqual(Object.keys(independent).sort(), ["mine", "rubric", "scale"]);
   assert.equal(independent.mine, null);
-  assert.equal((await ok(entry, judgeOne, save(marks85, 1))).total, 85);
+  assert.equal((await ok(entry, judgeOne, save(firstMarks, 1))).total, 0.025);
   const provisional = (await ok(entry, admin)).summary;
-  assert.deepEqual(provisional, { required: 2, completed: 1, pending: 1, average: 85, status: "PROVISIONAL" });
-  assert.equal((await ok(entry, judgeTwo, save(marks95))).total, 95);
-  assert.deepEqual((await ok(entry, admin)).summary, { required: 2, completed: 2, pending: 0, average: 90, status: "FINAL" });
-  assert.equal((await call(entry, judgeOne, save(marks95, 2))).status, 409);
-  assert.equal((await ok("/submissions?review=reviewed", judgeOne)).total, 1);
+  assert.deepEqual(provisional, { required: 2, completed: 1, pending: 1, average: 0.025, status: "PROVISIONAL" });
+  assert.equal((await ok(entry, judgeTwo, save(secondMarks))).total, 0.015);
+  assert.deepEqual((await ok(entry, admin)).summary, { required: 2, completed: 2, pending: 0, average: 0.02, status: "FINAL" });
+  assert.equal((await call(entry, judgeOne, save(secondMarks, 2))).status, 409);
+  assert.equal((await ok("/submissions?review=reviewed", judgeOne)).total, 2);
 
   const entryTwo = "/judging/entries/RIO001-W1-02";
-  const full = { creativity: 25, precision: 25, symmetry: 20, skill: 15, appeal: 15 };
-  await ok(entryTwo, judgeOne, save(full));
-  await ok(entryTwo, judgeTwo, save(marks95));
-  await ok("/judging/entries/RIO001-W2-01", judgeOne, save(marks85));
+  await ok(entryTwo, judgeOne, save({ ...firstMarks, creativity: 0, precision: 1 }));
+  await ok(entryTwo, judgeTwo, save(secondMarks));
   const week = await ok("/judging/weeks/1", admin);
   const related = week.rows.filter(({ participantId }) => participantId === "RIO001");
   assert.equal(related.length, 2);
-  assert.equal(related.find(({ highest }) => highest).submissionId, "RIO001-W1-02");
+  assert.equal(related.filter(({ highest }) => highest).length, 2);
   const otherWeek = await ok("/judging/weeks/2", admin);
-  assert.equal(otherWeek.rows.find(({ highest }) => highest).average, 85);
+  assert.equal(otherWeek.rows.find(({ highest }) => highest).average, 6.3);
+  const historical = (await ok("/judging/entries/RIO001-W2-01", judgeOne)).mine;
+  assert.equal(historical.legacy, true);
+  assert.equal(historical.total, 6.3);
+  assert.equal(historical.marks.skill, 100 / 15);
+  assert.deepEqual((await owner.query("SELECT total, marks FROM public.judge_score_revisions WHERE score_id=$1", [legacyId])).rows[0],
+    { total: "63.00", marks: legacyMarks });
+  assert.equal((await owner.query(`SELECT count(*)::int AS count FROM public.judge_score_revisions
+    WHERE total=0.25 AND marks->'criteria'->>'creativity'='1'`)).rows[0].count, 2);
   assert.equal(Number((await owner.query("SELECT count(*) FROM public.judge_score_revisions")).rows[0].count), 6);
 
   await ok(`/judges/${two.id}`, admin, { action: "status", active: false });
   assert.equal((await call("/auth/me", judgeTwo)).status, 401);
   assert.equal((await call("/auth/judge-login", "", { email: second.email, password })).status, 401);
-  assert.equal((await ok(entry, admin)).summary.average, 90);
+  assert.equal((await ok(entry, admin)).summary.average, 0.02);
   await ok(`/judges/${two.id}`, admin, { action: "status", active: true });
   const previous = await login(second.email, password, true);
   const replacement = randomBytes(24).toString("hex");

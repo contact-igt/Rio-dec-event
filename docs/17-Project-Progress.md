@@ -153,3 +153,8 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-07 -- Raw ten-point weighted scoring
 
 **Blocked pending storage approval.** The requested one-decimal raw criterion marks yield valid totals that the existing integer score and revision columns cannot store exactly. Documented a precision-preserving migration and a separate proposed tie-breaking policy. Existing scoring remains in use.
+
+
+## 2026-12-07 -- Exact weighted scoring implemented locally
+
+**Implemented — Awaiting Review.** The local precision migration and coordinated admin API and frontend are active. All criteria are out of 10 with their approved weights. Local migration verification confirmed seven participants and unchanged submission and scoring counts. Historical scoring preservation and decimal behavior passed disposable PostgreSQL tests. Hosted deployment and tie-breaking remain pending.

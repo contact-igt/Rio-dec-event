@@ -49,3 +49,8 @@ The same admin application contains Judge Management, separate judge login, assi
 ## 2026-12-07 -- Ten-point judge scoring and password visibility
 
 Create Judge and Reset Password each start with both password fields masked. Use the eye button beside each field to reveal or hide only that field. Judge criteria, totals, submission details, and weekly averages use the ten-point scale. The admin frontend continues to use the existing integer-point API. Deploy the admin frontend only to apply the change.
+
+
+## 2026-12-07 -- Weighted judge reviews implemented locally
+
+Judge each criterion from 0 to 10 in 0.1 increments. The form shows the weights and the weighted score. Drafts may have missing marks and finalization requires all five values. Existing finalized scores remain locked and historical totals retain the same value. The local admin and judge services use the weighted-tenths-v1 backend. Hosted deployment requires the coordinated database, backend and frontend runbook.

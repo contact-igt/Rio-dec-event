@@ -119,7 +119,7 @@ model JudgeScore {
   submissionId String               @map("submission_id") @db.Uuid
   judgeId      String               @map("judge_id") @db.Uuid
   marks        Json
-  total        Int
+  total        Decimal              @db.Decimal(5, 2)
   comments     String
   version      Int
   finalizedAt  DateTime?            @map("finalized_at") @db.Timestamptz(3)
@@ -137,7 +137,7 @@ model JudgeScoreRevision {
   scoreId    String     @map("score_id") @db.Uuid
   version    Int
   marks      Json
-  total      Int
+  total      Decimal    @db.Decimal(5, 2)
   comments   String
   finalized  Boolean
   recordedAt DateTime   @default(now()) @map("recorded_at") @db.Timestamptz(3)
