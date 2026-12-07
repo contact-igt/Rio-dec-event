@@ -11,10 +11,13 @@ const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36
 
 function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
+  if (group === "recovery") return (method === "GET" && path.length === 1) ||
+    (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
   if (group === "judges") return path.length === 1 || (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
   if (group === "results") return /^[1-3]$/.test(id) && (path.length === 2 ||
     (method === "GET" && path.length === 4 && images === "certificate" && /^(?:[1-9]|1[0-9]|20)$/.test(kind)));
-  if (group === "judging") return path.length === 3 && ((id === "weeks" && /^[1-3]$/.test(images)) || (id === "entries" && adminId.test(images)));
+  if (group === "judging") return (path.length === 3 && ((id === "weeks" && /^[1-3]$/.test(images)) || (id === "entries" && adminId.test(images)))) ||
+    (method === "POST" && path.length === 4 && id === "entries" && adminId.test(images) && kind === "correction");
   if (method === "POST") return path.length === 2 && group === "auth" && ["login", "judge-login", "logout"].includes(id);
   if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);
   if (path.length === 2) return (group === "auth" && id === "me") || (group === "participants" && participantId.test(id)) ||

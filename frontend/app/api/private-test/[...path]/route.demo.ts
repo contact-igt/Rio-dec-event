@@ -6,7 +6,7 @@ async function proxy(request: Request, { params }: Context) {
   const { path } = await params;
   const [operation] = path;
   const post = request.method === "POST";
-  if (path.length !== 1 || (post ? !["member-status", "registrations", "updates", "certificate"].includes(operation) : operation !== "status")) {
+  if (path.length !== 1 || (post ? !["member-status", "registrations", "updates", "certificate", "recovery"].includes(operation) : operation !== "status")) {
     return new Response(null, { status: 404, headers: demoHeaders });
   }
   try {

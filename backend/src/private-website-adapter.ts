@@ -36,7 +36,7 @@ export type PrivateWebsiteAdapterConfig = {
   staticDir: string;
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
-  hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number };
+  hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean };
 };
 
 type ParsedSubmissionForm = {
@@ -146,7 +146,8 @@ export function resolvePrivateWebsiteAdapterConfiguration(
         Buffer.from(returningKey, "base64url").toString("base64url") !== returningKey || returningKey === operatorToken) {
       throw new Error("Invalid hosted registration credentials");
     }
-    hosted = { gatewayOrigin, token, returningKey, demoDeadline };
+    hosted = { gatewayOrigin, token, returningKey, demoDeadline,
+      recovery: demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true" };
   }
   if (!hosted && demoDeadline !== undefined) throw new Error("Isolated demo requires the hosted adapter");
   if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
@@ -397,11 +398,21 @@ export function createPrivateWebsiteAdapterApp(
     const proof = createHmac("sha256", codeSecret).update(publicId + ":" + phone).digest("base64url");
     return `${publicId}.${proof}`;
   }
-  function authorizedReference(input: unknown, phone: string) {
+  async function returningRequest(operation: "request" | "verify", body: object) {
+    return fetchImpl(`${config.upstreamBaseUrl}/api/returning-codes/${operation}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}` },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(5000), redirect: "error",
+    });
+  }
+  async function authorizedReference(input: unknown, phone: string) {
     if (typeof input !== "string" || input.length > 84) return undefined;
     const [reference, proof, extra] = input.split(".");
     if (extra !== undefined || !isParticipantId(reference) || !/^[a-zA-Z0-9_-]{43}$/.test(proof ?? "")) return undefined;
-    return equalSecret(input, codeFor(reference, phone)) ? reference : undefined;
+    const legacy = equalSecret(input, codeFor(reference, phone));
+    if (!hosted?.recovery) return legacy ? reference : undefined;
+    const response = await returningRequest("verify", { code: input, publicId: reference, whatsapp: phone, legacy });
+    if (response.status !== 204 && response.status !== 401) throw new AdapterError(503, "RECOVERY_UNAVAILABLE", "Could not verify your returning code.");
+    return response.status === 204 ? reference : undefined;
   }
   const requireParticipant = "Check the WhatsApp number and its private returning code.";
   const mobileInputMessage = config.indianMobiles
@@ -496,8 +507,14 @@ export function createPrivateWebsiteAdapterApp(
     response.json({ enabled: true, ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, demoDeadline ?? Infinity)) } : {}),
-      ...(demoDeadline !== undefined ? { demoDeadline } : {}) });
+      ...(demoDeadline !== undefined ? { demoDeadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
   });
+
+  if (hosted?.recovery) app.post("/api/private-test/recovery", requireSameOrigin,
+    express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+      const result = await returningRequest("request", request.body ?? {});
+      return response.sendStatus([202, 429].includes(result.status) ? result.status : 503);
+    });
 
   if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
     express.json({ limit: "1kb", inflate: false }), async (request, response) => {
@@ -506,7 +523,7 @@ export function createPrivateWebsiteAdapterApp(
         return response.status(422).json({ code: "INVALID_PARTICIPANT_INPUT", message: mobileInputMessage });
       }
       const code: unknown = request.body?.returningCode;
-      const reference = code === undefined ? undefined : authorizedReference(code, phone);
+      const reference = code === undefined ? undefined : await authorizedReference(code, phone);
       if (code !== undefined && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
       try {
         const upstream = await memberStatus(phone, reference);
@@ -521,7 +538,7 @@ export function createPrivateWebsiteAdapterApp(
   if (config.participantWorkflow) app.post(["/api/private-test/updates", "/api/private-test/certificate"], requireSameOrigin,
     express.json({ limit: "1kb", inflate: false }), async (request, response) => {
       const phone = normalizeMobile(request.body?.whatsapp);
-      const reference = phone && authorizedReference(request.body?.returningCode, phone);
+      const reference = phone && await authorizedReference(request.body?.returningCode, phone);
       if (!phone || !reference) return response.sendStatus(401);
       const operation = request.path.endsWith("/certificate") ? "certificate" : "updates";
       try {
@@ -673,7 +690,7 @@ export function createPrivateWebsiteAdapterApp(
       const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "");
       if (config.participantWorkflow) {
         const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
-        const reference = phone && authorizedReference(request.get("X-RIO-Participant-Code"), phone);
+        const reference = phone && await authorizedReference(request.get("X-RIO-Participant-Code"), phone);
         if (!phone || !reference) {
           return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
         }

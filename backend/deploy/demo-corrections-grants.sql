@@ -1,0 +1,10 @@
+BEGIN;
+GRANT INSERT (participant_id) ON public.returning_code_requests TO rio_demo_photo_writer;
+GRANT SELECT (participant_id, resolved_at) ON public.returning_code_requests TO rio_demo_photo_writer;
+GRANT SELECT ON public.returning_code_replacements TO rio_demo_photo_writer;
+GRANT SELECT ON public.returning_code_requests TO rio_judging_writer;
+GRANT UPDATE (resolved_at,resolved_by,verification_note) ON public.returning_code_requests TO rio_judging_writer;
+GRANT SELECT (participant_id), INSERT (participant_id,code_hash), UPDATE (code_hash) ON public.returning_code_replacements TO rio_judging_writer;
+GRANT SELECT (score_id,version,reason,finalized,marks,total,comments) ON public.judge_score_revisions TO rio_judging_writer;
+GRANT SELECT, INSERT ON public.published_score_correction_requests TO rio_judging_writer;
+COMMIT;

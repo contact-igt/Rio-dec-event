@@ -8,6 +8,7 @@ import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js"
 import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
 import { participantResults } from "./participant-results.js";
+import { privateReturningCodes } from "./returning-code-recovery.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -114,6 +115,7 @@ export function createPrivateRegistrationApp(
   now = Date.now,
   uploads?: Router,
   results?: Router,
+  recovery?: Router,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -142,6 +144,7 @@ export function createPrivateRegistrationApp(
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
   if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
+  if (recovery) app.use("/api/returning-codes", authenticate, requireActiveWindow, recovery);
   if (demoDeadline !== undefined) {
     app.get("/api/client-demo", authenticate, requireActiveWindow, (_request, response) => {
       response.json({ expiresAt: demoDeadline });
@@ -190,7 +193,8 @@ function start() {
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
     ? participantResults(prisma, config.indianMobiles, undefined, config.demoDeadline !== undefined) : undefined;
-  const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes, results);
+  const recovery = config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true" ? privateReturningCodes(prisma) : undefined;
+  const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes, results, recovery);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });

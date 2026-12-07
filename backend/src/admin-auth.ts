@@ -23,6 +23,11 @@ function derive(password: string, salt: Buffer) {
   });
 }
 
+export async function verifyAdminPassword(account: AdminAccount, password: unknown) {
+  return typeof password === "string" && password.length > 0 && Buffer.byteLength(password) <= 256 &&
+    timingSafeEqual(await derive(password, account.salt), account.hash);
+}
+
 function validDisplayName(name: unknown): name is string {
   return typeof name === "string" && name.length > 0 && name.length <= 120 && name === name.trim() && !/[\x00-\x1f\x7f]/.test(name);
 }

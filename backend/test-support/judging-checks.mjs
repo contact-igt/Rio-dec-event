@@ -9,6 +9,7 @@ import { adminReadOnlyOptions, createAdminApp } from "../src/admin-server.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
 import { participantResults } from "../src/participant-results.ts";
+import { privateReturningCodes } from "../src/returning-code-recovery.ts";
 
 export async function exerciseJudging(t, owner, target) {
   const role = "rio_judging_writer";
@@ -21,7 +22,8 @@ export async function exerciseJudging(t, owner, target) {
   const reader = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_admin_reader", options: adminReadOnlyOptions }) });
   const origin = "http://127.0.0.1:3001";
   const policy = { count: 1, certificates: "winners", publish: true, repeatWinners: "allow" };
-  const app = createAdminApp({ db: reader, judging: writer, account, origin, resultsPolicy: policy, signImage: async ({ kind }) => `https://fixture.example.invalid/${kind}` });
+  const app = createAdminApp({ db: reader, judging: writer, account, origin, resultsPolicy: policy, corrections: true,
+    signImage: async ({ kind }) => `https://fixture.example.invalid/${kind}` });
   const server = app.listen(0, "127.0.0.1");
   t.after(async () => { await new Promise((resolve) => server.close(resolve)); await Promise.all([writer.$disconnect(), reader.$disconnect()]); });
   await once(server, "listening");
@@ -71,6 +73,9 @@ export async function exerciseJudging(t, owner, target) {
   await owner.query(await readFile(new URL("../prisma/migrations/20261207010000_weekly_publication/migration.sql", import.meta.url), "utf8"));
   await owner.query((await readFile(new URL("../deploy/event-results-grants.sql", import.meta.url), "utf8"))
     .replace("rio_admin_live_reader, rio_demo_photo_writer", "rio_admin_reader, rio_private_photo_test"));
+  await owner.query(await readFile(new URL("../prisma/migrations/20261207020000_demo_recovery_and_score_review/migration.sql", import.meta.url), "utf8"));
+  await owner.query((await readFile(new URL("../deploy/demo-corrections-grants.sql", import.meta.url), "utf8"))
+    .replaceAll("rio_demo_photo_writer", "rio_private_photo_test"));
   const remote = await ok("/participants/RIO001", judgeTwo);
   assert.equal(remote.publicId, "RIO001");
   assert.ok(remote.submissions.every((entry) => entry.round.number === 1));
@@ -99,7 +104,7 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await ok(entry, admin)).summary.average, null);
   assert.equal((await call("/judging/weeks/1", admin, { judgeIds: [one.id] })).status, 409);
   const independent = await ok(entry, judgeTwo);
-  assert.deepEqual(Object.keys(independent).sort(), ["mine", "rubric", "scale"]);
+  assert.deepEqual(Object.keys(independent).sort(), ["canEditFinalized", "mine", "rubric", "scale"]);
   assert.equal(independent.mine, null);
   assert.equal((await ok(entry, judgeOne, save(firstMarks, 1))).total, 0.025);
   const provisional = (await ok(entry, admin)).summary;
@@ -108,7 +113,7 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await call("/results/1", judgeOne)).status, 403);
   assert.equal((await ok(entry, judgeTwo, save(secondMarks))).total, 0.015);
   assert.deepEqual((await ok(entry, admin)).summary, { required: 2, completed: 2, pending: 0, average: 0.02, status: "FINAL" });
-  assert.equal((await call(entry, judgeOne, save(secondMarks, 2))).status, 409);
+  assert.equal((await call(entry, judgeOne, save(secondMarks, 2))).status, 422);
   assert.equal((await ok("/submissions?review=reviewed", judgeOne)).total, 2);
 
   const entryTwo = "/judging/entries/RIO001-W1-02";
@@ -165,17 +170,35 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal(draft.state, "DRAFT");
   assert.equal((await call(results, admin, { action: "publish", version: draft.version })).status, 409);
   const approved = await ok(results, admin, { action: "approve", version: draft.version });
+  assert.equal((await ok(entry, judgeOne)).canEditFinalized, true);
+  const revision = { ...save({ ...firstMarks, creativity: 2 }, 2), reason: "Corrected a transcription error." };
+  assert.equal((await ok(entry, judgeOne, revision)).total, 0.05);
+  assert.equal((await ok(entry, admin)).summary.average, 0.0325);
+  assert.equal((await call(results, admin, { action: "publish", version: approved.version })).status, 409);
+  const invalidated = (await ok(results, admin)).publication;
+  assert.equal(invalidated.state, "DRAFT");
+  assert.deepEqual(invalidated.winners, []);
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.judge_score_revisions WHERE reason=$1", [revision.reason])).rows[0].count, 1);
+  const savedAgain = await ok(results, admin, { ...selection, version: invalidated.version });
+  const approvedAgain = await ok(results, admin, { action: "approve", version: savedAgain.version });
   assert.deepEqual(await (await fetch(publicResults)).json(), []);
-  const publications = await Promise.all([ok(results, admin, { action: "publish", version: approved.version }),
-    ok(results, admin, { action: "publish", version: approved.version })]);
+  const publications = await Promise.all([ok(results, admin, { action: "publish", version: approvedAgain.version }),
+    ok(results, admin, { action: "publish", version: approvedAgain.version })]);
   assert.deepEqual(publications[0], publications[1]);
   assert.deepEqual(await (await fetch(publicResults)).json(), [{ week: 1, winners: [{ participantId: "RIO001", place: 1 }] }]);
   await assert.rejects(owner.query("UPDATE public.weekly_publications SET version=version+1"), { code: "23514" });
+  assert.equal((await ok(entry, judgeOne)).canEditFinalized, false);
+  assert.equal((await call(entry, judgeOne, { ...revision, version: 3 })).status, 409);
+  const correction = { judgeId: one.id, reason: "Published review requires a documented follow-up." };
+  assert.equal((await call(entry + "/correction", judgeOne, correction)).status, 403);
+  await ok(entry + "/correction", admin, correction, 202);
+  await ok(entry + "/correction", admin, correction, 202);
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.published_score_correction_requests")).rows[0].count, 1);
 
   const photoDb = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_private_photo_test" }) });
   const operator = randomBytes(32).toString("base64url");
   const privateServer = createPrivateRegistrationApp(photoDb.participant, { token: operator, fixtures: new Set(), expiresAt: Infinity },
-    Date.now, undefined, participantResults(photoDb, false, policy)).listen(0, "127.0.0.1");
+    Date.now, undefined, participantResults(photoDb, false, policy), privateReturningCodes(photoDb)).listen(0, "127.0.0.1");
   t.after(async () => { await new Promise((resolve) => privateServer.close(resolve)); await photoDb.$disconnect(); });
   await once(privateServer, "listening");
   const privateCall = (operation, whatsapp, week, token = operator) => fetch(
@@ -200,6 +223,31 @@ export async function exerciseJudging(t, owner, target) {
   const adminPdf = await call("/results/1/certificate/1", admin);
   assert.equal(adminPdf.status, 200);
   assert.equal(adminPdf.headers.get("content-disposition"), filename);
+
+  const mobile = "+916000000099";
+  await owner.query("UPDATE public.participants SET whatsapp=$1 WHERE public_id='RIO001'", [mobile]);
+  const recovery = (operation, payload, token = operator) => fetch(
+    `http://127.0.0.1:${privateServer.address().port}/api/returning-codes/${operation}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(payload),
+    });
+  const proof = { publicId: "RIO001", whatsapp: mobile, code: "legacy-fixture-proof", legacy: true };
+  assert.equal((await recovery("verify", proof)).status, 204);
+  assert.equal((await recovery("request", { whatsapp: mobile }, "wrong")).status, 401);
+  for (const publicId of ["RIO002", "RIO001", undefined]) {
+    assert.equal((await recovery("request", { whatsapp: mobile, publicId })).status, 202);
+  }
+  const queue = await ok("/recovery", admin);
+  assert.equal(queue.rows.length, 1);
+  assert.equal((await call("/recovery", judgeOne)).status, 403);
+  const recover = "/recovery/" + queue.rows[0].id;
+  const request = { password, verification: "Compared with the consented fixture record." };
+  assert.equal((await call(recover, admin, { ...request, password: "wrong" })).status, 401);
+  const issued = await ok(recover, admin, request);
+  assert.equal(issued.whatsapp, mobile);
+  assert.equal((await call(recover, admin, request)).status, 409);
+  assert.equal((await recovery("verify", proof)).status, 401);
+  assert.equal((await recovery("verify", { ...proof, legacy: false, code: issued.code })).status, 204);
+  assert.ok(!JSON.stringify(await ok("/recovery", admin)).includes(issued.code));
 
   const conn = new pg.Client({ ...target, user: role });
   await conn.connect();

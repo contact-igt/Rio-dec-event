@@ -13,6 +13,31 @@ function completeReturningCode(value: string) {
   const [reference, proof, extra] = value.split(".");
   return extra === undefined && participantIdPattern.test(reference) && /^[a-zA-Z0-9_-]{43}$/.test(proof ?? "");
 }
+
+function ReturningCodeRecovery({ mobile }: { mobile: string }) {
+  const [publicId, setPublicId] = useState("");
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function send() {
+    setWorking(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/private-test/recovery", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ whatsapp: mobile, publicId: publicId.trim().toUpperCase() || undefined }) });
+      setNotice(response.ok ? "If the details match a registration, the team will review the request and contact you on WhatsApp."
+        : "Could not send the request now. Please try again later.");
+    } catch {
+      setNotice("Could not send the request now. Please try again later.");
+    } finally { setWorking(false); }
+  }
+  return <details><summary>Forgot returning code?</summary>
+    <label>Registration ID (if known)<input value={publicId} maxLength={40}
+      onChange={(event) => setPublicId(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
+    <button className="button" type="button" disabled={working || !mobile || (publicId.trim() !== "" && !participantIdPattern.test(publicId.trim().toUpperCase()))}
+      onClick={() => void send()}>Request recovery</button>
+    {notice && <p role="status">{notice}</p>}
+  </details>;
+}
 const profileFields = ["fullName", "relation", "locality", "address"] as const;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const weeklyLimitMessage = "Weekly limit reached. You can submit again when the next week opens.";
@@ -223,6 +248,7 @@ export function Registration({ id }: { id: "registration" }) {
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [indianMobiles, setIndianMobiles] = useState(false);
+  const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [returningCode, setReturningCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
   const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string }>();
@@ -283,6 +309,7 @@ export function Registration({ id }: { id: "registration" }) {
           setPrivateTestActive(true);
           setWorkflow((payload as { participantWorkflow?: unknown }).participantWorkflow === true);
           setIndianMobiles((payload as { indianMobiles?: unknown }).indianMobiles === true);
+          setRecoveryEnabled((payload as { recoveryEnabled?: unknown }).recoveryEnabled === true);
         }
       })
       .catch(() => {});
@@ -674,6 +701,7 @@ export function Registration({ id }: { id: "registration" }) {
               aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
               maxLength={84} autoComplete="off" onChange={(event) => { setReturningCode(event.target.value); setError(""); }} />
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
+            {recoveryEnabled && <ReturningCodeRecovery mobile={mobile} />}
           </div>}
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
