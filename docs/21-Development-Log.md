@@ -609,3 +609,9 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 - Added independent password visibility buttons to both fields in Create Judge and Reset Password. Retained validation, autocomplete and authentication. Controls start masked for each new form.
 - Converted scores at the admin frontend API boundary and preserved the fixed integer database scale. Field limits are 2.5, 2.5, 2, 1.5 and 1.5. Historical 63 points display as 6.3/10. Inputs use tenths and the existing server validation and exact ranking comparison still operate on integer points.
 - Admin lint, typecheck, production build and five tests passed. All 36 backend tests passed on disposable PostgreSQL. Playwright with a mocked local API verified independent toggles at 1280 and 390 px, historical score display, decimal validation and the exact unscaled API payload. No database rows, schema, AWS services, or deployments changed.
+
+
+## 2026-12-07 -- Weighted scoring feasibility and ranking proposal
+
+- Reviewed the judging SQL, Prisma models, server inputs and aggregation, and admin score conversion. Ran an exact integer-product check: 0.1 at 25% yields 0.025/10, and 0.1 at 15% yields 0.015/10. Neither fits the existing whole-number columns. Maximum marks resolve exactly to 10/10.
+- Documented the required precision change, historical score and draft safeguards, exact comparison rules and the proposed tie policy. Scoring code, migrations, database contents and hosted services were not changed. Application regression and browser checks await the implementation.

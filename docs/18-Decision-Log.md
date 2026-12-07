@@ -243,3 +243,8 @@ Use existing participant, round and slot uniqueness for short entry references w
 ## 2026-12-07 -- Preserve the judging storage scale
 
 Present and accept scores out of 10 in tenths. The admin frontend converts at the existing API boundary. Historical 63 points appear as 6.3/10 and an entered 0.1 is stored as one point. Keep integer storage, revisions, server-side limits and exact ranking comparisons to preserve order and ties. No score backfill or database migration is required.
+
+
+## 2026-12-07 -- Review decision needed for weighted totals
+
+The previously approved ten-point display retained whole-number storage. The new raw ten-point criteria with percentage weights need finer precision. Proposed exact numeric totals in existing storage units and versioned raw marks in JSONB. Preserve historical rows and tie order. Client tie-breaking approval is separate from the schema decision.

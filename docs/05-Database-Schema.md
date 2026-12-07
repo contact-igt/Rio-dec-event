@@ -49,3 +49,10 @@ The migration grants sequence `USAGE` to known existing registration writers tha
 ## 2026-12-05 — Judging persistence
 
 Migration `20261205010000_judging` adds `judges`, `judging_weeks`, `judging_assignments`, `judge_scores` and append-only `judge_score_revisions`. Each judge has an individual salted scrypt verifier and session revision number. The unique entry/judge pair guards against duplicate scores. A PostgreSQL trigger rejects changes to finalized scores. A transaction locks each required roster before recording the first draft. The dedicated judging connection has narrowly scoped grants in `backend/deploy/judging-grants.sql`; the existing admin reader requires no new privileges.
+
+
+## 2026-12-07 -- Weighted scoring precision review
+
+The requested raw criterion marks are integers from 0 to 100 in tenths of a mark. Multiply each raw integer by its weight percentage and sum the products to obtain an exact integer in thousandths of the final ten-point score. For example, 0.1 at 25% contributes 0.025 out of 10, or 0.25 in the current hundred-point storage units. Both score tables currently require whole-number totals.
+
+Proposed migration, pending approval: widen only `judge_scores.total` and `judge_score_revisions.total` to `NUMERIC(5,2)` in the existing 0-100 units, retaining the range checks, current values, revision history and finalization protections. Use a new migration and retain the applied migration unchanged. Distinguish new raw criterion tenths from legacy weighted integers with a version marker in the existing JSONB marks. Legacy 63 continues to mean 6.3/10. Legacy finalized scores and revisions require no backfill. Legacy drafts whose derived raw marks fall between tenths must preserve their saved values until the judge explicitly re-enters them. Do not silently round them on resave. Keep exact arithmetic for ranking, with integer products and exact sum/count comparisons before display formatting.

@@ -146,3 +146,8 @@ The user authorized implementation and verification of the short submission IDs,
 ## 2026-12-07 -- Client judge form and score-scale changes
 
 The user approved independent password visibility controls, ten-point score entry and display, local verification, and delivery to feature/admin-panel. Status is **Implemented — Awaiting Review**. Hosted backend deployment and database changes are outside this release.
+
+
+## 2026-12-07 -- Weighted score precision and tie review
+
+The user requested raw ten-point weighted criteria and documentation of proposed tie-breaking. The required change to the integer totals has been reported before implementation. No database change or hosted migration is authorized by this entry. The tie-breaking policy and winner workflow remain **Pending Approval**.

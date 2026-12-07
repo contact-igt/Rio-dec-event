@@ -148,3 +148,8 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-07 -- Judge password controls and ten-point scores
 
 **Implemented — Awaiting Review.** Create Judge and Reset Password now have independent masked-by-default visibility controls. Judge entry, criteria, individual totals and averages render out of 10. Verified all valid increments round-trip to existing integer points. Admin lint, typecheck, build and five tests passed. All 36 backend tests and desktop/mobile browser checks passed. A manual admin frontend deployment remains pending.
+
+
+## 2026-12-07 -- Raw ten-point weighted scoring
+
+**Blocked pending storage approval.** The requested one-decimal raw criterion marks yield valid totals that the existing integer score and revision columns cannot store exactly. Documented a precision-preserving migration and a separate proposed tie-breaking policy. Existing scoring remains in use.

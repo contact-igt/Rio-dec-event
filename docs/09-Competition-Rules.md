@@ -11,3 +11,21 @@ Entries must be original handmade Kolams. AI-generated images, another person's 
 Judge each entry independently. Award up to 2.5 marks for creativity and originality, 2.5 for precision and neatness, 2 for symmetry and balance, 1.5 for complexity and skill, and 1.5 for overall visual appeal. Enter criterion marks in increments of 0.1 for a total out of 10. Traditional black-and-white entries can earn full marks.
 
 The required roster stays fixed once scoring starts. Average the completed required scores without counting missing marks as zero. A result remains provisional until all required judges finalize. Compare finalized eligible entries for the same participant and competition week. Keep separate scores for both entries and flag tied highest averages for review. Final winner selection, publication and AI ranking remain pending.
+
+
+## 2026-12-07 -- Proposed tie-breaking policy for client approval
+
+The requested weighted scoring interface uses 0–10 marks in tenths for each criterion. Creativity and Originality and Precision and Neatness each count for 25%, Symmetry and Balance counts for 20%, and Complexity and Skill and Overall Visual Appeal each count for 15%. The weighted sum is a score out of 10. The weekly final score averages all required finalized judge scores.
+
+For each participant, consider their highest eligible entry finalized by all required judges in that week. Keep equal-scoring entries separately and flag them for review when their representative cannot be resolved by an approved policy. When participants tie on the full-precision weighted final score, propose comparing their average required finalized judge marks in this order:
+
+1. Creativity and Originality.
+2. Precision and Neatness.
+3. Symmetry and Balance.
+4. Complexity and Skill.
+5. Overall Visual Appeal.
+6. Manual administrator review if still tied.
+
+Compare exact averages before display formatting. Never use submission time or a random choice as a fallback. Ranking tie-breaks, winner selection and publication remain pending client approval.
+
+A submitted zero is a valid mark. A missing criterion cannot be finalized. Missing required judge reviews keep the result provisional and contribute no zero to the average. Deactivation ends the judge's access while retaining saved reviews, finalized scores and the locked roster. A missing review from an inactive required judge requires an authorized review decision before the result can become final. Corrections to finalized scores require a separately approved administrator process with a reason, actor and audit history. Finalized scores remain locked under the current workflow.
