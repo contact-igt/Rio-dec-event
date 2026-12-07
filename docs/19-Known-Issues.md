@@ -60,3 +60,8 @@ The EC2 role is denied security-group inspection and the external ACME HTTP endp
 ## 2026-12-05 — Hosted application cutover after trusted TLS
 
 Ingress and certificate renewal now pass. App paths intentionally return 404 at the gateway during preparation. Remaining requirements are the two exact Vercel production origins, the authorized RDS migration window and credentialed DBA session, least-privilege hosted PostgreSQL roles, and a working dedicated hosted admin S3 reader role. Cloud writes and manual Vercel deployment remain pending.
+
+
+## 2026-12-07 -- Event rollout blocked on authorized EC2 access
+
+SSH to the existing instance timed out. A fresh RDS recovery point, read-only database counts and separately authorized migration credential entry are still required before the backend rollout. Both Vercel projects track the feature branch, so the verified commit remains unpushed until the backend is compatible. Final certificate design and localized text, public winner names/photos and client competition settings are still pending.

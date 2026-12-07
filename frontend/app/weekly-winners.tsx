@@ -1,11 +1,21 @@
 "use client";
 
-import Image from "next/image";
-import { useState, type KeyboardEvent } from "react";
-import { competition, prizes, weeks, winners } from "./content";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { competition, weeks } from "./content";
+
+type PublishedWeek = { week: number; winners: { participantId: string; place: number }[] };
 
 export function WeeklyWinners() {
   const [active, setActive] = useState(0);
+  const [results, setResults] = useState<PublishedWeek[]>([]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
+    const controller = new AbortController();
+    void fetch("/api/event/winners", { signal: controller.signal }).then(async (response) => {
+      if (response.ok) setResults(await response.json());
+    }).catch(() => { /* The published winners remain unavailable. */ });
+    return () => controller.abort();
+  }, []);
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -36,19 +46,13 @@ export function WeeklyWinners() {
           <div key={week} className="winner-panel" role="tabpanel" id={`week-panel-${index}`}
             aria-labelledby={`week-tab-${index}`} tabIndex={0} hidden={active !== index}>
             <h3>{week} results</h3>
-            {winners[index]?.length ? (
+            {results.some((round) => round.week === index + 1 && round.winners.length) ? (
               <div className="winner-grid">
-                {prizes.map(({ label: prize }) => {
-                  const winner = winners[index].find((entry) => entry.prize === prize);
-                  if (!winner) return null;
-                  return (
-                    <article key={prize} className="winner-card">
-                      <Image unoptimized src={winner.photo} alt={`Winning Kolam by ${winner.name}`} width={420} height={300} />
-                      <h4>{prize} · {winner.name}</h4>
-                      <p>{winner.participantId} · {winner.locality}</p>
-                    </article>
-                  );
-                })}
+                {results.find((round) => round.week === index + 1)?.winners.map(({ place, participantId }) =>
+                  <article key={participantId} className="winner-card">
+                    <h4>Place {place}</h4><p>Registration ID {participantId}</p>
+                  </article>
+                )}
               </div>
             ) : <p>{competition.winnerNote}</p>}
           </div>

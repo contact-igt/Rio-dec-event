@@ -1,9 +1,9 @@
 # Phase 08 — Weekly Ranking
-Authorization: LOCKED — not approved for implementation. Delivery: not started. Read docs/20-Approval-Gates.md and obtain explicit user permission before any work.
+Authorization: approved for exact finalized manual-score ranking. Implemented — Awaiting Review locally. Automated or AI ranking remains outside this delivery.
 ## Read first
 AGENTS.md and relevant docs: 09-Competition-Rules, 11-Automation-Workflow.
 ## Implementation
-Implement durable BullMQ jobs, scheduler, weekly run, score persistence and top 10 recommendation after complete run.
+Calculate weekly ranks from the exact integer sums of required finalized scores. Show only the highest-scoring entry per participant, keeping equal-best entry references visible for manual review. Incomplete entries remain unranked and keep results provisional. Ties share rank without applying an unapproved tie-breaker.
 ## Restrictions
 No cross-week ranking or automatic winners; no invented tie policy.
 ## Acceptance and testing

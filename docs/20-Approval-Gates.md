@@ -161,3 +161,8 @@ The user approved the scoped precision migration, exact weighted calculations, l
 ## 2026-12-07 -- Participant ordering and local administrator preparation
 
 The user authorized the column order change, secure local preparation of the Rio Hospital candidate, and a local commit. Status is **Implemented — Awaiting Review**. Push, hosted migration or deployment, and replacement of the current administrator require separate approval.
+
+
+## 2026-12-07 -- Local ranking, winner and certificate implementation
+
+The user approved the local ranking, winner approval and publication workflow, on-site updates and private PDF implementation. Status is **Implemented — Awaiting Review locally**. Before hosted deployment, verify SSH access, the recovery point and approved migration window. Public registration, production winner publication, and final competition policy remain gated. No automated external messaging or paid service is authorized.

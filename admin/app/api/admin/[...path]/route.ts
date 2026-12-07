@@ -12,6 +12,7 @@ const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36
 function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
   if (group === "judges") return path.length === 1 || (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
+  if (group === "results") return path.length === 2 && /^[1-3]$/.test(id);
   if (group === "judging") return path.length === 3 && ((id === "weeks" && /^[1-3]$/.test(images)) || (id === "entries" && adminId.test(images)));
   if (method === "POST") return path.length === 2 && group === "auth" && ["login", "judge-login", "logout"].includes(id);
   if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);

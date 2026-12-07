@@ -5,7 +5,6 @@ export const competition = {
   startDate: "December 16, 2026",
   rounds: 3,
   weeklyEntries: 2,
-  weeklyWinners: 3,
   minimumAge: 18,
   maximumAge: 60,
   site: "https://www.riochildrenshospital.com/",
@@ -80,7 +79,7 @@ export const faqs = [
   ["How many Kolams can I submit each week?", "Each participant can submit a maximum of two Kolam entries per week."],
   ["How many photographs are required?", "Two photographs are required for each entry: one showing your Kolam with your name and another showing you alongside the same Kolam."],
   ["Can I submit an AI-generated Kolam image?", "No. Only original handmade Kolams are accepted."],
-  ["When will the winners be announced?", "Three winners will be selected every week. The detailed result announcement schedule will be shared once confirmed."],
+  ["When will the winners be announced?", "Weekly winners will appear on this website after results are approved."],
   ["How can I collect my prize?", "Prizes must be collected in person at an approved RIO hospital unit. The organizers will provide the final collection instructions."],
 ];
 
@@ -97,9 +96,6 @@ export const socials = [
 ];
 
 export const legalLinks: { terms?: string; privacy?: string } = {};
-
-export type Winner = { name: string; participantId: string; locality: string; photo: string; prize: string };
-export const winners: Record<number, readonly Winner[]> = {};
 
 export const previousGallery: readonly CampaignAsset[] = [];
 

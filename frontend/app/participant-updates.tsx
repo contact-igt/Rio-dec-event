@@ -1,0 +1,70 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+
+type Updates = { registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[] };
+
+export function ParticipantUpdates() {
+  const form = useRef<HTMLFormElement>(null);
+  const [updates, setUpdates] = useState<Updates>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return null;
+
+  async function request(week?: number) {
+    if (!form.current || busy || !form.current.reportValidity()) return;
+    const input = new FormData(form.current);
+    setBusy(true);
+    setError("");
+    if (!week) setUpdates(undefined);
+    try {
+      const response = await fetch(`/api/private-test/${week ? "certificate" : "updates"}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+        body: JSON.stringify({ whatsapp: input.get("whatsapp"), returningCode: String(input.get("returningCode") ?? "").trim(), week }),
+      });
+      if (response.status === 401) {
+        setUpdates(undefined);
+        setError("Check your mobile number and private returning code.");
+        return;
+      }
+      if (!response.ok) {
+        setError(response.status === 404 && week ? "No certificate is available for this week." : "Could not load your updates. Try again shortly.");
+        return;
+      }
+      if (!week) { setUpdates(await response.json()); return; }
+      if (!response.headers.get("content-type")?.startsWith("application/pdf")) throw new Error("Unexpected download");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `RIO-certificate-week-${week}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError("Could not complete the request. Try again shortly.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function check(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void request();
+  }
+  return <details className="registration participant-updates">
+    <summary>Participant updates and certificates</summary>
+    <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => setUpdates(undefined)}>
+      <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
+        <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
+      <div className="field full"><label htmlFor="updates-code">Private returning code</label>
+        <input id="updates-code" name="returningCode" type="password" autoComplete="off" required maxLength={84} /></div>
+      <button type="submit" className="button" disabled={busy}>Check updates</button>
+    </form>
+    {error && <p className="form-status" role="alert">{error}</p>}
+    {updates && <div className="form-status" role="status">
+      <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
+      {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
+        Week {week}: {place ? `Winner, place ${place}` : "Results published"}
+        {certificate && <> · <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download certificate</button></>}
+      </li>)}</ul> : <p>Weekly results and certificates will appear here when available.</p>}
+    </div>}
+  </details>;
+}

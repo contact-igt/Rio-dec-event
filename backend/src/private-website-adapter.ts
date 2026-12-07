@@ -483,6 +483,25 @@ export function createPrivateWebsiteAdapterApp(
       return response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Could not check the current competition week. Try again shortly." });
     });
 
+  if (config.participantWorkflow) app.post(["/api/private-test/updates", "/api/private-test/certificate"], requireSameOrigin,
+    express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+      const phone = normalizeMobile(request.body?.whatsapp);
+      const reference = phone && authorizedReference(request.body?.returningCode, phone);
+      if (!phone || !reference) return response.sendStatus(401);
+      const operation = request.path.endsWith("/certificate") ? "certificate" : "updates";
+      try {
+        const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-results/${operation}`, {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
+          body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week }), signal: AbortSignal.timeout(8000),
+        });
+        if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
+        if (operation === "certificate") return response.type("application/pdf").attachment("RIO-certificate.pdf").send(Buffer.from(await upstream.arrayBuffer()));
+        return response.json(await readJsonSafe(upstream));
+      } catch {
+        return response.sendStatus(503);
+      }
+    });
+
   app.post(
     "/api/private-test/registrations",
     requireSameOrigin,

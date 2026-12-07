@@ -258,3 +258,8 @@ The user approved numeric totals in the current storage units, plus a coordinate
 ## 2026-12-07 -- Verify the named administrator before replacement
 
 Use the existing scrypt and session model with a distinct optional verification account and display name. Keep the original verifier active during testing. Reserve both administrator email addresses from judge creation and require separate replacement approval.
+
+
+## 2026-12-07 -- Exact weekly rankings and protected participant notices
+
+Rank only fully judged entries by exact weighted sum. Keep equal-best entries for review and resolve no ties automatically. A versioned, explicitly approved snapshot is the sole public results source. Public fields are limited to week, place and registration ID pending approval of identified content. Winner count, repeat-winner treatment, publication and certificate eligibility remain configurable. Participant notifications are on-site only, and PDF retrieval uses the existing signed returning proof.

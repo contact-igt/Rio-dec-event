@@ -7,6 +7,7 @@ import { normalizePrivateDemoMobile, registrationRouter, type Participants } fro
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
 import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
+import { participantResults } from "./participant-results.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -111,6 +112,7 @@ export function createPrivateRegistrationApp(
   },
   now = Date.now,
   uploads?: Router,
+  results?: Router,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -138,6 +140,7 @@ export function createPrivateRegistrationApp(
     allowFixture: (details) => allowDemoParticipant(fixtures, flexibleSynthetic, indianMobiles, details),
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
+  if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
   return app;
 }
 
@@ -179,7 +182,8 @@ function start() {
     token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
     indianMobiles: config.indianMobiles,
   });
-  const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes);
+  const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true" ? participantResults(prisma, config.indianMobiles) : undefined;
+  const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes, results);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });

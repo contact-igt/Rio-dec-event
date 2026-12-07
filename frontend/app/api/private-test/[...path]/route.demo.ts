@@ -6,7 +6,7 @@ async function proxy(request: Request, { params }: Context) {
   const { path } = await params;
   const [operation] = path;
   const post = request.method === "POST";
-  if (path.length !== 1 || (post ? !["member-status", "registrations"].includes(operation) : operation !== "status")) {
+  if (path.length !== 1 || (post ? !["member-status", "registrations", "updates", "certificate"].includes(operation) : operation !== "status")) {
     return new Response(null, { status: 404, headers: demoHeaders });
   }
   try {
@@ -31,8 +31,10 @@ async function proxy(request: Request, { params }: Context) {
     const outgoing = new Headers(demoHeaders);
     const type = response.headers.get("content-type");
     const retry = response.headers.get("retry-after");
+    const disposition = response.headers.get("content-disposition");
     if (type) outgoing.set("content-type", type);
     if (retry) outgoing.set("retry-after", retry);
+    if (operation === "certificate" && disposition) outgoing.set("content-disposition", disposition);
     return new Response(response.body, { status: response.status, headers: outgoing });
   } catch {
     return Response.json({ code: "REGISTRATION_UNAVAILABLE" }, { status: 503, headers: demoHeaders });

@@ -629,3 +629,10 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 - Reordered the participant and recent submission tables and aligned the pending rankings header. Kept existing query and mobile scroll behavior. Playwright verified ID-first order and ID search at 1280 and 390 pixels on the active local panel.
 - Added an optional protected candidate verifier with a display name, distinct email protection and both-role email checks. The existing account verifier remains in place. Opened local email and masked password prompts. Synthetic verification confirmed both administrator credentials and the candidate display name. Official credential entry and verification are tracked separately.
 - Admin lint, admin and backend type checks and builds, Prisma validation, 37 backend tests including disposable PostgreSQL scoring and five admin tests passed. Port 4000 remained ready. No migration, push, or hosted change was performed.
+
+
+## 2026-12-07 -- Weekly event features and deployment gate
+
+- Implemented exact ranking, unique participant selection, explicit manual tie review, approval and immutable publication. Published results expose only approved snapshot registration IDs and places. Added on-site updates and pdf-lib downloads protected by the existing returning proof and database identity check.
+- Verified ranking, provisional scores, approval order, concurrent publish retries, public output and private certificate authorization with synthetic data on disposable PostgreSQL. Preserved weighted scoring, judge form controls, existing registration and admin authentication. Checked the protected official candidate verifier without reading values into logs.
+- Existing gateway and Vercel sign-in probes responded as expected. EC2 SSH timed out. No hosted migration, permissions change, Vercel settings change, or push was performed. Deployment requires the approved cutover checks above.

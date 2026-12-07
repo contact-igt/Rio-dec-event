@@ -7,6 +7,8 @@ import pg from "pg";
 import { createAdminAccount } from "../src/admin-auth.ts";
 import { adminReadOnlyOptions, createAdminApp } from "../src/admin-server.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
+import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
+import { participantResults } from "../src/participant-results.ts";
 
 export async function exerciseJudging(t, owner, target) {
   const role = "rio_judging_writer";
@@ -18,7 +20,8 @@ export async function exerciseJudging(t, owner, target) {
   const writer = new PrismaClient({ adapter: new PrismaPg({ ...target, user: role }) });
   const reader = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_admin_reader", options: adminReadOnlyOptions }) });
   const origin = "http://127.0.0.1:3001";
-  const app = createAdminApp({ db: reader, judging: writer, account, origin, signImage: async ({ kind }) => `https://fixture.example.invalid/${kind}` });
+  const policy = { count: 1, certificates: "winners", publish: true, repeatWinners: "allow" };
+  const app = createAdminApp({ db: reader, judging: writer, account, origin, resultsPolicy: policy, signImage: async ({ kind }) => `https://fixture.example.invalid/${kind}` });
   const server = app.listen(0, "127.0.0.1");
   t.after(async () => { await new Promise((resolve) => server.close(resolve)); await Promise.all([writer.$disconnect(), reader.$disconnect()]); });
   await once(server, "listening");
@@ -65,6 +68,9 @@ export async function exerciseJudging(t, owner, target) {
   await owner.query(`INSERT INTO public.judge_score_revisions (score_id,version,marks,total,comments,finalized)
     VALUES ($1,1,$2,63,'Historical fixture',true)`, [legacyId, legacyMarks]);
   await owner.query(await readFile(new URL("../prisma/migrations/20261207000000_weighted_judge_score_precision/migration.sql", import.meta.url), "utf8"));
+  await owner.query(await readFile(new URL("../prisma/migrations/20261207010000_weekly_publication/migration.sql", import.meta.url), "utf8"));
+  await owner.query((await readFile(new URL("../deploy/event-results-grants.sql", import.meta.url), "utf8"))
+    .replace("rio_admin_live_reader, rio_demo_photo_writer", "rio_admin_reader, rio_private_photo_test"));
   const remote = await ok("/participants/RIO001", judgeTwo);
   assert.equal(remote.publicId, "RIO001");
   assert.ok(remote.submissions.every((entry) => entry.round.number === 1));
@@ -98,6 +104,8 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await ok(entry, judgeOne, save(firstMarks, 1))).total, 0.025);
   const provisional = (await ok(entry, admin)).summary;
   assert.deepEqual(provisional, { required: 2, completed: 1, pending: 1, average: 0.025, status: "PROVISIONAL" });
+  assert.ok((await ok("/results/1", admin)).incomplete > 0);
+  assert.equal((await call("/results/1", judgeOne)).status, 403);
   assert.equal((await ok(entry, judgeTwo, save(secondMarks))).total, 0.015);
   assert.deepEqual((await ok(entry, admin)).summary, { required: 2, completed: 2, pending: 0, average: 0.02, status: "FINAL" });
   assert.equal((await call(entry, judgeOne, save(secondMarks, 2))).status, 409);
@@ -131,7 +139,59 @@ export async function exerciseJudging(t, owner, target) {
   const replacement = randomBytes(24).toString("hex");
   await ok(`/judges/${two.id}`, admin, { action: "password", password: replacement, confirmPassword: replacement });
   assert.equal((await call("/auth/me", previous)).status, 401);
-  await login(second.email, replacement, true);
+  const currentJudgeTwo = await login(second.email, replacement, true);
+
+  const results = "/results/1";
+  const publicResults = base.replace("/api/admin", "/api/event/winners");
+  const ranking = await ok(results, admin);
+  const ranked = ranking.rows.find(({ participantId }) => participantId === "RIO001");
+  assert.equal(ranked.average, 0.02);
+  assert.equal(ranked.tied, true);
+  assert.deepEqual([...ranked.entryIds].sort(), ["RIO001-W1-01", "RIO001-W1-02"]);
+  assert.deepEqual(await (await fetch(publicResults)).json(), []);
+  const selection = { action: "save", entryIds: ["RIO001-W1-01"], version: 0, resolution: "Fixture tie reviewed." };
+  assert.equal((await call(results, admin, selection)).status, 409);
+  const remaining = await owner.query(`SELECT p.public_id,s.slot FROM public.submissions s
+    JOIN public.rounds r ON r.id=s.round_id JOIN public.participants p ON p.id=s.participant_id
+    WHERE r.number=1 AND s.status='SUBMITTED' AND p.public_id<>'RIO001'`);
+  const zero = { creativity: 0, precision: 0, symmetry: 0, skill: 0, appeal: 0 };
+  for (const { public_id: id, slot } of remaining.rows) {
+    await ok(`/judging/entries/${id}-W1-0${slot}`, judgeOne, save(zero));
+    await ok(`/judging/entries/${id}-W1-0${slot}`, currentJudgeTwo, save(zero));
+  }
+  await owner.query("UPDATE public.rounds SET status='CLOSED', opens_at=now()-interval '2 days', closes_at=now()-interval '1 day' WHERE number=1");
+  assert.equal((await call(results, admin, { ...selection, resolution: "" })).status, 422);
+  const draft = await ok(results, admin, selection);
+  assert.equal(draft.state, "DRAFT");
+  assert.equal((await call(results, admin, { action: "publish", version: draft.version })).status, 409);
+  const approved = await ok(results, admin, { action: "approve", version: draft.version });
+  assert.deepEqual(await (await fetch(publicResults)).json(), []);
+  const publications = await Promise.all([ok(results, admin, { action: "publish", version: approved.version }),
+    ok(results, admin, { action: "publish", version: approved.version })]);
+  assert.deepEqual(publications[0], publications[1]);
+  assert.deepEqual(await (await fetch(publicResults)).json(), [{ week: 1, winners: [{ participantId: "RIO001", place: 1 }] }]);
+  await assert.rejects(owner.query("UPDATE public.weekly_publications SET version=version+1"), { code: "23514" });
+
+  const photoDb = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_private_photo_test" }) });
+  const operator = randomBytes(32).toString("base64url");
+  const privateServer = createPrivateRegistrationApp(photoDb.participant, { token: operator, fixtures: new Set(), expiresAt: Infinity },
+    Date.now, undefined, participantResults(photoDb, false, policy)).listen(0, "127.0.0.1");
+  t.after(async () => { await new Promise((resolve) => privateServer.close(resolve)); await photoDb.$disconnect(); });
+  await once(privateServer, "listening");
+  const privateCall = (operation, whatsapp, week, token = operator) => fetch(
+    `http://127.0.0.1:${privateServer.address().port}/api/private-results/${operation}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ publicId: "RIO001", whatsapp, week }),
+    });
+  assert.equal((await privateCall("certificate", "+12025550100", 1, "wrong")).status, 401);
+  assert.equal((await privateCall("certificate", "+12025550101", 1)).status, 401);
+  assert.equal((await privateCall("certificate", "+12025550100", 2)).status, 404);
+  const updates = await privateCall("updates", "+12025550100");
+  assert.equal(updates.status, 200);
+  assert.deepEqual((await updates.json()).weeks, [{ week: 1, place: 1, certificate: true }]);
+  const pdf = await privateCall("certificate", "+12025550100", 1);
+  assert.equal(pdf.status, 200);
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
 
   const conn = new pg.Client({ ...target, user: role });
   await conn.connect();

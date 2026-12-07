@@ -14,6 +14,7 @@ import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
 import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
+import { participantResults } from "../src/participant-results.ts";
 import {
   createPrivateWebsiteAdapterApp,
   resolvePrivateWebsiteAdapterConfiguration,
@@ -601,8 +602,10 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const openRound = privateCompetitionRound(prisma, [roundId, roundTwo, roundThree], (id) =>
       createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true }), clock);
     const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true });
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207010000_weekly_publication/migration.sql", import.meta.url), "utf8"));
+    await admin.query("GRANT SELECT ON public.published_weekly_results TO rio_private_photo_test");
     const workflowBackend = await listen(memberTest, createPrivateRegistrationApp(
-      prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes));
+      prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes, participantResults(prisma, true)));
     const workflowAdapter = createPrivateWebsiteAdapterApp({
       upstreamBaseUrl: workflowBackend.origin, upstreamOrigin, operatorToken: token, staticDir, participantWorkflow: true, indianMobiles: true,
     });
@@ -635,6 +638,11 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     assert.deepEqual(await lookup(), { registered: true, remaining: null, week: 1 });
     assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 1 });
     assert.equal((await json("member-status", { whatsapp: "6000000160", returningCode: member.returningCode })).status, 401);
+    assert.equal((await json("updates", { whatsapp: phone })).status, 401);
+    assert.equal((await json("certificate", { whatsapp: "6000000160", returningCode: member.returningCode, week: 1 })).status, 401);
+    const updates = await json("updates", { whatsapp: phone, returningCode: member.returningCode });
+    assert.equal(updates.status, 200);
+    assert.deepEqual(await updates.json(), { registered: true, submissions: 0, weeks: [] });
     const codeSecret = createHmac("sha256", token).update("RIO fictional participant returning proof").digest();
     const legacyCode = `${legacyReference}.${createHmac("sha256", codeSecret).update(`${legacyReference}:${legacyMobile}`).digest("base64url")}`;
     const migrated = await json("member-status", { whatsapp: legacyMobile, returningCode: legacyCode });

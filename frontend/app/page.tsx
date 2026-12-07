@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { Header } from "./header";
 import { Registration } from "./registration";
+import { ParticipantUpdates } from "./participant-updates";
 import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
@@ -81,7 +82,7 @@ export default function Home() {
                   <div><dt>Competition starts</dt><dd>{competition.startDate}</dd></div>
                   <div><dt>Competition rounds</dt><dd>{competition.rounds} weeks</dd></div>
                   <div><dt>Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
-                  <div><dt>Weekly winners</dt><dd>{competition.weeklyWinners} winners</dd></div>
+                  <div><dt>Weekly winners</dt><dd>Results posted here</dd></div>
                 </dl>
                 <RegisterLink />
               </div>
@@ -165,7 +166,7 @@ export default function Home() {
               </div>
               <div>
                 <ol className="schedule">{weeks.map((week) => <li key={week}>{week}</li>)}</ol>
-                <p>Starts {competition.startDate}. Three winners each week. Weekly prize distribution is planned for Saturdays.</p>
+                <p>Starts {competition.startDate}. Weekly results will be published after review. Prize distribution is planned for Saturdays.</p>
               </div>
               <p className="schedule-note">{competition.scheduleNote}</p>
             </div>
@@ -175,7 +176,7 @@ export default function Home() {
             <div className="shell paired-grid">
               <section className="prize-section" aria-labelledby="prizes-heading">
                 <h2 id="prizes-heading">Your Creativity Deserves Recognition</h2>
-                <p>The top three Kolam entries will receive recognition and prizes every week.</p>
+                <p>Weekly winners will receive recognition. Prize details will be shared once confirmed.</p>
                 <ol className="prizes">
                   {prizes.map(({ label, photo, description }) => (
                     <li key={label}>
@@ -209,7 +210,7 @@ export default function Home() {
                 <p>Celebrate tradition, share your talent and become part of the RIO {campaignName}.</p>
                 <figure className="cta-photo"><CampaignImage photo={images.cta} /></figure>
               </div>
-              <Registration id="registration" />
+              <div><Registration id="registration" /><ParticipantUpdates /></div>
             </div>
           </section>
         </main>

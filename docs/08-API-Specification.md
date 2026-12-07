@@ -105,3 +105,8 @@ The existing participant `publicId` response field now contains a sequential reg
 The same upload, gallery, dashboard and history responses add `submissionId` for the display reference derived from participant registration ID, round number and the saved slot. The existing `publicId` remains a stable submission identifier for retries and old links. Lookup and signed image routes accept both forms. The registration and returning-proof validations are unchanged.
 
 The existing gateway adds `POST /auth/judge-login`, administrator-only `GET/POST /judges`, `POST /judges/:id`, and `GET/POST /judging/weeks/:week`. `GET /judging/entries/:reference` returns full scoring details to administrators and only the judge's own score to assigned judges. `POST /judging/entries/:reference` is judge-only, verifies assignment, validates marks, compares an optimistic version and appends a draft or finalized snapshot in the same transaction. Judge gallery reads support reviewed/pending filters and show only assigned round data. Contacts, addresses and relation names are omitted at the API.
+
+
+## 2026-12-07 -- Weekly results and participant updates
+
+Admin GET /api/admin/results/:week reads exact finalized rankings and provisional counts. Admin POST on the same path saves, approves or publishes a versioned selection. Public GET /api/event/winners returns only published week, place and registration ID. The private website POST endpoints /api/private-test/updates and /api/private-test/certificate require the existing tester and same-origin protections plus the participant's normalized mobile and signed returning code. The certificate is available only under the configured policy for a published week.

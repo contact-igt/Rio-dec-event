@@ -1,22 +1,34 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
 import { EmptyState, PageHeading } from "../../../components/ui";
+import { formatJudgingScore } from "../../../lib/judging-scale";
 import type { Round } from "../../../lib/api";
 
+export type ResultWeek = { rows: { participantId: string; name?: string; entryIds: string[]; average: number; rank: number; tied: boolean; eligible: boolean }[];
+  incomplete: number; closed: boolean; winnerCount: number | null; rulesReady: boolean; canPublish: boolean;
+  publication: { state: string; version: number; winners: { participantId: string; submissionId: string }[]; resolution: string } | null };
+
 export default function Rankings() {
-  const [week, setWeek] = useState<number>();
+  const [selected, setSelected] = useState<number>();
   const rounds = useAdminData<{ rows: Round[] }>("/rounds");
+  const week = selected ?? rounds.data?.rows[0]?.number;
+  const result = useAdminData<ResultWeek>(week ? "/results/" + week : null);
   return <>
-    <PageHeading title="Weekly rankings">Rankings become available when scoring and tie rules are approved and saved reviews exist.</PageHeading>
-    {rounds.data ? <RoundTabs rounds={rounds.data.rows} value={week} onChange={setWeek} includeAll />
+    <PageHeading title="Weekly rankings">The highest fully judged entry per participant. Equal scores are flagged for review.</PageHeading>
+    {rounds.data ? <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />
       : <DataState error={rounds.error} retry={rounds.refresh} />}
-    <section className="panel table-panel page-section">
-      <div className="table-scroll" role="region" aria-label="Rankings" tabIndex={0}>
-        <table><thead><tr><th>Rank</th><th>Kolam</th><th>Registration ID</th><th>Participant Name</th><th>Submission ID</th><th>Marks</th><th>Review</th></tr></thead></table>
-      </div>
-      <EmptyState title="Rankings pending integration">{week ? `Week ${week} has no approved rankings.` : "No competition rankings have been recorded."}</EmptyState>
-    </section>
+    {week ? !result.data ? <DataState error={result.error} retry={result.refresh} /> :
+      <section className="panel table-panel page-section">
+        {result.data.incomplete > 0 && <p className="results-caption" role="status">{result.data.incomplete} incomplete entries. Rankings are provisional.</p>}
+        {result.data.rows.length ? <div className="table-scroll" role="region" aria-label="Rankings" tabIndex={0}>
+          <table><thead><tr><th>Rank</th><th>Registration ID</th><th>Participant Name</th><th>Submission ID</th><th>Score</th><th>Review</th></tr></thead>
+            <tbody>{result.data.rows.map((entry) => <tr key={entry.participantId}><td>{entry.rank}</td><th scope="row">{entry.participantId}</th>
+              <td>{entry.name ?? "—"}</td><td>{entry.entryIds.map((id, index) => <span key={id}>{index > 0 && " · "}<Link className="text-link" href={"/gallery/" + id}>{id}</Link></span>)}</td>
+              <td>{formatJudgingScore(entry.average)}</td><td>{entry.tied ? "Tie review required" : "Fully judged"}</td></tr>)}</tbody>
+          </table></div> : <EmptyState title="No fully judged entries" />}
+      </section> : rounds.data && <EmptyState title="No competition weeks configured" />}
   </>;
 }

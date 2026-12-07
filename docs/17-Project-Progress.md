@@ -163,3 +163,8 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-07 -- Participant ordering and administrator handover preparation
 
 **Implemented — Awaiting Review.** Applicable participant tables show Registration ID before Participant Name. The optional Rio Hospital administrator verifier can be tested alongside the previous account. The official verifier requires the operator's approved email and masked password entry. Weighted scoring and judge password controls remain in use. Local verification passed and hosted rollout is held.
+
+
+## 2026-12-07 -- Weekly results and participant updates
+
+**Implemented — Awaiting Review locally.** Weekly rankings, reviewed winner approval and publication, website-only confirmations and updates, and proof-gated certificates are implemented. The owner-supplied Rio Hospital verifier was verified for expected metadata and protection. Hosted cutover is blocked on existing SSH access, a fresh recovery point and migration review. No official publication or public registration was enabled.
