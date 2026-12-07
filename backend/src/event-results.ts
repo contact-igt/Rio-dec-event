@@ -95,14 +95,14 @@ async function standings(db: ResultDb, week: number, lock: boolean, now: number,
     closed: round.status === "CLOSED" && round.closesAt.getTime() <= now };
 }
 
-function checkedSelection(entryIds: unknown, rows: Ranked[], count: number, resolution: string) {
+export function checkedSelection(entryIds: unknown, rows: Ranked[], count: number, resolution: string) {
   if (!Array.isArray(entryIds) || entryIds.length !== count ||
       entryIds.some((id) => typeof id !== "string") || new Set(entryIds).size !== count || rows.length < count) {
     throw new EventConflict(422, "INVALID_SELECTION");
   }
   const picks = entryIds.map((id: string, index) => {
     const candidate = rows.find(({ entryIds: options }) => options.includes(id));
-    if (!candidate || compareFinalized(candidate, rows[index])) throw new EventConflict(422, "INVALID_SELECTION");
+    if (!candidate || candidate.rank !== rows[index].rank) throw new EventConflict(422, "INVALID_SELECTION");
     return { submissionId: id, participantId: candidate.participantId, rank: candidate.rank, multiple: candidate.entryIds.length > 1 };
   });
   if (new Set(picks.map(({ participantId }) => participantId)).size !== count) throw new EventConflict(422, "DUPLICATE_PARTICIPANT");

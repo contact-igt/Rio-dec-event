@@ -112,9 +112,11 @@ export function createPrivatePhotoSubmissions({
       const slot = [1, 2].find((candidate) => used.every((item) => item.slot !== candidate));
       if (!slot) throw new PrivatePhotoError(409, "WEEKLY_LIMIT_REACHED");
       const mainPhoto = photos.find((photo) => photo.kind === "MAIN");
-      if (!mainPhoto || photos.length !== 2 || !photos.some((photo) => photo.kind === "VERIFICATION")) {
+      const verificationPhoto = photos.find((photo) => photo.kind === "VERIFICATION");
+      if (!mainPhoto || !verificationPhoto || photos.length !== 2) {
         throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
       }
+      if (mainPhoto.sha256 === verificationPhoto.sha256) throw new PrivatePhotoError(422, "IDENTICAL_PHOTOS");
       const duplicate = await db.submission.findFirst({
         where: { participantId, roundId, images: { some: {
           kind: "MAIN", objectKey: { contains: `/main-${mainPhoto.sha256}.` },

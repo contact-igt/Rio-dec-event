@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { DataState, useAdminData } from "../../../components/live";
 import { PageHeading } from "../../../components/ui";
 import { competition } from "../../../lib/data";
-import { AdminError, adminRequest } from "../../../lib/api";
+import { AdminError, adminRequest, dateTime } from "../../../lib/api";
 
 type Recovery = { id: string; publicId: string; requestedAt: string; resolvedAt: string | null; resolvedBy: string | null };
 
@@ -53,7 +53,7 @@ function ReturningCodeRequests() {
     {notice && <p role="status">{notice}</p>}
     {!requests.data ? <DataState error={requests.error} retry={requests.refresh} /> : requests.data.rows.length ?
       <ul>{requests.data.rows.map((entry) => <li key={entry.id}>
-        {entry.publicId} · {new Date(entry.requestedAt).toLocaleString()} · {entry.resolvedAt ? `Resolved by ${entry.resolvedBy}` :
+        {entry.publicId} · {dateTime(entry.requestedAt)} IST · {entry.resolvedAt ? `Resolved by ${entry.resolvedBy}` :
           <button className="button button--secondary" type="button" disabled={working || Boolean(issued)}
             onClick={() => { setSelected(entry); setNotice(""); }}>Review request</button>}
       </li>)}</ul> : <p>No recovery requests.</p>}

@@ -49,6 +49,7 @@ export async function hostedDemoAccess(request: Request, config: ReturnType<type
       headers: { Authorization: `Bearer ${config.token}` }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
     });
     const data = await status.clone().json();
+    if (status.ok && data?.enabled === true && data.demoDeadline === undefined) return { denial: legacyDenial };
     if (Number.isSafeInteger(data?.demoDeadline) && (status.ok || status.status === 403)) {
       if (!status.ok || Date.now() >= data.demoDeadline) {
         return { denial: new Response("The client demo has ended.", { status: 403, headers: demoHeaders }) };
@@ -58,5 +59,5 @@ export async function hostedDemoAccess(request: Request, config: ReturnType<type
   } catch {
     // The isolated profile has not been verified.
   }
-  return { denial: legacyDenial };
+  return { denial: new Response("Registration is temporarily unavailable. Please try again shortly.", { status: 503, headers: demoHeaders }) };
 }

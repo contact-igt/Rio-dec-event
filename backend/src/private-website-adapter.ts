@@ -330,6 +330,9 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
       message: "Only valid JPEG or PNG photographs are accepted.",
     };
   }
+  if (code === "IDENTICAL_PHOTOS") {
+    return { status: 422, code, message: "Choose a separate verification photograph. The two uploads cannot be the same image." };
+  }
   if (status === 422 || code === "PHOTO_INVALID") {
     return {
       status: 422,

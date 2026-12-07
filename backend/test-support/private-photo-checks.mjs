@@ -121,6 +121,7 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     await expectStatus(await submit(url, grant, form({ verification: null })), 400, "TWO_PHOTOS_REQUIRED");
     await expectStatus(await submit(url, grant, form({ main: image(jpeg, "image/png") })), 415, "PHOTO_TYPE_UNSUPPORTED");
     await expectStatus(await submit(url, grant, form({ main: image(png.subarray(0, 50), "image/png") })), 422, "PHOTO_INVALID");
+    await expectStatus(await submit(url, grant, form({ verification: image(png, "image/png") })), 422, "IDENTICAL_PHOTOS");
     await expectStatus(await submit(url, grant, form({
       main: image(Buffer.alloc(5 * 1024 * 1024 + 1), "image/png"),
     })), 413, "PHOTO_TOO_LARGE");

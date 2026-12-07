@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rankFinalized, compareFinalized, eventPolicy } from "../src/event-results.ts";
+import { rankFinalized, compareFinalized, eventPolicy, checkedSelection } from "../src/event-results.ts";
 import { winnerCertificate } from "../src/winner-certificate.ts";
 
 test("ranks 4,500 participants by exact totals and ordered criteria, retaining unresolved ties", () => {
@@ -42,4 +42,9 @@ test("isolated demo exposes equal totals for manual review across participants a
     { participantId: "RIO002", entryId: "C", sum: 8100, criteria: [1, 2, 3, 4, 2] },
   ];
   assert.deepEqual(rankFinalized(entries, 1, true).map(({ rank, entryIds }) => [rank, entryIds]), [[1, ["A", "B"]], [1, ["C"]]]);
+  const ranked = rankFinalized(entries, 1, true);
+  assert.throws(() => checkedSelection(["C", "B"], ranked, 2, ""), { code: "TIE_REQUIRES_REVIEW" });
+  assert.deepEqual(checkedSelection(["C", "B"], ranked, 2, "Admin reviewed the tie.").map(({ submissionId }) => submissionId), ["C", "B"]);
+  assert.throws(() => checkedSelection(["A", "B"], ranked, 2, "Reviewed"), { code: "DUPLICATE_PARTICIPANT" });
+  assert.throws(() => checkedSelection(["C", "B", "A"], ranked, 3, "Reviewed"), { code: "INVALID_SELECTION" });
 });

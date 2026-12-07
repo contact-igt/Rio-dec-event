@@ -45,7 +45,11 @@ test("passwordless access requires the authenticated isolated status and stops a
   status = 200;
   payload.demoDeadline = Date.now();
   assert.equal((await hostedDemoAccess(request, config)).denial.status, 403);
+  status = 503;
+  const unavailable = (await hostedDemoAccess(request, config)).denial;
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.headers.get("WWW-Authenticate"), null);
   const wrongHost = new Request(config.site, { headers: { Host: "other.example.test" } });
   assert.equal((await hostedDemoAccess(wrongHost, config)).denial.status, 404);
-  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal(fetch.mock.callCount(), 5);
 });
