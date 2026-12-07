@@ -21,6 +21,7 @@ export type SubmissionPhoto = {
   contentType: "image/jpeg" | "image/png";
   body: Buffer;
   sha256: string;
+  perceptualHash?: string;
 };
 
 export interface PrivatePhotoStorage {

@@ -2,7 +2,8 @@ import { Router, type Request, type Response } from "express";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import type { AdminImageSigner } from "./admin-images.js";
 import { isParticipantId } from "./participant-id.js";
-import { submissionLookup, withSubmissionId } from "./submission-reference.js";
+import { shortSubmissionId, submissionLookup, withSubmissionId } from "./submission-reference.js";
+import { scheduledRound } from "./round-schedule.js";
 
 const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
@@ -48,8 +49,13 @@ function activeWeek(rounds: { number: number; status: string; opensAt: Date; clo
   return open.length === 1 ? open[0].number : null;
 }
 
-export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
+export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, scheduleClock?: () => number, reviewPhotos = false) {
   const router = Router();
+  function timing<T extends Prisma.RoundGetPayload<{ select: typeof roundSelect }>>(rounds: T[]) {
+    if (!scheduleClock) return rounds;
+    const now = scheduleClock();
+    return rounds.map((round) => scheduledRound(round, now));
+  }
   router.get("/dashboard", async (_request, response) => {
     const { participants, submissions, rounds, recent } = await db.$transaction(async (transaction) => {
       const participants = await transaction.participant.count();
@@ -61,8 +67,9 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
       const recent = await transaction.submission.findMany({ where: completed, orderBy: [{ submittedAt: "desc" }, { id: "desc" }], take: 5, select: entrySelect });
       return { participants, submissions, rounds, recent };
     }, { isolationLevel: "RepeatableRead" });
-    const currentRound = activeWeek(rounds);
-    return response.json({ participants, submissions, rounds, recent: recent.map(withSubmissionId), currentRound });
+    const scheduled = timing(rounds);
+    const currentRound = activeWeek(scheduled);
+    return response.json({ participants, submissions, rounds: scheduled, recent: recent.map(withSubmissionId), currentRound });
   });
 
   router.get("/participants", async (request, response) => {
@@ -110,7 +117,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
         _count: { select: { submissions: { where: { ...completed, participant: { publicId: id } } } } },
       },
     });
-    const currentRound = activeWeek(rounds);
+    const currentRound = activeWeek(timing(rounds));
     const weeks = rounds.map(({ number, _count }) => ({
       week: number, completed: _count.submissions,
       remaining: number === currentRound ? Math.max(0, 2 - _count.submissions) : null,
@@ -123,7 +130,8 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
       where: scope(response).rounds, orderBy: { number: "asc" },
       select: { ...roundSelect, _count: { select: { submissions: { where: completed } } } },
     });
-    return response.json({ rows, currentRound: activeWeek(rows) });
+    const scheduled = timing(rows);
+    return response.json({ rows: scheduled, currentRound: activeWeek(scheduled) });
   });
 
   router.get("/submissions", async (request, response) => {
@@ -173,8 +181,24 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner) {
       orderBy: previous ? [{ submittedAt: "asc" }, { id: "asc" }] : [{ submittedAt: "desc" }, { id: "desc" }],
       select: { publicId: true },
     });
-    const [previous, next] = await Promise.all([neighbor(true), neighbor(false)]);
-    return response.json({ ...withSubmissionId(record), previous: previous?.publicId ?? null, next: next?.publicId ?? null });
+    const [previous, next, matches] = await Promise.all([neighbor(true), neighbor(false), reviewPhotos && !access.judge
+      ? db.$queryRaw<{ entry: string; participant: string; slot: number; kind: string; exact: boolean; distance: number | null }[]>`
+        SELECT s.public_id AS entry,p.public_id AS participant,s.slot,other.kind::text,
+          coalesce(other.sha256=target.sha256,false) AS exact,
+          bit_count(('x'||other.perceptual_hash)::bit(64) # ('x'||target.perceptual_hash)::bit(64))::int AS distance
+        FROM public.submission_images target
+        JOIN public.submissions s ON s.round_id=${roundId}::uuid AND s.status='SUBMITTED' AND s.id<>target.submission_id
+        JOIN public.submission_images other ON other.submission_id=s.id AND other.kind=target.kind
+        JOIN public.participants p ON p.id=s.participant_id
+        WHERE target.submission_id=${rowId}::uuid AND (other.sha256=target.sha256 OR
+          (target.perceptual_hash NOT IN ('0000000000000000','ffffffffffffffff') AND
+           other.perceptual_hash NOT IN ('0000000000000000','ffffffffffffffff') AND
+           bit_count(('x'||other.perceptual_hash)::bit(64) # ('x'||target.perceptual_hash)::bit(64))<=5))
+        ORDER BY exact DESC,distance NULLS LAST,s.public_id,other.kind LIMIT 10`
+      : undefined]);
+    return response.json({ ...withSubmissionId(record), previous: previous?.publicId ?? null, next: next?.publicId ?? null,
+      ...(matches ? { photoMatches: matches.map((match) => ({ ...match,
+        entry: shortSubmissionId(match.participant, record.round.number, match.slot) ?? match.entry })) } : {}) });
   });
 
   router.get("/submissions/:id/images/:kind", async (request, response) => {

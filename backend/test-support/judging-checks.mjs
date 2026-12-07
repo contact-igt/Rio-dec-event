@@ -22,7 +22,7 @@ export async function exerciseJudging(t, owner, target) {
   const reader = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_admin_reader", options: adminReadOnlyOptions }) });
   const origin = "http://127.0.0.1:3001";
   const policy = { count: 1, certificates: "winners", publish: true, repeatWinners: "allow" };
-  const app = createAdminApp({ db: reader, judging: writer, account, origin, resultsPolicy: policy, corrections: true,
+  const app = createAdminApp({ db: reader, judging: writer, account, origin, resultsPolicy: policy, corrections: true, reviewSafeguards: true,
     signImage: async ({ kind }) => `https://fixture.example.invalid/${kind}` });
   const server = app.listen(0, "127.0.0.1");
   t.after(async () => { await new Promise((resolve) => server.close(resolve)); await Promise.all([writer.$disconnect(), reader.$disconnect()]); });
@@ -52,7 +52,7 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await call("/judges", admin, { ...second, confirmPassword: "wrong confirmation" })).status, 422);
   assert.equal((await call("/auth/login", "", { email: first.email, password })).status, 401);
   const judgeOne = await login(first.email, password, true);
-  const judgeTwo = await login(second.email, password, true);
+  let judgeTwo = await login(second.email, password, true);
   assert.equal((await call("/dashboard", judgeOne)).status, 403);
   assert.equal((await call("/judges", judgeOne, first)).status, 403);
   assert.equal((await call("/judging/weeks/1", judgeOne)).status, 403);
@@ -76,6 +76,29 @@ export async function exerciseJudging(t, owner, target) {
   await owner.query(await readFile(new URL("../prisma/migrations/20261207020000_demo_recovery_and_score_review/migration.sql", import.meta.url), "utf8"));
   await owner.query((await readFile(new URL("../deploy/demo-corrections-grants.sql", import.meta.url), "utf8"))
     .replaceAll("rio_demo_photo_writer", "rio_private_photo_test"));
+  await owner.query(await readFile(new URL("../prisma/migrations/20261207030000_demo_review_safeguards/migration.sql", import.meta.url), "utf8"));
+  await owner.query((await readFile(new URL("../deploy/demo-review-grants.sql", import.meta.url), "utf8"))
+    .replaceAll("rio_demo_photo_writer", "rio_private_photo_test").replaceAll("rio_admin_live_reader", "rio_admin_reader"));
+  const third = await ok("/judges", admin, { ...first, email: "fixture-replacement@example.invalid" }, 201);
+  await ok(`/judges/${two.id}`, admin, { action: "status", active: false });
+  assert.equal((await ok("/judging/weeks/1", admin)).missingJudges.find(({ id }) => id === two.id).canReplace, true);
+  const reassign = (from, to) => ({ reassign: { from, to, reason: "Replace an unavailable fixture judge." } });
+  assert.equal((await call("/judging/weeks/1", judgeOne, reassign(two.id, third.id))).status, 403);
+  await ok("/judging/weeks/1", admin, reassign(two.id, third.id), 204);
+  assert.deepEqual(new Set((await ok("/judging/weeks/1", admin)).judgeIds), new Set([one.id, third.id]));
+  await ok(`/judges/${third.id}`, admin, { action: "status", active: false });
+  await ok(`/judges/${two.id}`, admin, { action: "status", active: true });
+  await ok("/judging/weeks/1", admin, reassign(third.id, two.id), 204);
+  judgeTwo = await login(second.email, password, true);
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.judge_reassignments")).rows[0].count, 2);
+  await owner.query(`UPDATE public.submission_images i SET perceptual_hash =
+      CASE s.slot WHEN 1 THEN '1234567890abcdef' ELSE '1234567890abcdee' END
+    FROM public.submissions s JOIN public.rounds r ON r.id=s.round_id JOIN public.participants p ON p.id=s.participant_id
+    WHERE i.submission_id=s.id AND p.public_id='RIO001' AND r.number=1 AND i.kind='MAIN'`);
+  const matches = (await ok("/submissions/RIO001-W1-01", admin)).photoMatches;
+  assert.ok(matches.some(({ entry, exact }) => entry === "RIO001-W1-02" && !exact));
+  assert.ok(matches.some(({ entry, exact }) => entry === "RIO001-W1-02" && exact));
+  assert.equal((await ok("/submissions/RIO001-W1-01", judgeTwo)).photoMatches, undefined);
   const remote = await ok("/participants/RIO001", judgeTwo);
   assert.equal(remote.publicId, "RIO001");
   assert.ok(remote.submissions.every((entry) => entry.round.number === 1));
@@ -194,6 +217,29 @@ export async function exerciseJudging(t, owner, target) {
   await ok(entry + "/correction", admin, correction, 202);
   await ok(entry + "/correction", admin, correction, 202);
   assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.published_score_correction_requests")).rows[0].count, 1);
+  const corrected = { ...correction, marks: { creativity: 9, precision: 0, symmetry: 0, skill: 0, appeal: 0 } };
+  await ok(entry + "/correction", admin, corrected, 202);
+  const amendment = (await ok(entry, admin)).corrections[0];
+  assert.equal(amendment.total, 0.225);
+  assert.equal(amendment.canApprove, true);
+  assert.equal((await call(entry + "/correction", judgeOne, { amendmentId: amendment.id })).status, 403);
+  assert.equal((await call(entry + "/correction", "", { amendmentId: amendment.id })).status, 401);
+  await ok(entry + "/correction", admin, { amendmentId: amendment.id }, 202);
+  assert.equal((await call(entry + "/correction", admin, { amendmentId: amendment.id })).status, 409);
+  const savedCorrection = (await ok(entry, admin)).corrections[0];
+  assert.equal(savedCorrection.approvedBy, account.email);
+  assert.equal(savedCorrection.proposedBy, account.email);
+  assert.equal(savedCorrection.reason, corrected.reason);
+  assert.equal((await ok(entry, judgeOne)).mine.total, 0.05);
+  assert.deepEqual(await (await fetch(publicResults)).json(), [{ week: 1, winners: [{ participantId: "RIO001", place: 1 }] }]);
+  assert.equal((await ok(entry, admin)).summary.average, 0.12);
+  const revisionDraft = (await ok(results, admin)).publication;
+  assert.equal(revisionDraft.state, "DRAFT");
+  const amended = await ok(results, admin, { ...selection, version: revisionDraft.version });
+  const approvedAmendment = await ok(results, admin, { action: "approve", version: amended.version });
+  await ok(results, admin, { action: "publish", version: approvedAmendment.version });
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.weekly_publication_amendments WHERE state='PUBLISHED'")).rows[0].count, 1);
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.weekly_publications WHERE state='PUBLISHED'")).rows[0].count, 1);
 
   const photoDb = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_private_photo_test" }) });
   const operator = randomBytes(32).toString("base64url");

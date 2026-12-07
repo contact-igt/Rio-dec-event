@@ -57,6 +57,9 @@ model Round {
   judgingWeek JudgingWeek?
   publication WeeklyPublication?
   scoreCorrectionRequests PublishedScoreCorrectionRequest[]
+  judgeReassignments JudgeReassignment[]
+  scoreAmendments PublishedScoreAmendment[]
+  publicationAmendments WeeklyPublicationAmendment[]
 
   @@map("rounds")
 }
@@ -107,6 +110,8 @@ model Judge {
   updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   assignments    JudgingAssignment[]
   scores         JudgeScore[]
+  replacedAssignments JudgeReassignment[] @relation("PreviousJudge")
+  replacementAssignments JudgeReassignment[] @relation("ReplacementJudge")
 
   @@map("judges")
 }
@@ -145,6 +150,7 @@ model JudgeScore {
   judge        Judge                @relation(fields: [judgeId], references: [id], onDelete: Restrict)
   revisions    JudgeScoreRevision[]
   correctionRequests PublishedScoreCorrectionRequest[]
+  amendments PublishedScoreAmendment[]
 
   @@unique([submissionId, judgeId])
   @@index([judgeId, finalizedAt])
@@ -175,6 +181,7 @@ model ReturningCodeRequest {
   verificationNote String?     @map("verification_note")
   participant      Participant @relation(fields: [participantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  @@index([participantId, requestedAt(sort: Desc)], map: "returning_code_requests_recent_idx")
   @@map("returning_code_requests")
 }
 
@@ -208,10 +215,60 @@ model SubmissionImage {
   objectKey    String     @unique @map("object_key")
   contentType  String     @map("content_type")
   sizeBytes    Int        @map("size_bytes")
+  sha256       String?
+  perceptualHash String?  @map("perceptual_hash")
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
 
   @@unique([submissionId, kind])
+  @@index([sha256], map: "submission_images_sha256_idx")
   @@map("submission_images")
+}
+
+model JudgeReassignment {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roundId            String   @map("round_id") @db.Uuid
+  previousJudgeId    String   @map("previous_judge_id") @db.Uuid
+  replacementJudgeId String   @map("replacement_judge_id") @db.Uuid
+  assignedBy         String   @map("assigned_by")
+  reason             String
+  assignedAt         DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  round              Round    @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  previousJudge      Judge    @relation("PreviousJudge", fields: [previousJudgeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  replacementJudge   Judge    @relation("ReplacementJudge", fields: [replacementJudgeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@map("judge_reassignments")
+}
+
+model PublishedScoreAmendment {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roundId     String     @map("round_id") @db.Uuid
+  scoreId     String     @map("score_id") @db.Uuid
+  proposedBy  String     @map("proposed_by")
+  proposedAt  DateTime   @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  reason      String
+  marks       Json
+  total       Decimal    @db.Decimal(5, 2)
+  approvedBy  String?    @map("approved_by")
+  approvedAt  DateTime?  @map("approved_at") @db.Timestamptz(6)
+  round       Round      @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  score       JudgeScore @relation(fields: [scoreId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([roundId], map: "published_score_amendments_round_idx")
+  @@map("published_score_amendments")
+}
+
+model WeeklyPublicationAmendment {
+  roundId     String    @map("round_id") @db.Uuid
+  version     Int
+  state       String
+  winners     Json
+  resolution  String
+  approvedBy  String?   @map("approved_by")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  round       Round     @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([roundId, version])
+  @@map("weekly_publication_amendments")
 }

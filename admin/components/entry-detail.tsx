@@ -27,6 +27,13 @@ export function EntryDetail({ id }: { id: string }) {
           <PrivatePhoto id={entry.publicId} kind={kind} available={entry.images.some((image) => image.kind === kind)} enlarge />
           <figcaption>{kind === "MAIN" ? "Kolam photo" : "Participant verification photo"}</figcaption>
         </figure>)}</div>
+        {!judge && Boolean(entry.photoMatches?.length) && <aside>
+          <h3>Possible duplicate photos</h3>
+          <p>Review these matches alongside the original photographs.</p>
+          <ul>{entry.photoMatches?.map(({ entry: match, kind, exact }) => <li key={match + kind}>
+            <Link className="text-link" href={`/gallery/${match}`}>{match}</Link> · {exact ? "Exact match" : "Similar image"} · {kind === "MAIN" ? "Kolam" : "Verification"}
+          </li>)}</ul>
+        </aside>}
       </section>
       <div className="stack">
         <section className="panel inset"><h2>Entry details</h2><dl className="detail-grid compact">

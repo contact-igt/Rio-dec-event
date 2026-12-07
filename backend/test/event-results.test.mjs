@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rankFinalized, compareFinalized, eventPolicy, checkedSelection } from "../src/event-results.ts";
+import { rankFinalized, compareFinalized, eventPolicy, checkedSelection, prizeSlots } from "../src/event-results.ts";
 import { winnerCertificate } from "../src/winner-certificate.ts";
+import { scheduledRound } from "../src/round-schedule.ts";
 
 test("ranks 4,500 participants by exact totals and ordered criteria, retaining unresolved ties", () => {
   const entries = [];
@@ -47,4 +48,22 @@ test("isolated demo exposes equal totals for manual review across participants a
   assert.deepEqual(checkedSelection(["C", "B"], ranked, 2, "Admin reviewed the tie.").map(({ submissionId }) => submissionId), ["C", "B"]);
   assert.throws(() => checkedSelection(["A", "B"], ranked, 2, "Reviewed"), { code: "DUPLICATE_PARTICIPANT" });
   assert.throws(() => checkedSelection(["C", "B", "A"], ranked, 3, "Reviewed"), { code: "INVALID_SELECTION" });
+});
+
+test("IST schedule opens at its exact start, closes at its exact end and honors manual closure", () => {
+  const opensAt = new Date("2026-12-09T14:04:00+05:30");
+  const closesAt = new Date("2026-12-10T14:04:00+05:30");
+  const round = { status: "PLANNED", opensAt, closesAt };
+  assert.equal(scheduledRound(round, opensAt.getTime() - 1).status, "PLANNED");
+  assert.equal(scheduledRound(round, opensAt.getTime()).status, "OPEN");
+  assert.equal(scheduledRound(round, closesAt.getTime()).status, "CLOSED");
+  assert.equal(scheduledRound({ ...round, status: "CLOSED" }, opensAt.getTime()).status, "CLOSED");
+});
+
+test("demo prizes stop at the actual eligible count", () => {
+  assert.equal(prizeSlots(3, 2, true), 2);
+  assert.equal(prizeSlots(3, 0, true), 0);
+  assert.equal(prizeSlots(3, 5, true), 3);
+  assert.equal(prizeSlots(3, 2, false), 3);
+  assert.equal(prizeSlots(null, 2, true), null);
 });

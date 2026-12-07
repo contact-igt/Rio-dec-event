@@ -8,7 +8,9 @@ import { DataState, useAdminData } from "./live";
 type Criterion = { key: string; label: string; weight: number };
 type Score = { judgeId: string; version: number; legacy: boolean; marks: Record<string, number | null>; comments: string; total: number; finalizedAt: string | null };
 type Judging = { scale?: string; rubric: Criterion[]; mine?: Score | null; summary?: { completed: number; pending: number; average: number | null; status: string };
-  judges?: { name: string; score: Score | null }[]; canEditFinalized?: boolean; canRequestCorrection?: boolean };
+  judges?: { name: string; score: Score | null }[]; canEditFinalized?: boolean; canRequestCorrection?: boolean;
+  corrections?: { id: string; judgeId: string; reason: string; total: number; proposedBy: string; approvedBy: string | null;
+    canApprove: boolean; marks: Record<string, number> }[] };
 
 function ScoreForm({ path, rubric, initial, allowRevision }: { path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean }) {
   const [score, setScore] = useState(initial);
@@ -79,26 +81,43 @@ function ScoreForm({ path, rubric, initial, allowRevision }: { path: string; rub
   </form>;
 }
 
-function PublishedCorrection({ path, judgeId }: { path: string; judgeId: string }) {
+function PublishedCorrection({ path, score, rubric, history, refresh }: { path: string; score: Score; rubric: Criterion[];
+  history?: NonNullable<Judging["corrections"]>; refresh(): void }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
+  async function send(payload: object) {
+    if (busy) return;
     setBusy(true);
     try {
       await adminRequest(path + "/correction", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ judgeId, reason: new FormData(form).get("reason") }) });
-      form.reset();
-      setNotice("Correction recorded for review. Published results remain unchanged.");
+        body: JSON.stringify(payload) });
+      refresh();
     } catch { setNotice("Could not record the correction. Refresh before trying again."); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={send} className="form-stack">
-    <label>Reason for requesting a published-score correction<textarea name="reason" minLength={10} maxLength={1000} required /></label>
-    <button className="button button--secondary" disabled={busy}>Record correction request</button>
+  return <div className="form-stack">
+    {history?.filter(({ judgeId }) => judgeId === score.judgeId).map(({ id, reason, total, proposedBy, approvedBy, canApprove, marks }) =>
+      <section key={id}>
+        <p>{approvedBy ? `Approved by ${approvedBy}` : `Pending approval · Proposed by ${proposedBy}`} · {formatJudgingScore(total)}</p>
+        <p>{reason}</p>
+        <dl className="detail-grid compact">{rubric.map(({ key, label }) => <div key={key}><dt>{label}</dt><dd>{marks[key] / 10}</dd></div>)}</dl>
+        {canApprove && <button type="button" className="button button--secondary" disabled={busy}
+          onClick={() => void send({ amendmentId: id })}>Approve score correction</button>}
+      </section>)}
+    {!history?.some((row) => row.judgeId === score.judgeId && !row.approvedBy) && <form className="form-stack" onSubmit={(event) => {
+      event.preventDefault();
+      const input = new FormData(event.currentTarget);
+      const marks = Object.fromEntries(rubric.map(({ key }) => [key, judgingTenths(String(input.get(key) ?? ""))]));
+      void send({ judgeId: score.judgeId, reason: input.get("reason"), ...(history ? { marks } : {}) });
+    }}>
+      {history && rubric.map(({ key, label }) => <label key={key}>{label} (0–10)
+        <input name={key} type="number" min={0} max={10} step={0.1} inputMode="decimal" required
+          defaultValue={judgingTenths(String(score.marks[key])) !== undefined ? score.marks[key] ?? "" : ""} /></label>)}
+      <label>Reason for correcting the published score<textarea name="reason" minLength={10} maxLength={1000} required /></label>
+      <button className="button button--secondary" disabled={busy}>Propose score correction</button>
+    </form>}
     {notice && <p role="status">{notice}</p>}
-  </form>;
+  </div>;
 }
 
 export function JudgingScore({ id, judge }: { id: string; judge: boolean }) {
@@ -112,7 +131,8 @@ export function JudgingScore({ id, judge }: { id: string; judge: boolean }) {
         <summary>{name} · {score ? `${formatJudgingScore(score.total)} · ${score.finalizedAt ? "Reviewed" : "Draft"}` : "Pending"}</summary>
         {score && <><dl className="detail-grid compact">{data.rubric.map(({ key, label, weight }) => <div key={key}><dt>{label} ({weight}%)</dt>
           <dd>{score.marks[key] === null ? "—" : formatJudgingScore(score.marks[key])}</dd></div>)}</dl><p>{score.comments || "No remarks"}</p>
-          {data.canRequestCorrection && score.finalizedAt && <PublishedCorrection path={path} judgeId={score.judgeId} />}</>}
+          {data.canRequestCorrection && score.finalizedAt && <PublishedCorrection path={path} score={score} rubric={data.rubric}
+            history={data.corrections} refresh={refresh} />}</>}
       </details>)}
     </>}
   </section>;

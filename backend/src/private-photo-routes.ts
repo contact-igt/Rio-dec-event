@@ -57,26 +57,36 @@ async function decodePhoto(photo: RawPhoto): Promise<SubmissionPhoto> {
   if (!format || photo.mimeType !== `image/${format}`) throw new PrivatePhotoError(415, "PHOTO_TYPE_UNSUPPORTED");
 
   let body: Buffer;
+  let perceptualHash: string;
   try {
     const image = sharp(photo.body, { failOn: "warning", limitInputPixels: maximumPixels });
     const info = await image.metadata();
     if (info.format !== format || (info.pages ?? 1) !== 1 || !info.width || !info.height ||
         info.width * info.height > maximumPixels) throw new Error("Unsupported photo dimensions");
     body = await image.rotate().toFormat(format).toBuffer();
+    const pixels = await sharp(body).resize(9, 8, { fit: "fill" }).removeAlpha().toColourspace("b-w").raw().toBuffer();
+    let bits = 0n;
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        const offset = row * 9 + column;
+        bits = (bits << 1n) | BigInt(pixels[offset] > pixels[offset + 1]);
+      }
+    }
+    perceptualHash = bits.toString(16).padStart(16, "0");
   } catch {
     throw new PrivatePhotoError(422, "PHOTO_INVALID");
   }
   if (body.length > maximumFileBytes) throw new PrivatePhotoError(413, "PHOTO_TOO_LARGE");
   return { kind: photo.kind, contentType: `image/${format}`, body,
-    sha256: createHash("sha256").update(body).digest("hex") };
+    sha256: createHash("sha256").update(body).digest("hex"), perceptualHash };
 }
 
 function privateUploadGrant(token: string, expiresAt: number, now: () => number) {
   const secret = createHmac("sha256", token).update("RIO private round-scoped photos").digest();
   const sign = (payload: string) => createHmac("sha256", secret).update(payload).digest();
   return {
-    issue(publicId: string, roundId: string) {
-      const payload = `${publicId}.${roundId}.${Math.min(expiresAt, now() + grantLifetimeMs)}`;
+    issue(publicId: string, roundId: string, closesAtMs = Infinity) {
+      const payload = `${publicId}.${roundId}.${Math.min(expiresAt, now() + grantLifetimeMs, closesAtMs)}`;
       return `${payload}.${sign(payload).toString("base64url")}`;
     },
     verify(value: string | undefined) {
@@ -96,10 +106,11 @@ function privateUploadGrant(token: string, expiresAt: number, now: () => number)
 
 export function privatePhotoRoutes(
   submissions: ReturnType<typeof createPrivatePhotoSubmissions> | undefined,
-  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false }: {
+  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false }: {
     token: string; roundId?: string; expiresAt: number; origin: string; now: () => number;
-    openRound?: () => Promise<{ id: string; number: number; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
+    openRound?: () => Promise<{ id: string; number: number; closesAtMs?: number; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
     indianMobiles?: boolean;
+    privateMemberLookup?: boolean;
   },
 ) {
   const router = express.Router();
@@ -107,7 +118,7 @@ export function privatePhotoRoutes(
   async function current() {
     if (openRound) return openRound();
     if (!roundId || !submissions) throw new PrivatePhotoError(409, "ROUND_CLOSED");
-    return { id: roundId, number: undefined, service: submissions };
+    return { id: roundId, number: undefined, closesAtMs: undefined, service: submissions };
   }
   let inFlight = 0;
   router.use((request, response, next) => {
@@ -132,6 +143,7 @@ export function privatePhotoRoutes(
       throw new PrivatePhotoError(400, "INVALID_PARTICIPANT_INPUT");
     }
     const round = await current();
+    if (privateMemberLookup && reference === undefined) return response.json({ week: round.number, registered: false, remaining: 2 });
     const status = await round.service.memberStatus(phone, reference);
     return response.json({ ...status, week: round.number });
   });
@@ -144,7 +156,7 @@ export function privatePhotoRoutes(
     const round = await current();
     await round.service.checkParticipant(publicId);
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
-    response.json({ uploadGrant: grant.issue(publicId, round.id) });
+    response.json({ uploadGrant: grant.issue(publicId, round.id, round.closesAtMs) });
   });
   router.post("/", (request, _response, next) => {
     grant.verify(request.get("X-RIO-Upload-Grant"));

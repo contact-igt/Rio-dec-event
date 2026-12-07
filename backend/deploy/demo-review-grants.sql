@@ -1,0 +1,11 @@
+BEGIN;
+GRANT INSERT (sha256, perceptual_hash) ON public.submission_images TO rio_demo_photo_writer;
+GRANT SELECT (sha256, perceptual_hash) ON public.submission_images TO rio_admin_live_reader;
+GRANT INSERT ON public.judge_reassignments TO rio_judging_writer;
+GRANT SELECT (requested_at) ON public.returning_code_requests TO rio_demo_photo_writer;
+GRANT SELECT, INSERT ON public.published_score_amendments TO rio_judging_writer;
+GRANT UPDATE (approved_by,approved_at) ON public.published_score_amendments TO rio_judging_writer;
+GRANT SELECT, INSERT ON public.weekly_publication_amendments TO rio_judging_writer;
+GRANT UPDATE (state,approved_by,published_at) ON public.weekly_publication_amendments TO rio_judging_writer;
+GRANT SELECT ON public.published_weekly_results TO rio_judging_writer;
+COMMIT;

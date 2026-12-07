@@ -2,6 +2,7 @@ import { Router, json, type RequestHandler } from "express";
 import { createAdminAccount, type StaffIdentity } from "./admin-auth.js";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
+import { approvedScores, latestAmendment, writeAmendment } from "./result-amendments.js";
 
 export const scale = "weighted-tenths-v1";
 export const rubric = [
@@ -98,7 +99,7 @@ function scoreSummary(required: number, scores: { total: Prisma.Decimal; finaliz
     sum };
 }
 
-export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string, corrections = false) {
+export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string, corrections = false, reviewSafeguards = false) {
   const router = Router();
   const admin: RequestHandler = (_request, response, next) => staffFrom(response).role === "ADMIN" ? next() : problem(response, 403, "FORBIDDEN");
   const body = json({ limit: "8kb", inflate: false });
@@ -136,7 +137,37 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
   router.post("/judging/weeks/:week", admin, body, async (request, response) => {
     const round = await weekFor(request.params.week);
     if (!round) return problem(response, 404, "NOT_FOUND");
-    const { judgeIds } = request.body ?? {};
+    const { judgeIds, reassign } = request.body ?? {};
+    if (reviewSafeguards && reassign && typeof reassign === "object") {
+      const { from, to, reason } = reassign as Record<string, unknown>;
+      if (typeof from !== "string" || !judgeId.test(from) || typeof to !== "string" || !judgeId.test(to) ||
+          from === to || typeof reason !== "string" || reason.trim().length < 10 || reason.trim().length > 1000 || reason.includes("\0")) {
+        return problem(response, 422, "INVALID_REASSIGNMENT");
+      }
+      await db.$transaction(async (tx) => {
+        await lockWeek(tx, round.id);
+        const publication = await tx.weeklyPublication.findUnique({ where: { roundId: round.id }, select: { state: true } });
+        if (publication?.state === "PUBLISHED") throw new JudgingConflict(409, "RESULT_PUBLISHED");
+        const judges = await tx.$queryRaw<{ id: string; active: boolean }[]>`SELECT id,active FROM public.judges
+          WHERE id IN (${from}::uuid,${to}::uuid) ORDER BY id FOR UPDATE`;
+        if (!judges.some((judge) => judge.id === from && !judge.active) || !judges.some((judge) => judge.id === to && judge.active)) {
+          throw new JudgingConflict(409, "REASSIGNMENT_STATUS_CHANGED");
+        }
+        const assignments = await tx.judgingAssignment.findMany({ where: { roundId: round.id, judgeId: { in: [from, to] } } });
+        if (assignments.length !== 1 || assignments[0].judgeId !== from) throw new JudgingConflict(409, "ROSTER_CHANGED");
+        if (await tx.judgeScore.count({ where: { judgeId: from, finalizedAt: { not: null }, submission: { roundId: round.id } } })) {
+          throw new JudgingConflict(409, "REASSIGNMENT_FINALIZED");
+        }
+        await tx.judgingAssignment.delete({ where: { roundId_judgeId: { roundId: round.id, judgeId: from } } });
+        await tx.judgingAssignment.create({ data: { roundId: round.id, judgeId: to } });
+        await tx.$executeRaw`INSERT INTO public.judge_reassignments (round_id,previous_judge_id,replacement_judge_id,assigned_by,reason)
+          VALUES (${round.id}::uuid,${from}::uuid,${to}::uuid,${staffFrom(response).email},${reason.trim()})`;
+        if (publication) await tx.weeklyPublication.update({ where: { roundId: round.id }, data: {
+          state: "DRAFT", winners: [], resolution: "", approvedBy: null, version: { increment: 1 },
+        } });
+      });
+      return response.status(204).end();
+    }
     if (!Array.isArray(judgeIds) || judgeIds.length === 0 || judgeIds.length > 50 || new Set(judgeIds).size !== judgeIds.length ||
         judgeIds.some((id) => typeof id !== "string" || !judgeId.test(id))) return problem(response, 422, "INVALID_ROSTER");
     await db.$transaction(async (tx) => {
@@ -154,13 +185,18 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
   router.get("/judging/weeks/:week", admin, async (request, response) => {
     const round = await weekFor(request.params.week);
     if (!round) return problem(response, 404, "NOT_FOUND");
-    const { week, entries } = await db.$transaction(async (tx) => {
-      const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id }, include: { assignments: { select: { judgeId: true } } } });
+    const { week, entries, published } = await db.$transaction(async (tx) => {
+      const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id }, include: { assignments: {
+        select: { judgeId: true, judge: { select: { name: true, active: true } } },
+      } } });
       const ids = week?.assignments.map(({ judgeId }) => judgeId) ?? [];
       const entries = await tx.submission.findMany({ where: { roundId: round.id, status: "SUBMITTED" }, select: {
-        ...entrySelect, judgeScores: { where: { judgeId: { in: ids } }, select: { total: true, finalizedAt: true } },
+        ...entrySelect, judgeScores: { where: { judgeId: { in: ids } }, select: { id: true, judgeId: true, total: true, finalizedAt: true } },
       } });
-      return { week, entries };
+      const publication = corrections ? await tx.weeklyPublication.findUnique({ where: { roundId: round.id }, select: { state: true } }) : null;
+      const overrides = reviewSafeguards ? await approvedScores(tx, round.id) : undefined;
+      return { week, entries: entries.map((entry) => ({ ...entry,
+        judgeScores: entry.judgeScores.map((score) => ({ ...score, ...overrides?.get(score.id) })) })), published: publication?.state === "PUBLISHED" };
     }, { isolationLevel: "RepeatableRead" });
     const count = week?.assignments.length ?? 0;
     const scores = entries.map((entry) => ({ publicId: entry.publicId,
@@ -169,6 +205,10 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
     const best = new Map<string, number>();
     for (const entry of scores) if (entry.status === "FINAL") best.set(entry.participantId, Math.max(best.get(entry.participantId) ?? -1, entry.sum));
     return response.json({ scale, locked: Boolean(week?.lockedAt), judgeIds: week?.assignments.map(({ judgeId }) => judgeId) ?? [],
+      ...(reviewSafeguards ? { missingJudges: (week?.assignments ?? []).map(({ judgeId, judge }) => {
+        const missing = entries.filter(({ judgeScores }) => !judgeScores.some((score) => score.judgeId === judgeId && score.finalizedAt)).length;
+        return { id: judgeId, name: judge.name, active: judge.active, missing, canReplace: !published && !judge.active && missing === entries.length };
+      }) } : {}),
       rows: scores.map(({ sum, ...entry }) => ({ ...entry, highest: entry.status === "FINAL" && best.get(entry.participantId) === sum })) });
   });
 
@@ -188,10 +228,21 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
           ...(corrections ? { canEditFinalized: Boolean(mine?.finalizedAt) && publication?.state !== "PUBLISHED" } : {}) };
       }
       const roster = await tx.judgingAssignment.findMany({ where: { roundId: entry.roundId }, select: { judgeId: true, judge: { select: { name: true } } } });
-      const scores = await tx.judgeScore.findMany({ where: { submissionId: entry.id, judgeId: { in: roster.map((judge) => judge.judgeId) } }, select: scoreSelect });
+      const overrides = reviewSafeguards ? await approvedScores(tx, entry.roundId) : undefined;
+      const originals = await tx.judgeScore.findMany({ where: { submissionId: entry.id, judgeId: { in: roster.map((judge) => judge.judgeId) } }, select: { id: true, ...scoreSelect } });
+      const scores = originals.map(({ id, ...score }) => ({ ...score, ...overrides?.get(id) }));
       const { sum: _sum, ...summary } = scoreSummary(roster.length, scores);
       const publication = corrections ? await tx.weeklyPublication.findUnique({ where: { roundId: entry.roundId }, select: { state: true } }) : null;
-      return { scale, rubric, summary, ...(publication?.state === "PUBLISHED" ? { canRequestCorrection: true } : {}), judges: roster.map(({ judgeId: id, judge }) => {
+      const audit = reviewSafeguards && publication?.state === "PUBLISHED"
+        ? await tx.$queryRaw<{ id: string; judgeId: string; proposedBy: string; reason: string; approvedBy: string | null; total: Prisma.Decimal; marks: Prisma.JsonValue }[]>`
+          SELECT a.id,s.judge_id AS "judgeId",a.proposed_by AS "proposedBy",a.reason,a.approved_by AS "approvedBy",a.total,a.marks
+          FROM public.published_score_amendments a JOIN public.judge_scores s ON s.id=a.score_id
+          WHERE s.submission_id=${entry.id}::uuid ORDER BY a.proposed_at DESC LIMIT 100`
+        : undefined;
+      return { scale, rubric, summary, ...(publication?.state === "PUBLISHED" ? { canRequestCorrection: true } : {}),
+        ...(audit ? { corrections: audit.map(({ total, marks, ...record }) => ({ ...record, total: total.div(10).toNumber(),
+          canApprove: !record.approvedBy, marks: (marks as { criteria: Record<string, number> }).criteria })) } : {}),
+        judges: roster.map(({ judgeId: id, judge }) => {
         const score = scores.find((candidate) => candidate.judgeId === id);
         return { name: judge.name, score: score ? displayScore(score) : null };
       }) };
@@ -202,20 +253,41 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
     const staff = staffFrom(response);
     if (staff.role !== "ADMIN") return problem(response, 403, "FORBIDDEN");
     const lookup = submissionLookup(String(request.params.reference));
-    const { judgeId: targetJudge, reason } = request.body ?? {};
-    if (!lookup || typeof targetJudge !== "string" || !judgeId.test(targetJudge) ||
-        typeof reason !== "string" || reason.trim().length < 10 || reason.trim().length > 1000 || reason.includes("\0")) {
+    const { judgeId: targetJudge, reason, amendmentId, marks } = request.body ?? {};
+    const approving = reviewSafeguards && typeof amendmentId === "string" && judgeId.test(amendmentId);
+    const proposing = reviewSafeguards && marks !== undefined;
+    const proposal = proposing ? scoreInput({ scale, marks, comments: "", finalize: true, version: 0 }) : undefined;
+    if (!lookup || (!approving && (typeof targetJudge !== "string" || !judgeId.test(targetJudge) ||
+        typeof reason !== "string" || reason.trim().length < 10 || reason.trim().length > 1000 || reason.includes("\0"))) ||
+        (proposing && !proposal)) {
       return problem(response, 422, "INVALID_CORRECTION");
     }
     await db.$transaction(async (tx) => {
       const entry = await tx.submission.findFirst({ where: { ...lookup, status: "SUBMITTED" }, select: { id: true, roundId: true } });
       if (!entry) throw new JudgingConflict(404, "NOT_FOUND");
       await lockWeek(tx, entry.roundId);
-      const publication = await tx.weeklyPublication.findUnique({ where: { roundId: entry.roundId }, select: { state: true } });
+      const publication = await tx.weeklyPublication.findUnique({ where: { roundId: entry.roundId }, select: { state: true, version: true } });
       if (publication?.state !== "PUBLISHED") throw new JudgingConflict(409, "RESULT_NOT_PUBLISHED");
+      if (approving) {
+        const updated = await tx.$executeRaw`UPDATE public.published_score_amendments a SET approved_by=${staff.email},approved_at=now()
+          FROM public.judge_scores s WHERE a.id=${amendmentId}::uuid AND a.score_id=s.id AND s.submission_id=${entry.id}::uuid
+            AND a.approved_at IS NULL`;
+        if (!updated) throw new JudgingConflict(409, "AMENDMENT_NOT_APPROVABLE");
+        const current = await latestAmendment(tx, entry.roundId);
+        await writeAmendment(tx, entry.roundId, { version: (current?.version ?? publication.version) + 1, state: "DRAFT",
+          winners: [], resolution: "", approvedBy: null });
+        return;
+      }
       const score = await tx.judgeScore.findUnique({ where: { submissionId_judgeId: { submissionId: entry.id, judgeId: targetJudge } },
         select: { id: true, version: true, finalizedAt: true } });
       if (!score?.finalizedAt) throw new JudgingConflict(404, "NOT_FOUND");
+      if (proposal) {
+        const inserted = await tx.$executeRaw`INSERT INTO public.published_score_amendments (round_id,score_id,proposed_by,reason,marks,total)
+          VALUES (${entry.roundId}::uuid,${score.id}::uuid,${staff.email},${reason.trim()},${JSON.stringify(proposal.marks)}::jsonb,${proposal.total})
+          ON CONFLICT (score_id) WHERE approved_at IS NULL DO NOTHING`;
+        if (!inserted) throw new JudgingConflict(409, "AMENDMENT_ALREADY_PENDING");
+        return;
+      }
       await tx.$executeRaw`INSERT INTO public.published_score_correction_requests (round_id,score_id,score_version,requested_by,reason)
         VALUES (${entry.roundId}::uuid,${score.id}::uuid,${score.version},${staff.email},${reason.trim()}) ON CONFLICT (score_id,score_version) DO NOTHING`;
     });

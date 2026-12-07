@@ -279,9 +279,9 @@ export function Registration({ id }: { id: "registration" }) {
     : "Enter a 10-digit Indian number or an international number with its + country code.";
   const mobile = mobilePattern.test(normalized) ? normalized : "";
   const currentMember = member?.mobile === mobile ? member : undefined;
-  const isReturning = workflow ? currentMember?.registered ?? returning : returning;
+  const isReturning = returning;
   const code = returningCode.trim();
-  const lookupCode = currentMember?.registered && completeReturningCode(code) ? code : "";
+  const lookupCode = returning && completeReturningCode(code) ? code : "";
   const verifiedMember = currentMember?.code === lookupCode ? currentMember : undefined;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
   const checkingMobile = workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
@@ -705,7 +705,7 @@ export function Registration({ id }: { id: "registration" }) {
           </div>}
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
-        {workflow && currentMember?.registered && !lookupCode && !awaitingPhotoRetry && (
+        {workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
           <p className="form-status" role="status">Enter your private returning code to check your remaining chances.</p>
         )}
         {workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
@@ -760,9 +760,9 @@ export function Registration({ id }: { id: "registration" }) {
         </div>
         {error && <p className="form-status" role="alert">{error}</p>}
       </form>
-      {(!workflow || !currentMember?.registered || returning) && <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
+      <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
-      }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>}
+      }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>
     </section>
   );
 }

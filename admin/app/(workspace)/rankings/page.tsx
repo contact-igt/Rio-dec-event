@@ -8,7 +8,8 @@ import { formatJudgingScore } from "../../../lib/judging-scale";
 import type { Round } from "../../../lib/api";
 
 export type ResultWeek = { rows: { participantId: string; name?: string; entryIds: string[]; average: number; rank: number; tied: boolean; eligible: boolean }[];
-  incomplete: number; closed: boolean; winnerCount: number | null; rulesReady: boolean; canPublish: boolean;
+  incomplete: number; closed: boolean; winnerCount: number | null; rulesReady: boolean; canPublish: boolean; amending?: boolean;
+  publishedSnapshot?: { participantId: string; submissionId: string }[];
   total: number; page: number; limit: number; certificatesEnabled: boolean;
   publication: { state: string; version: number; winners: { participantId: string; submissionId: string }[]; resolution: string } | null };
 

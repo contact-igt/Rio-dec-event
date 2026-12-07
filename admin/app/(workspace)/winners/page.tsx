@@ -13,7 +13,7 @@ function WinnerSelection({ week, data, refresh }: { week: number; data: ResultWe
   const [busy, setBusy] = useState(false);
   const current = data.publication;
   const eligible = data.rows.filter((row) => row.eligible);
-  const canReview = data.winnerCount !== null && data.rulesReady && data.closed && !data.incomplete && eligible.length >= data.winnerCount;
+  const canReview = data.winnerCount !== null && data.winnerCount > 0 && data.rulesReady && data.closed && !data.incomplete && eligible.length >= data.winnerCount;
   async function act(action: "save" | "approve" | "publish", form?: FormData) {
     if (busy) return;
     setBusy(true); setMessage("");
@@ -33,6 +33,11 @@ function WinnerSelection({ week, data, refresh }: { week: number; data: ResultWe
     void act("save", new FormData(event.currentTarget));
   }
   return <section className="panel inset page-section">
+    {data.amending && <><p role="status">Published results stay in place until this revised selection is approved and published.</p>
+      <ol>{data.publishedSnapshot?.map((entry, index) => <li key={entry.participantId}>
+        {prizeLabels[index] ?? `Place ${index + 1}`} · {entry.participantId}
+        {data.certificatesEnabled && <> · <a className="text-link" href={`/api/admin/results/${week}/certificate/${index + 1}`} download>Download published certificate</a></>}
+      </li>)}</ol></>}
     <p role="status">{current?.state === "PUBLISHED" ? "Published" : current?.state === "APPROVED" ? "Approved for publication" :
       current?.winners.length ? "Draft awaiting approval" : current ? "Scores changed. Select and review winners again." : "No winner selection saved"}</p>
     {!canReview && current?.state !== "PUBLISHED" && <p>Winner selection requires approved winner rules, a closed week, and completed judging.</p>}

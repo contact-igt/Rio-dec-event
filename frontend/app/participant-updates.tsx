@@ -37,7 +37,9 @@ export function ParticipantUpdates() {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = `RIO-certificate-week-${week}.pdf`;
+      const filename = /^attachment; filename="(RIO-(?:DEMO-)?2026-W[1-3]-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)"$/i
+        .exec(response.headers.get("content-disposition") ?? "")?.[1];
+      link.download = filename ?? `RIO-certificate-week-${week}.pdf`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {

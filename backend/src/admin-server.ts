@@ -65,6 +65,7 @@ export function createAdminApp(options: {
   resultsPolicy?: ReturnType<typeof eventPolicy>;
   demoDeadline?: number;
   corrections?: boolean;
+  reviewSafeguards?: boolean;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -83,9 +84,10 @@ export function createAdminApp(options: {
   app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate));
   if (options.corrections && options.judging) app.use("/api/admin", recoveryAdmin(options.judging, options.db,
     options.candidate ? [options.account, options.candidate] : [options.account]));
-  if (options.judging) app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline),
-    judgingApi(options.judging, options.account.email, options.candidate?.email, options.corrections), judgeReadScope(options.judging));
-  app.use("/api/admin", adminReadApi(options.db, options.signImage));
+  if (options.judging) app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, options.reviewSafeguards),
+    judgingApi(options.judging, options.account.email, options.candidate?.email, options.corrections, options.reviewSafeguards), judgeReadScope(options.judging));
+  app.use("/api/admin", adminReadApi(options.db, options.signImage,
+    options.demoDeadline !== undefined ? options.now ?? Date.now : undefined, options.reviewSafeguards));
   app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     const status = [400, 413, 415].includes(error.status) ? error.status : 503;
@@ -126,7 +128,8 @@ async function start(environment: NodeJS.ProcessEnv) {
     throw error;
   }
   const corrections = demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), demoDeadline, corrections });
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment),
+    demoDeadline, corrections, reviewSafeguards: corrections });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
   function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }

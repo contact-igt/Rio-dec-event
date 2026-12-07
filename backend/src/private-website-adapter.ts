@@ -550,7 +550,11 @@ export function createPrivateWebsiteAdapterApp(
           body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week }), signal: AbortSignal.timeout(8000),
         });
         if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
-        if (operation === "certificate") return response.type("application/pdf").attachment("RIO-certificate.pdf").send(Buffer.from(await upstream.arrayBuffer()));
+        if (operation === "certificate") {
+          const disposition = upstream.headers.get("content-disposition") ?? "";
+          if (!/^attachment; filename="RIO-(?:DEMO-)?2026-W[1-3]-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf"$/i.test(disposition)) return response.sendStatus(503);
+          return response.type("application/pdf").set("Content-Disposition", disposition).send(Buffer.from(await upstream.arrayBuffer()));
+        }
         return response.json(await readJsonSafe(upstream));
       } catch {
         return response.sendStatus(503);
@@ -633,8 +637,9 @@ export function createPrivateWebsiteAdapterApp(
       }
       if (upstream.status === 409) {
         response.status(409).json({
-          code: "ALREADY_REGISTERED",
-          message: config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
+          code: demoDeadline !== undefined ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
+          message: demoDeadline !== undefined ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
+            : config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
             : "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
         });
         return;

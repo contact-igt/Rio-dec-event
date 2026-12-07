@@ -629,15 +629,20 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const boundary = nowMs + 120_000;
     await admin.query("UPDATE public.rounds SET closes_at=$2 WHERE id=$1", [roundId, new Date(boundary)]);
     await admin.query(`INSERT INTO public.rounds (id, number, opens_at, closes_at, status, updated_at)
-      VALUES ($1, 2, $3, $4, 'OPEN', $3), ($2, 3, $4, $5, 'PLANNED', $3)`,
+      VALUES ($1, 2, $3, $4, 'PLANNED', $3), ($2, 3, $4, $5, 'PLANNED', $3)`,
     [roundTwo, roundThree, new Date(boundary), new Date(boundary + 120_000), new Date(boundary + 240_000)]);
     let instant = nowMs;
     const clock = () => instant;
     const openRound = privateCompetitionRound(prisma, [roundId, roundTwo, roundThree], (id) =>
-      createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true }), clock);
-    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true });
+      createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true, scheduled: true }), clock, true);
+    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true, privateMemberLookup: true });
+    await admin.query(await readFile(new URL("../prisma/migrations/20261205010000_judging/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207000000_weighted_judge_score_precision/migration.sql", import.meta.url), "utf8"));
     await admin.query(await readFile(new URL("../prisma/migrations/20261207010000_weekly_publication/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207020000_demo_recovery_and_score_review/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207030000_demo_review_safeguards/migration.sql", import.meta.url), "utf8"));
     await admin.query("GRANT SELECT ON public.published_weekly_results TO rio_private_photo_test");
+    await admin.query("GRANT INSERT (sha256,perceptual_hash) ON public.submission_images TO rio_private_photo_test");
     const workflowBackend = await listen(memberTest, createPrivateRegistrationApp(
       prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes, participantResults(prisma, true)));
     const workflowAdapter = createPrivateWebsiteAdapterApp({
@@ -669,11 +674,16 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const member = await registered.json();
     assert.equal((await register({ age: 60, whatsapp: "+916000000160" })).status, 201);
     assert.equal((await register({ whatsapp: "+91 60000 00018" })).status, 409);
-    assert.deepEqual(await lookup(), { registered: true, remaining: null, week: 1 });
+    assert.deepEqual(await lookup(), { registered: false, remaining: 2, week: 1 });
     assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 1 });
     assert.equal((await json("member-status", { whatsapp: "6000000160", returningCode: member.returningCode })).status, 401);
     assert.equal((await json("updates", { whatsapp: phone })).status, 401);
     assert.equal((await json("certificate", { whatsapp: "6000000160", returningCode: member.returningCode, week: 1 })).status, 401);
+    const deadline = await fetch(workflowBackend.origin + "/api/private-photo-submissions/grants", {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, Origin: upstreamOrigin, "Content-Type": "application/json" },
+      body: JSON.stringify({ publicId: member.publicId }),
+    });
+    assert.equal(Number((await deadline.json()).uploadGrant.split(".")[2]), boundary);
     const updates = await json("updates", { whatsapp: phone, returningCode: member.returningCode });
     assert.equal(updates.status, 200);
     assert.deepEqual(await updates.json(), { registered: true, submissions: 0, weeks: [] });
@@ -740,7 +750,10 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
       JOIN public.rounds r ON s.round_id=r.id JOIN public.submission_images i ON i.submission_id=s.id
       WHERE p.public_id=$1 AND s.status='SUBMITTED' GROUP BY r.number ORDER BY r.number`, [member.publicId]);
     assert.deepEqual(rows.rows, [{ number: 1, completed: 2, images: 4 }, { number: 2, completed: 1, images: 2 }]);
+    assert.ok((await admin.query("SELECT 1 FROM public.submission_images WHERE length(sha256)=64 AND length(perceptual_hash)=16")).rowCount >= 6);
     instant = boundary + 120_000;
+    assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 3 });
+    await admin.query("UPDATE public.rounds SET status='CLOSED' WHERE id=$1", [roundThree]);
     assert.equal((await json("member-status", { whatsapp: phone, returningCode: member.returningCode })).status, 409);
   });
 });

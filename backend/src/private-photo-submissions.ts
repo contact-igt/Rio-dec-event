@@ -25,13 +25,14 @@ export class PrivatePhotoError extends Error {
 }
 
 export function createPrivatePhotoSubmissions({
-  prisma, storage, roundId, allowParticipant, now = Date.now,
+  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false,
 }: {
   prisma: PrismaClient;
   storage: PrivatePhotoStorage;
   roundId: string;
   allowParticipant: (participant: DemoParticipant) => boolean;
   now?: () => number;
+  scheduled?: boolean;
 }) {
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
     const select = { id: true, publicId: true, name: true, relationName: true, age: true, whatsapp: true,
@@ -66,11 +67,11 @@ export function createPrivatePhotoSubmissions({
     const at = new Date(now()).toISOString();
     const round = await db.$queryRaw<{ id: string }[]>`
       SELECT current_round.id FROM public.rounds AS current_round
-      WHERE current_round.id = ${roundId}::uuid AND current_round.status = 'OPEN'
+      WHERE current_round.id = ${roundId}::uuid AND (current_round.status = 'OPEN' OR (${scheduled} AND current_round.status = 'PLANNED'))
         AND current_round.opens_at <= ${at}::timestamptz AND current_round.closes_at > ${at}::timestamptz
         AND NOT EXISTS (
           SELECT 1 FROM public.rounds AS other_round
-          WHERE other_round.id <> current_round.id AND other_round.status = 'OPEN'
+          WHERE other_round.id <> current_round.id AND (other_round.status = 'OPEN' OR (${scheduled} AND other_round.status = 'PLANNED'))
             AND other_round.opens_at <= ${at}::timestamptz AND other_round.closes_at > ${at}::timestamptz
         )
     `;
@@ -130,7 +131,9 @@ export function createPrivatePhotoSubmissions({
           reservationExpiresAt: new Date(now() + reservationLifetimeMs) },
         select: { id: true },
       });
-      await db.submissionImage.createMany({ data: manifest(id, photos) });
+      await db.submissionImage.createMany({ data: manifest(id, photos).map((image, index) => scheduled
+        ? { ...image, sha256: photos[index].sha256, perceptualHash: photos[index].perceptualHash }
+        : image) });
       return { id, slot };
     }, transactionOptions);
   }

@@ -156,18 +156,23 @@ export function createPrivateRegistrationApp(
 export function privateCompetitionRound(
   prisma: PrismaClient, demoRoundIds: string[], serviceFor: (roundId: string) => ReturnType<typeof createPrivatePhotoSubmissions>,
   clock = Date.now,
+  scheduled = false,
 ) {
   return async () => {
     const now = new Date(clock()).toISOString();
-    const rounds = await prisma.$queryRaw<{ id: string; number: number }[]>`
-      SELECT id, number FROM public.rounds
-      WHERE status = 'OPEN' AND opens_at <= ${now}::timestamptz AND closes_at > ${now}::timestamptz
+    const rounds = await prisma.$queryRaw<{ id: string; number: number; deadline_ms: bigint }[]>`
+      SELECT id, number, floor(extract(epoch FROM closes_at)*1000)::bigint AS deadline_ms FROM public.rounds
+      WHERE (status = 'OPEN' OR (${scheduled} AND status = 'PLANNED'))
+        AND opens_at <= ${now}::timestamptz AND closes_at > ${now}::timestamptz
       LIMIT 2
     `;
     if (rounds.length !== 1 || !demoRoundIds.includes(rounds[0].id) || rounds[0].number < 1 || rounds[0].number > 3) {
       throw new PrivatePhotoError(409, "ROUND_CLOSED");
     }
-    return { ...rounds[0], service: serviceFor(rounds[0].id) };
+    const { id, number, deadline_ms } = rounds[0];
+    const closesAtMs = Number(deadline_ms);
+    if (!Number.isSafeInteger(closesAtMs) || closesAtMs <= clock()) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    return { id, number, closesAtMs, service: serviceFor(id) };
   };
 }
 
@@ -182,14 +187,16 @@ function start() {
     prisma,
     storage: storage!,
     roundId,
+    scheduled: config.demoDeadline !== undefined,
     allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, config.indianMobiles, details),
   });
   const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
   const demoWeeks = { gte: 1, lte: 3 };
-  const openRound = config.dynamicRounds ? privateCompetitionRound(prisma, config.demoRoundIds, serviceFor) : undefined;
+  const openRound = config.dynamicRounds ? privateCompetitionRound(prisma, config.demoRoundIds, serviceFor, Date.now, config.demoDeadline !== undefined) : undefined;
   const routes = config.uploads && privatePhotoRoutes(submissions, {
     token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
     indianMobiles: config.indianMobiles,
+    privateMemberLookup: config.demoDeadline !== undefined,
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
     ? participantResults(prisma, config.indianMobiles, undefined, config.demoDeadline !== undefined) : undefined;

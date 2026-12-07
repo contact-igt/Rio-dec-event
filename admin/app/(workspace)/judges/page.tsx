@@ -9,7 +9,7 @@ import { AdminError, adminRequest, type Round } from "../../../lib/api";
 import { formatJudgingScore, judgingScale } from "../../../lib/judging-scale";
 
 type Judge = { id: string; name: string; email: string; active: boolean };
-type Week = { scale?: string; locked: boolean; judgeIds: string[]; rows: { publicId: string; submissionId?: string; participantId: string;
+type Week = { scale?: string; locked: boolean; judgeIds: string[]; missingJudges?: { id: string; name: string; active: boolean; missing: number; canReplace: boolean }[]; rows: { publicId: string; submissionId?: string; participantId: string;
   completed: number; pending: number; average: number | null; status: string; highest: boolean }[] };
 
 async function post(path: string, payload: object) {
@@ -105,6 +105,23 @@ export default function Judges() {
             defaultChecked={assignment.data?.judgeIds.includes(judge.id) && (judge.active || assignment.data.locked)} disabled={!judge.active} /> {judge.name}{judge.active ? "" : " (inactive)"}</label>)}
           <button className="button button--primary">Save required judges</button>
         </fieldset></form>
+        {assignment.data.missingJudges && !assignment.data.judgeIds.length && <p role="status">No required judges are assigned.</p>}
+        {assignment.data.missingJudges?.filter((judge) => judge.missing || !judge.active).map((judge) => <div key={judge.id} className="form-stack">
+          <p role="status">{judge.name} · {judge.active ? "Active" : "Inactive"} · {judge.missing} unfinished reviews</p>
+          {judge.canReplace && <form className="form-stack" onSubmit={(event) => {
+            event.preventDefault();
+            const input = new FormData(event.currentTarget);
+            void action(() => post(`/judging/weeks/${week}`, { reassign: { from: judge.id, to: input.get("replacement"), reason: input.get("reason") } }),
+              assignment.refresh, "Replacement judge assigned.");
+          }}>
+            <label>Replacement judge<select name="replacement" required><option value="">Select an active judge</option>
+              {judges.data?.rows.filter((candidate) => candidate.active && !assignment.data?.judgeIds.includes(candidate.id))
+                .map((candidate) => <option value={candidate.id} key={candidate.id}>{candidate.name}</option>)}
+            </select></label>
+            <label>Reason<textarea name="reason" minLength={10} maxLength={1000} required /></label>
+            <button className="button button--secondary" disabled={pending}>Reassign judge</button>
+          </form>}
+        </div>)}
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Weekly scoring results">
           <table><thead><tr><th>Registration ID</th><th>Submission ID</th><th>Completed</th><th>Pending</th><th>Average</th><th>Status</th></tr></thead>
             <tbody>{assignment.data.rows.map((entry) => <tr key={entry.publicId}><th scope="row">{entry.participantId}</th>

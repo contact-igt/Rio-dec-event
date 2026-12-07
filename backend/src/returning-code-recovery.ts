@@ -33,8 +33,10 @@ export function privateReturningCodes(db: PrismaClient) {
     const reference = request.body?.publicId;
     if (phone && (reference === undefined || isParticipantId(reference)) && allowNumber(phone)) {
       await db.$executeRaw`INSERT INTO public.returning_code_requests (participant_id)
-        SELECT id FROM public.participants WHERE whatsapp=${phone} AND (${reference ?? null}::text IS NULL
-          OR public_id=${reference ?? null} OR legacy_public_id=${reference ?? null})
+        SELECT p.id FROM public.participants p WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL
+          OR p.public_id=${reference ?? null} OR p.legacy_public_id=${reference ?? null})
+        AND NOT EXISTS (SELECT FROM public.returning_code_requests old WHERE old.participant_id=p.id
+          AND old.requested_at>now()-interval '15 minutes')
         ON CONFLICT (participant_id) WHERE resolved_at IS NULL DO NOTHING`;
     }
     return response.sendStatus(202);
