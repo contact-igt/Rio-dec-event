@@ -8,9 +8,9 @@ const require = createRequire(import.meta.url);
 const fonts = ["latin", "latin-ext", "tamil"] as const;
 export const prizeLabels = ["First Prize", "Second Prize", "Third Prize"] as const;
 
-export async function winnerCertificate(name: string, participantId: string, week: number, place: number) {
+export async function winnerCertificate(name: string, participantId: string, week: number, place: number, demo = false) {
   const prize = prizeLabels[place - 1] ?? `Place ${place}`;
-  const certificateId = `RIO-2026-W${week}-P${place}-${participantId}`;
+  const certificateId = `RIO-${demo ? "DEMO-" : ""}2026-W${week}-P${place}-${participantId}`;
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   pdf.setTitle("RIO Margazhi Kolam Competition 2026 – Winner Certificate");
@@ -53,6 +53,6 @@ export async function winnerCertificate(name: string, participantId: string, wee
   center(`Registration ID: ${participantId}`, 172, 12);
   center(`Certificate ID: ${certificateId}`, 148, 12);
   center("Signature and sponsor acknowledgments pending approval", 86, 11);
-  center("DEMO TEMPLATE", 62, 10, bold);
+  center(demo ? "CLIENT DEMO • NO OFFICIAL AWARD" : "DEMO TEMPLATE", 62, 10, bold);
   return { certificateId, bytes: await pdf.save() };
 }

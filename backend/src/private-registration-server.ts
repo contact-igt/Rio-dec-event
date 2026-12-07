@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
@@ -56,7 +56,8 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   const indianMobiles = environment.RIO_PRIVATE_DEMO_INDIAN_MOBILES === "true";
   if (indianMobiles && !manualLifecycle) throw new Error("Indian mobiles require the isolated manual members demo");
   const deadline = environment.RIO_PRIVATE_REGISTRATION_EXPIRES_AT;
-  const expiresAt = manualLifecycle ? Infinity : deadline && utcTimestamp.test(deadline) ? Date.parse(deadline) : NaN;
+  const demoDeadline = isolatedDemoDeadline(environment);
+  const expiresAt = manualLifecycle ? demoDeadline ?? Infinity : deadline && utcTimestamp.test(deadline) ? Date.parse(deadline) : NaN;
   if ((manualLifecycle && (deadline || !dynamicRounds)) || (!manualLifecycle &&
       (!Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
        new Date(expiresAt).toISOString().replace(".000Z", "Z") !== deadline))) {
@@ -102,13 +103,13 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
       throw new Error("Invalid private registration fixtures");
     }
   }
-  return { host, port, database, token, fixtures, expiresAt, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles };
+  return { host, port, database, token, fixtures, expiresAt, demoDeadline, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles };
 }
 
 export function createPrivateRegistrationApp(
   participants: Participants,
-  { token, fixtures, expiresAt, flexibleSynthetic = false, indianMobiles = false }: {
-    token: string; fixtures: ReadonlySet<string>; expiresAt: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
+  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false }: {
+    token: string; fixtures: ReadonlySet<string>; expiresAt: number; demoDeadline?: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
   },
   now = Date.now,
   uploads?: Router,
@@ -141,6 +142,11 @@ export function createPrivateRegistrationApp(
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
   if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
+  if (demoDeadline !== undefined) {
+    app.get("/api/client-demo", authenticate, requireActiveWindow, (_request, response) => {
+      response.json({ expiresAt: demoDeadline });
+    });
+  }
   return app;
 }
 
@@ -182,7 +188,8 @@ function start() {
     token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
     indianMobiles: config.indianMobiles,
   });
-  const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true" ? participantResults(prisma, config.indianMobiles) : undefined;
+  const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
+    ? participantResults(prisma, config.indianMobiles, undefined, config.demoDeadline !== undefined) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes, results);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);

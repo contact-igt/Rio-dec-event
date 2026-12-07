@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { demoAccessDenial, demoHeaders, registrationDemoConfig } from "./lib/demo-access";
+import { demoHeaders, hostedDemoAccess, registrationDemoConfig } from "./lib/demo-access";
 
-export function proxy(request: Request) {
+export async function proxy(request: Request) {
   try {
-    const denial = demoAccessDenial(request, registrationDemoConfig());
+    const { denial } = await hostedDemoAccess(request, registrationDemoConfig());
     if (denial) return denial;
     const response = NextResponse.next();
     for (const [name, value] of Object.entries(demoHeaders)) response.headers.set(name, value);
@@ -13,4 +13,4 @@ export function proxy(request: Request) {
   }
 }
 
-export const config = { matcher: "/((?!_next/static|_next/image).*)" };
+export const config = { matcher: "/((?!_next/static|_next/image|api/|.*\\.(?:png|jpg|jpeg|webp|svg|ico|woff2)$).*)" };

@@ -4,7 +4,7 @@ import { normalizePrivateDemoMobile } from "./registration.js";
 import { eventPolicy, publishedResults } from "./event-results.js";
 import { winnerCertificate } from "./winner-certificate.js";
 
-export function participantResults(db: PrismaClient, indianMobiles: boolean, policy = eventPolicy()) {
+export function participantResults(db: PrismaClient, indianMobiles: boolean, policy = eventPolicy(), demo = false) {
   const router = Router();
   router.post(["/updates", "/certificate"], json({ limit: "1kb", inflate: false }), async (request, response) => {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
@@ -23,7 +23,7 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
     if (request.path === "/updates") return response.json({ registered: true, submissions, weeks });
     const week = weeks.find((entry) => entry.week === request.body?.week && entry.certificate);
     if (!week) return response.sendStatus(404);
-    const { certificateId, bytes } = await winnerCertificate(participant.name, participant.publicId, week.week, week.place);
+    const { certificateId, bytes } = await winnerCertificate(participant.name, participant.publicId, week.week, week.place, demo);
     response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
   });
   router.use(((_error, _request, response, _next) => {

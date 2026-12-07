@@ -3,7 +3,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { competition, prizes, weeks } from "./content";
 
-type PublishedWeek = { week: number; winners: { participantId: string; place: number }[] };
+type PublishedWeek = { week: number; demo?: boolean; winners: { participantId: string; place: number }[] };
 
 export function WeeklyWinners() {
   const [active, setActive] = useState(0);
@@ -50,7 +50,7 @@ export function WeeklyWinners() {
         {weeks.map((week, index) => (
           <div key={week} className="winner-panel" role="tabpanel" id={`week-panel-${index}`}
             aria-labelledby={`week-tab-${index}`} tabIndex={0} hidden={active !== index}>
-            <h3>{week} results</h3>
+            <h3>{week} {results.find((round) => round.week === index + 1)?.demo ? "demo results" : "results"}</h3>
             {results.some((round) => round.week === index + 1 && round.winners.length) ? (
               <div className="winner-grid">
                 {results.find((round) => round.week === index + 1)?.winners.map(({ place, participantId }) =>

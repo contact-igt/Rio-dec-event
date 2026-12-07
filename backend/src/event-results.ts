@@ -45,19 +45,20 @@ function criterionUnits(marks: Prisma.JsonValue) {
   return values;
 }
 
-export function rankFinalized(entries: ScoreInput[], required: number): Ranked[] {
+export function rankFinalized(entries: ScoreInput[], required: number, manualTies = false): Ranked[] {
+  const compare = manualTies ? (a: { sum: number }, b: { sum: number }) => b.sum - a.sum : compareFinalized;
   const participants = new Map<string, { sum: number; criteria: number[]; entryIds: string[] }>();
   if (!required) return [];
   for (const { participantId, entryId, ...score } of entries) {
     const previous = participants.get(participantId);
-    const order = previous ? compareFinalized(score, previous) : -1;
+    const order = previous ? compare(score, previous) : -1;
     if (order < 0) participants.set(participantId, { ...score, entryIds: [entryId] });
     else if (order === 0 && previous && !previous.entryIds.includes(entryId)) previous.entryIds.push(entryId);
   }
-  const sorted = [...participants].sort(([a, x], [b, y]) => compareFinalized(x, y) || a.localeCompare(b));
+  const sorted = [...participants].sort(([a, x], [b, y]) => compare(x, y) || a.localeCompare(b));
   let rank = 0;
   return sorted.map(([participantId, score], index) => {
-    if (index === 0 || compareFinalized(sorted[index - 1][1], score)) rank = index + 1;
+    if (index === 0 || compare(sorted[index - 1][1], score)) rank = index + 1;
     return { participantId, ...score, average: score.sum / (required * 1000), rank };
   });
 }
@@ -66,7 +67,7 @@ class EventConflict extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 
-async function standings(db: ResultDb, week: number, lock: boolean, now: number) {
+async function standings(db: ResultDb, week: number, lock: boolean, now: number, manualTies: boolean) {
   const round = await db.round.findUnique({ where: { number: week }, select: { id: true, closesAt: true, status: true } });
   if (!round) throw new EventConflict(404, "ROUND_NOT_FOUND");
   if (lock) await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-judging-week:${round.id}`}, 0))::text`;
@@ -90,7 +91,7 @@ async function standings(db: ResultDb, week: number, lock: boolean, now: number)
       sum: entry.judgeScores.reduce((sum, { total }) => sum + total.mul(100).toNumber(), 0),
       criteria: rubric.map((_, index) => marks.reduce((sum, record) => sum + (record?.[index] ?? 0), 0)) });
   }
-  return { roundId: round.id, rows: rankFinalized(finalized, roster.length), incomplete,
+  return { roundId: round.id, rows: rankFinalized(finalized, roster.length, manualTies), incomplete,
     closed: round.status === "CLOSED" && round.closesAt.getTime() <= now };
 }
 
@@ -111,8 +112,10 @@ function checkedSelection(entryIds: unknown, rows: Ranked[], count: number, reso
   return picks.map(({ participantId, submissionId }) => ({ participantId, submissionId }));
 }
 
-export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy = eventPolicy(), now = Date.now) {
+export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy = eventPolicy(), now = Date.now, demoDeadline?: number) {
   const router = Router();
+  const demo = demoDeadline !== undefined;
+  const demoActive = () => demoDeadline === undefined || now() < demoDeadline;
   router.use("/results", (_request, response, next) => {
     if ((response.locals.staff as StaffIdentity).role !== "ADMIN") return response.sendStatus(403);
     next();
@@ -125,7 +128,7 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
   router.get("/results/:week", async (request, response) => {
     if (!/^[1-3]$/.test(request.params.week)) throw new EventConflict(404, "ROUND_NOT_FOUND");
     const { rows, status, publication, excluded } = await db.$transaction(async (tx) => {
-      const { rows, roundId, ...status } = await standings(tx, Number(request.params.week), false, now());
+      const { rows, roundId, ...status } = await standings(tx, Number(request.params.week), false, now(), demo);
       const publication = await tx.weeklyPublication.findUnique({ where: { roundId },
         select: { state: true, version: true, winners: true, resolution: true } });
       return { rows, status, publication, excluded: await pastWinners(tx, roundId) };
@@ -143,14 +146,15 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
       select: { publicId: true, name: true } });
     const names = new Map(people.map(({ publicId, name }) => [publicId, name]));
     response.json({ ...status, publication, total: rows.length, page, limit, winnerCount: policy.count, rulesReady: policy.repeatWinners !== null,
-      canPublish: policy.publish, certificatesEnabled: policy.certificates === "winners",
+      canPublish: policy.publish && demoActive(), certificatesEnabled: policy.certificates === "winners" && demoActive(),
       rows: visible.map(({ sum: _sum, criteria: _criteria, ...entry }) => ({
       ...entry, eligible: !excluded.has(entry.participantId), name: names.get(entry.participantId),
       tied: entry.entryIds.length > 1 || (rankCounts.get(entry.rank) ?? 0) > 1,
     })) });
   });
   router.get("/results/:week/certificate/:place", async (request, response) => {
-    if (!/^[1-3]$/.test(request.params.week) || !/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place) || policy.certificates !== "winners") {
+    if (!/^[1-3]$/.test(request.params.week) || !/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place) ||
+        policy.certificates !== "winners" || !demoActive()) {
       throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
     }
     const week = Number(request.params.week);
@@ -159,10 +163,11 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
     if (!winner) throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
     const person = await reader.participant.findUnique({ where: { publicId: winner.participantId }, select: { name: true } });
     if (!person) throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
-    const { certificateId, bytes } = await winnerCertificate(person.name, winner.participantId, week, place);
+    const { certificateId, bytes } = await winnerCertificate(person.name, winner.participantId, week, place, demo);
     response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
   });
   router.post("/results/:week", json({ limit: "8kb", inflate: false }), async (request, response) => {
+    if (!demoActive()) throw new EventConflict(403, "DEMO_ENDED");
     if (!/^[1-3]$/.test(request.params.week)) throw new EventConflict(404, "ROUND_NOT_FOUND");
     const { action, version, entryIds, resolution } = request.body ?? {};
     const actor = (response.locals.staff as StaffIdentity).email;
@@ -171,7 +176,7 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
     }
     const result = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-weekly-publications', 0))::text`;
-      const { roundId, rows, incomplete, closed } = await standings(tx, Number(request.params.week), true, now());
+      const { roundId, rows, incomplete, closed } = await standings(tx, Number(request.params.week), true, now(), demo);
       const current = await tx.weeklyPublication.findUnique({ where: { roundId } });
       if (action === "publish" && current?.state === "PUBLISHED" && version === current.version - 1) {
         return { state: current.state, version: current.version };
@@ -188,7 +193,7 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
       }
       if (!current || current.state !== (action === "approve" ? "DRAFT" : "APPROVED")) throw new EventConflict(409, "INVALID_RESULT_STATE");
       checkedSelection((current.winners as Selection[]).map(({ submissionId }) => submissionId), eligible, policy.count, current.resolution);
-      if (action === "publish" && !policy.publish) throw new EventConflict(403, "PUBLICATION_DISABLED");
+      if (action === "publish" && (!policy.publish || !demoActive())) throw new EventConflict(403, "PUBLICATION_DISABLED");
       return tx.weeklyPublication.update({ where: { roundId }, data: action === "approve"
         ? { state: "APPROVED", approvedBy: actor, version: version + 1 }
         : { state: "PUBLISHED", publishedAt: new Date(now()), version: version + 1 }, select: { state: true, version: true } });

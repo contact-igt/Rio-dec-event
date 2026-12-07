@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { registrationDemoConfig } from "../lib/demo-access.ts";
+import { hostedDemoAccess, registrationDemoConfig } from "../lib/demo-access.ts";
 
 test("hosted registration allows only the approved IP literal as a gateway", () => {
   const config = {
@@ -19,4 +19,33 @@ test("hosted registration allows only the approved IP literal as a gateway", () 
   ]) assert.throws(() => registrationDemoConfig({ ...config, RIO_REGISTRATION_UPSTREAM_ORIGIN }));
   assert.throws(() => registrationDemoConfig({ ...config, RIO_REGISTRATION_SITE_ORIGIN: config.RIO_REGISTRATION_UPSTREAM_ORIGIN }));
   assert.throws(() => registrationDemoConfig({ ...config, NODE_TLS_REJECT_UNAUTHORIZED: "0" }));
+});
+
+test("passwordless access requires the authenticated isolated status and stops at the deadline", async (t) => {
+  const config = registrationDemoConfig({
+    RIO_REGISTRATION_DEPLOYMENT: "vercel", RIO_REGISTRATION_SITE_ORIGIN: "https://registration.example.test",
+    RIO_REGISTRATION_UPSTREAM_ORIGIN: "https://13.239.85.156",
+    RIO_REGISTRATION_PROXY_TOKEN: randomBytes(32).toString("hex"),
+    RIO_DEMO_ACCESS_USER: "synthetic-test", RIO_DEMO_ACCESS_PASSWORD: randomBytes(24).toString("hex"),
+  });
+  const request = new Request(config.site, { headers: { Host: new URL(config.site).host } });
+  let status;
+  let payload = { enabled: true };
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, config.upstream + "/api/private-test/status");
+    assert.equal(options.headers.Authorization, "Bearer " + config.token);
+    assert.equal(options.redirect, "error");
+    return Response.json(payload, { status });
+  });
+  assert.equal((await hostedDemoAccess(request, config)).denial.status, 401);
+  payload = { enabled: true, demoDeadline: Date.now() + 30_000 };
+  assert.equal((await hostedDemoAccess(request, config)).demo, true);
+  status = 403;
+  assert.equal((await hostedDemoAccess(request, config)).denial.status, 403);
+  status = 200;
+  payload.demoDeadline = Date.now();
+  assert.equal((await hostedDemoAccess(request, config)).denial.status, 403);
+  const wrongHost = new Request(config.site, { headers: { Host: "other.example.test" } });
+  assert.equal((await hostedDemoAccess(wrongHost, config)).denial.status, 404);
+  assert.equal(fetch.mock.callCount(), 4);
 });

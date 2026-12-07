@@ -71,6 +71,9 @@ export default function Home() {
       <Header />
       <RegistrationDraftProvider>
         <main id="main-content">
+          {process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true" && (
+            <p className="shell">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
+          )}
           <section className="hero" aria-labelledby="hero-heading">
             <div className="shell hero-grid">
               <div className="hero-story">

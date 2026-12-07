@@ -32,4 +32,14 @@ test("winner certificate preserves a stable ID and accepts English and Tamil nam
   assert.equal(winner.certificateId, "RIO-2026-W2-P3-RIO001");
   assert.equal(Buffer.from(winner.bytes).subarray(0, 5).toString(), "%PDF-");
   assert.equal((await winnerCertificate("Meena R.", "RIO001", 2, 3)).certificateId, winner.certificateId);
+  assert.equal((await winnerCertificate("Demo Participant", "RIO001", 2, 3, true)).certificateId, "RIO-DEMO-2026-W2-P3-RIO001");
+});
+
+test("isolated demo exposes equal totals for manual review across participants and entries", () => {
+  const entries = [
+    { participantId: "RIO001", entryId: "A", sum: 8100, criteria: [4, 3, 2, 1, 2] },
+    { participantId: "RIO001", entryId: "B", sum: 8100, criteria: [3, 4, 2, 1, 2] },
+    { participantId: "RIO002", entryId: "C", sum: 8100, criteria: [1, 2, 3, 4, 2] },
+  ];
+  assert.deepEqual(rankFinalized(entries, 1, true).map(({ rank, entryIds }) => [rank, entryIds]), [[1, ["A", "B"]], [1, ["C"]]]);
 });

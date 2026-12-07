@@ -75,6 +75,40 @@ test("hosted demo requires its proxy bearer and an origin-bound unexpired upload
   assert.equal((await fetch(`${origin}/`)).status, 404);
 });
 
+test("guest status and upload tickets require the isolated photo backend and expire together", async (t) => {
+  const site = "https://registration.example.invalid";
+  const proxyToken = randomBytes(32).toString("hex");
+  let now = Date.now();
+  const demoDeadline = now + 30_000;
+  t.mock.method(Date, "now", () => now);
+  let upstreamDeadline = demoDeadline + 1;
+  const { app } = createPrivateWebsiteAdapterApp({
+    adapterOrigin: site, upstreamBaseUrl: "http://127.0.0.1:4001", upstreamOrigin: "http://127.0.0.1:4401",
+    operatorToken: token, staticDir: ".", indianMobiles: true, participantWorkflow: true,
+    hosted: { gatewayOrigin: "https://gateway.example.invalid", token: proxyToken,
+      returningKey: randomBytes(32).toString("base64url"), demoDeadline },
+  }, async (url, options) => {
+    assert.equal(url, "http://127.0.0.1:4001/api/client-demo");
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    return Response.json({ expiresAt: upstreamDeadline });
+  });
+  const { origin } = await listen(t, app);
+  const status = () => fetch(`${origin}/api/private-test/status`, { headers: { Authorization: `Bearer ${proxyToken}` } });
+  assert.equal((await status()).status, 503);
+  upstreamDeadline = demoDeadline;
+  const ready = await status();
+  assert.equal(ready.status, 200);
+  const proof = await ready.json();
+  assert.equal(proof.demoDeadline, demoDeadline);
+  assert.equal(Number(proof.uploadTicket.split(".")[0]), demoDeadline);
+  const submit = await fetch(`${origin}/api/private-test/registrations`, {
+    method: "POST", headers: { Origin: site, Authorization: `Bearer ${proxyToken}` },
+  });
+  assert.equal(submit.status, 503);
+  now = demoDeadline;
+  assert.equal((await status()).status, 403);
+});
+
 test("adapter configuration fails closed and rejects unsafe ports, origins, and tokens", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "rio-adapter-cfg-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -7,6 +7,17 @@ const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const sydneyEndpoint = /^rio-kolam-db\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ap-southeast-2\.rds\.amazonaws\.com$/;
 const pgOverride = /^PG(?:HOST(?:ADDR)?|PORT|USER|DATABASE|OPTIONS|SERVICE(?:FILE)?|REPLICATION|PASSWORD|PASSFILE|SSL.*)$/i;
 
+export function isolatedDemoDeadline(environment: NodeJS.ProcessEnv) {
+  const value = environment.RIO_PASSWORDLESS_DEMO_UNTIL;
+  if (value === undefined) return undefined;
+  const deadline = Date.parse(value);
+  if (environment.RIO_RDS_STAGE !== "client-demo" || environment.RIO_RDS_REGION !== "ap-southeast-2" ||
+      environment.RIO_RDS_DATABASE !== "rio_kolam_client_demo" || !sydneyEndpoint.test(environment.RIO_RDS_HOST ?? "") ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value) || !Number.isFinite(deadline) ||
+      new Date(deadline).toISOString().replace(".000Z", "Z") !== value) throw new Error("Invalid isolated demo configuration");
+  return deadline;
+}
+
 export function readRdsFile(path: string | undefined) {
   if (!path || !isAbsolute(path)) throw new Error("Invalid RDS configuration file");
   try {

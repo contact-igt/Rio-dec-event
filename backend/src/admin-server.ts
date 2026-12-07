@@ -4,7 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
-import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { judgeAuthentication, judgeReadScope, judgingApi } from "./judging.js";
@@ -62,6 +62,7 @@ function requireGateway(token: string): RequestHandler {
 export function createAdminApp(options: {
   db: PrismaClient; judging?: PrismaClient; account: AdminAccount; candidate?: AdminAccount; origin: string; now?: () => number; signImage?: AdminImageSigner; gatewayToken?: string;
   resultsPolicy?: ReturnType<typeof eventPolicy>;
+  demoDeadline?: number;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -71,11 +72,15 @@ export function createAdminApp(options: {
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
   if (options.judging) app.get("/api/event/winners", async (_request, response) => {
-    const results = await publishedResults(options.db);
-    response.json(results.map(({ week, winners }) => ({ week, winners: winners.map(({ participantId }, index) => ({ participantId, place: index + 1 })) })));
+    const demoDeadline = options.demoDeadline;
+    const demo = demoDeadline !== undefined;
+    const results = demo && (options.now ?? Date.now)() >= demoDeadline ? [] : await publishedResults(options.db);
+    response.json(results.map(({ week, winners }) => ({ week, ...(demo ? { demo: true } : {}),
+      winners: winners.map(({ participantId }, index) => ({ participantId, place: index + 1 })) })));
   });
   app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate));
-  if (options.judging) app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now), judgingApi(options.judging, options.account.email, options.candidate?.email), judgeReadScope(options.judging));
+  if (options.judging) app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline),
+    judgingApi(options.judging, options.account.email, options.candidate?.email), judgeReadScope(options.judging));
   app.use("/api/admin", adminReadApi(options.db, options.signImage));
   app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
@@ -87,6 +92,7 @@ export function createAdminApp(options: {
 }
 
 async function start(environment: NodeJS.ProcessEnv) {
+  const demoDeadline = isolatedDemoDeadline(environment);
   if (environment.RIO_RDS_STAGE === "client-demo" && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
     throw new Error("Hosted demo requires the authenticated read-only admin profile");
   }
@@ -115,7 +121,7 @@ async function start(environment: NodeJS.ProcessEnv) {
     await Promise.allSettled([db.$disconnect(), judging?.$disconnect()]);
     throw error;
   }
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment) });
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), demoDeadline });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
   function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }

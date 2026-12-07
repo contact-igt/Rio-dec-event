@@ -40,3 +40,23 @@ export function demoAccessDenial(request: Request, config: ReturnType<typeof reg
     });
   }
 }
+
+export async function hostedDemoAccess(request: Request, config: ReturnType<typeof registrationDemoConfig>) {
+  const legacyDenial = demoAccessDenial(request, config);
+  if (legacyDenial?.status === 404) return { denial: legacyDenial };
+  try {
+    const status = await fetch(`${config.upstream}/api/private-test/status`, {
+      headers: { Authorization: `Bearer ${config.token}` }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+    });
+    const data = await status.clone().json();
+    if (Number.isSafeInteger(data?.demoDeadline) && (status.ok || status.status === 403)) {
+      if (!status.ok || Date.now() >= data.demoDeadline) {
+        return { denial: new Response("The client demo has ended.", { status: 403, headers: demoHeaders }) };
+      }
+      if (data.enabled === true) return { demo: true, status };
+    }
+  } catch {
+    // The isolated profile has not been verified.
+  }
+  return { denial: legacyDenial };
+}
