@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { prizes } from "./content";
 
 type Updates = { registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[] };
 
@@ -51,19 +52,20 @@ export function ParticipantUpdates() {
   }
   return <details className="registration participant-updates">
     <summary>Participant updates and certificates</summary>
-    <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => setUpdates(undefined)}>
+    <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
       <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
         <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
       <div className="field full"><label htmlFor="updates-code">Private returning code</label>
         <input id="updates-code" name="returningCode" type="password" autoComplete="off" required maxLength={84} /></div>
       <button type="submit" className="button" disabled={busy}>Check updates</button>
     </form>
+    {busy && <p className="form-status" role="status">Checking participant updates…</p>}
     {error && <p className="form-status" role="alert">{error}</p>}
     {updates && <div className="form-status" role="status">
       <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
       {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
-        Week {week}: {place ? `Winner, place ${place}` : "Results published"}
-        {certificate && <> · <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download certificate</button></>}
+        Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}
+        {certificate && <> Certificate available. <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download certificate</button></>}
       </li>)}</ul> : <p>Weekly results and certificates will appear here when available.</p>}
     </div>}
   </details>;

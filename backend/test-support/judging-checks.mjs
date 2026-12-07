@@ -112,7 +112,7 @@ export async function exerciseJudging(t, owner, target) {
   assert.equal((await ok("/submissions?review=reviewed", judgeOne)).total, 2);
 
   const entryTwo = "/judging/entries/RIO001-W1-02";
-  await ok(entryTwo, judgeOne, save({ ...firstMarks, creativity: 0, precision: 1 }));
+  await ok(entryTwo, judgeOne, save(firstMarks));
   await ok(entryTwo, judgeTwo, save(secondMarks));
   const week = await ok("/judging/weeks/1", admin);
   const related = week.rows.filter(({ participantId }) => participantId === "RIO001");
@@ -127,7 +127,7 @@ export async function exerciseJudging(t, owner, target) {
   assert.deepEqual((await owner.query("SELECT total, marks FROM public.judge_score_revisions WHERE score_id=$1", [legacyId])).rows[0],
     { total: "63.00", marks: legacyMarks });
   assert.equal((await owner.query(`SELECT count(*)::int AS count FROM public.judge_score_revisions
-    WHERE total=0.25 AND marks->'criteria'->>'creativity'='1'`)).rows[0].count, 2);
+    WHERE total=0.25 AND marks->'criteria'->>'creativity'='1'`)).rows[0].count, 3);
   assert.equal(Number((await owner.query("SELECT count(*) FROM public.judge_score_revisions")).rows[0].count), 6);
 
   await ok(`/judges/${two.id}`, admin, { action: "status", active: false });
@@ -191,7 +191,15 @@ export async function exerciseJudging(t, owner, target) {
   assert.deepEqual((await updates.json()).weeks, [{ week: 1, place: 1, certificate: true }]);
   const pdf = await privateCall("certificate", "+12025550100", 1);
   assert.equal(pdf.status, 200);
+  const filename = pdf.headers.get("content-disposition");
+  assert.match(filename, /RIO-2026-W1-P1-RIO001\.pdf/);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+  assert.equal((await call("/results/1/certificate/1", judgeOne)).status, 403);
+  assert.equal((await call("/results/1/certificate/1")).status, 401);
+  assert.equal((await call("/results/1/certificate/2", admin)).status, 404);
+  const adminPdf = await call("/results/1/certificate/1", admin);
+  assert.equal(adminPdf.status, 200);
+  assert.equal(adminPdf.headers.get("content-disposition"), filename);
 
   const conn = new pg.Client({ ...target, user: role });
   await conn.connect();

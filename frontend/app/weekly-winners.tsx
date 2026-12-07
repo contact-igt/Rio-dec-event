@@ -1,21 +1,26 @@
 "use client";
 
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { competition, weeks } from "./content";
+import { competition, prizes, weeks } from "./content";
 
 type PublishedWeek = { week: number; winners: { participantId: string; place: number }[] };
 
 export function WeeklyWinners() {
   const [active, setActive] = useState(0);
   const [results, setResults] = useState<PublishedWeek[]>([]);
+  const [loading, setLoading] = useState(process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true");
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
     const controller = new AbortController();
     void fetch("/api/event/winners", { signal: controller.signal }).then(async (response) => {
-      if (response.ok) setResults(await response.json());
-    }).catch(() => { /* The published winners remain unavailable. */ });
+      if (!response.ok) throw new Error("Results unavailable");
+      setResults(await response.json());
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, []);
+  }, [retry]);
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -50,11 +55,15 @@ export function WeeklyWinners() {
               <div className="winner-grid">
                 {results.find((round) => round.week === index + 1)?.winners.map(({ place, participantId }) =>
                   <article key={participantId} className="winner-card">
-                    <h4>Place {place}</h4><p>Registration ID {participantId}</p>
+                    <h4>{prizes[place - 1]?.label ?? `Place ${place}`}</h4><p>Registration ID {participantId}</p>
                   </article>
                 )}
               </div>
-            ) : <p>{competition.winnerNote}</p>}
+            ) : loading ? <p role="status">Loading weekly results…</p> : failed ? <p role="status">
+              Results are temporarily unavailable. <button type="button" className="button" onClick={() => {
+                setFailed(false); setLoading(true); setRetry((value) => value + 1);
+              }}>Try again</button>
+            </p> : <p>{competition.winnerNote}</p>}
           </div>
         ))}
       </div>

@@ -3,22 +3,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
-import { EmptyState, PageHeading } from "../../../components/ui";
+import { EmptyState, PageHeading, Pagination } from "../../../components/ui";
 import { formatJudgingScore } from "../../../lib/judging-scale";
 import type { Round } from "../../../lib/api";
 
 export type ResultWeek = { rows: { participantId: string; name?: string; entryIds: string[]; average: number; rank: number; tied: boolean; eligible: boolean }[];
   incomplete: number; closed: boolean; winnerCount: number | null; rulesReady: boolean; canPublish: boolean;
+  total: number; page: number; limit: number; certificatesEnabled: boolean;
   publication: { state: string; version: number; winners: { participantId: string; submissionId: string }[]; resolution: string } | null };
 
 export default function Rankings() {
   const [selected, setSelected] = useState<number>();
+  const [page, setPage] = useState(1);
   const rounds = useAdminData<{ rows: Round[] }>("/rounds");
   const week = selected ?? rounds.data?.rows[0]?.number;
-  const result = useAdminData<ResultWeek>(week ? "/results/" + week : null);
+  const result = useAdminData<ResultWeek>(week ? `/results/${week}?page=${page}` : null);
   return <>
     <PageHeading title="Weekly rankings">The highest fully judged entry per participant. Equal scores are flagged for review.</PageHeading>
-    {rounds.data ? <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />
+    {rounds.data ? <RoundTabs rounds={rounds.data.rows} value={week} onChange={(value) => { setSelected(value); setPage(1); }} />
       : <DataState error={rounds.error} retry={rounds.refresh} />}
     {week ? !result.data ? <DataState error={result.error} retry={result.refresh} /> :
       <section className="panel table-panel page-section">
@@ -29,6 +31,7 @@ export default function Rankings() {
               <td>{entry.name ?? "—"}</td><td>{entry.entryIds.map((id, index) => <span key={id}>{index > 0 && " · "}<Link className="text-link" href={"/gallery/" + id}>{id}</Link></span>)}</td>
               <td>{formatJudgingScore(entry.average)}</td><td>{entry.tied ? "Tie review required" : "Fully judged"}</td></tr>)}</tbody>
           </table></div> : <EmptyState title="No fully judged entries" />}
+        <Pagination total={result.data.total} page={page} pageSize={result.data.limit} onChange={setPage} />
       </section> : rounds.data && <EmptyState title="No competition weeks configured" />}
   </>;
 }

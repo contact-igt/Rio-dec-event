@@ -263,3 +263,8 @@ Use the existing scrypt and session model with a distinct optional verification 
 ## 2026-12-07 -- Exact weekly rankings and protected participant notices
 
 Rank only fully judged entries by exact weighted sum. Keep equal-best entries for review and resolve no ties automatically. A versioned, explicitly approved snapshot is the sole public results source. Public fields are limited to week, place and registration ID pending approval of identified content. Winner count, repeat-winner treatment, publication and certificate eligibility remain configurable. Participant notifications are on-site only, and PDF retrieval uses the existing signed returning proof.
+
+
+## 2026-12-07 — Provisional demo winner and certificate rules
+
+The user approved the five-criterion tie order for the provisional demo and a manual recorded decision if still tied. Repeat weekly winners are allowed. The certificate uses the existing logo, winner name and stable ID derived from publication week, place and registration ID. Downloads are generated on demand. The demo labels and placeholders remain pending final artwork approval.

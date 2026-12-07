@@ -681,7 +681,8 @@ export function Registration({ id }: { id: "registration" }) {
           <p className="form-status" role="status">Enter your private returning code to check your remaining chances.</p>
         )}
         {workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
-          Week {verifiedMember.week}: {verifiedMember.remaining} remaining {verifiedMember.remaining === 1 ? "chance" : "chances"}.
+          {verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
+            : `Week ${verifiedMember.week}: ${verifiedMember.remaining} remaining ${verifiedMember.remaining === 1 ? "chance" : "chances"}.`}
         </p>}
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">

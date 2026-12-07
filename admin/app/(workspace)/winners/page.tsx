@@ -6,6 +6,8 @@ import { EmptyState, PageHeading } from "../../../components/ui";
 import { AdminError, adminRequest, type Round } from "../../../lib/api";
 import type { ResultWeek } from "../rankings/page";
 
+const prizeLabels = ["First Prize", "Second Prize", "Third Prize"];
+
 function WinnerSelection({ week, data, refresh }: { week: number; data: ResultWeek; refresh(): void }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,9 +35,12 @@ function WinnerSelection({ week, data, refresh }: { week: number; data: ResultWe
   return <section className="panel inset page-section">
     <p role="status">{current?.state === "PUBLISHED" ? "Published" : current?.state === "APPROVED" ? "Approved for publication" : current ? "Draft awaiting approval" : "No winner selection saved"}</p>
     {!canReview && current?.state !== "PUBLISHED" && <p>Winner selection requires approved winner rules, a closed week, and completed judging.</p>}
-    {current?.state === "PUBLISHED" ? <ol>{current.winners.map((entry) => <li key={entry.participantId}>{entry.participantId} · {entry.submissionId}</li>)}</ol>
+    {current?.state === "PUBLISHED" ? <ol>{current.winners.map((entry, index) => <li key={entry.participantId}>
+      {prizeLabels[index] ?? `Place ${index + 1}`} · {entry.participantId} · {entry.submissionId}
+      {data.certificatesEnabled && <> · <a className="text-link" href={`/api/admin/results/${week}/certificate/${index + 1}`} download>Download certificate</a></>}
+    </li>)}</ol>
       : canReview && <form className="form-stack" onSubmit={save}>
-        {Array.from({ length: data.winnerCount ?? 0 }, (_, index) => <label key={index}>Place {index + 1}
+        {Array.from({ length: data.winnerCount ?? 0 }, (_, index) => <label key={index}>{prizeLabels[index] ?? `Place ${index + 1}`}
           <select name="entry" required defaultValue={current?.winners[index]?.submissionId ?? ""}>
             <option value="">Select an entry</option>
             {eligible.flatMap((row) => row.entryIds.map((id) => <option key={id} value={id}>
@@ -57,7 +62,7 @@ export default function Winners() {
   const [selected, setSelected] = useState<number>();
   const rounds = useAdminData<{ rows: Round[] }>("/rounds");
   const week = selected ?? rounds.data?.rows[0]?.number;
-  const result = useAdminData<ResultWeek>(week ? "/results/" + week : null);
+  const result = useAdminData<ResultWeek>(week ? `/results/${week}?selection=1` : null);
   return <>
     <PageHeading title="Weekly winners">Review, approve and publish each week’s results.</PageHeading>
     {rounds.data ? <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />

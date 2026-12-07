@@ -166,3 +166,8 @@ The user authorized the column order change, secure local preparation of the Rio
 ## 2026-12-07 -- Local ranking, winner and certificate implementation
 
 The user approved the local ranking, winner approval and publication workflow, on-site updates and private PDF implementation. Status is **Implemented — Awaiting Review locally**. Before hosted deployment, verify SSH access, the recovery point and approved migration window. Public registration, production winner publication, and final competition policy remain gated. No automated external messaging or paid service is authorized.
+
+
+## 2026-12-07 — Final pre-deployment refinements
+
+The user approved local implementation and a local feature branch commit. Hosted writes, public registration activation, live publication and Git push remain outside the current authorization. Vercel automatic deployment settings stay in place.

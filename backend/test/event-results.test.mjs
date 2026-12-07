@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { rankFinalized, compareFinalized, eventPolicy } from "../src/event-results.ts";
+import { winnerCertificate } from "../src/winner-certificate.ts";
+
+test("ranks 4,500 participants by exact totals and ordered criteria, retaining unresolved ties", () => {
+  const entries = [];
+  for (let index = 0; index < 4500; index++) {
+    const participantId = String(index);
+    entries.push({ participantId, entryId: participantId + "-1", sum: 5000 + index, criteria: [0, 0, 0, 0, 0] });
+    entries.push({ participantId, entryId: participantId + "-2", sum: 4500 + index, criteria: [1, 0, 0, 0, 0] });
+  }
+  entries.push({ participantId: "0", entryId: "0-3", sum: 9499, criteria: [0, 1, 0, 0, 0] });
+  entries.push({ participantId: "1", entryId: "1-3", sum: 9499, criteria: [0, 1, 0, 0, 0] });
+  entries.push({ participantId: "1", entryId: "1-4", sum: 9499, criteria: [0, 1, 0, 0, 0] });
+  const results = rankFinalized(entries, 2);
+  assert.equal(results.length, 4500);
+  assert.deepEqual(results.slice(0, 3).map(({ participantId, rank, entryIds }) => [participantId, rank, entryIds]), [
+    ["0", 1, ["0-3"]], ["1", 1, ["1-3", "1-4"]], ["4499", 3, ["4499-1"]],
+  ]);
+  const zeroes = [0, 0, 0, 0, 0];
+  for (let index = 0; index < 5; index++) {
+    const criteria = zeroes.map((_, current) => current === index ? 1 : 0);
+    assert.ok(compareFinalized({ sum: 1, criteria }, { sum: 1, criteria: zeroes }) < 0);
+  }
+  assert.deepEqual(eventPolicy({}), { count: 3, certificates: "disabled", repeatWinners: "allow", publish: false });
+  assert.throws(() => eventPolicy({ RIO_EVENT_CERTIFICATES: "submitted" }));
+});
+
+test("winner certificate preserves a stable ID and accepts English and Tamil names", async () => {
+  const winner = await winnerCertificate("மீனா R.", "RIO001", 2, 3);
+  assert.equal(winner.certificateId, "RIO-2026-W2-P3-RIO001");
+  assert.equal(Buffer.from(winner.bytes).subarray(0, 5).toString(), "%PDF-");
+  assert.equal((await winnerCertificate("Meena R.", "RIO001", 2, 3)).certificateId, winner.certificateId);
+});

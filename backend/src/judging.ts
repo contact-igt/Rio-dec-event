@@ -3,8 +3,8 @@ import { createAdminAccount, type StaffIdentity } from "./admin-auth.js";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
 
-const scale = "weighted-tenths-v1";
-const rubric = [
+export const scale = "weighted-tenths-v1";
+export const rubric = [
   { key: "creativity", label: "Creativity and Originality", weight: 25 },
   { key: "precision", label: "Precision and Neatness", weight: 25 },
   { key: "symmetry", label: "Symmetry and Balance", weight: 20 },

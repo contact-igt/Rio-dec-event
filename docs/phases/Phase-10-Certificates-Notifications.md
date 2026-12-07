@@ -10,3 +10,8 @@ No unapproved messaging, live sends or fabricated certificates; no AI needed for
 Verify identity authorization, eligibility, PDF responses, and repeat downloads. Tamil layout is pending the approved multilingual design.
 ## Handoff
 Report changed files, commands and actual test results, unresolved decisions and manual setup. Update progress; stop before next phase.
+
+
+## 2026-12-07 — Winner certificate refinement
+
+Published winners alone qualify. Authorized administrators can download from Weekly Winners. Participants verify the same mobile and private returning code before every download. Both paths use the same immutable winner reference and deterministic certificate ID. The demo PDF uses the existing RIO logo, navy and pink, recipient name, registration ID, place and week. Embedded Noto Sans Tamil and Latin cover the demo's Tamil and Latin names. Unsupported scripts and final signature, sponsor wording and artwork require client review.

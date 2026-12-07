@@ -27,3 +27,8 @@ For each participant, consider their highest eligible entry finalized by all req
 Compare exact averages before display formatting. Never use submission time or a random choice as a fallback. Ranking tie-breaks, winner selection and publication remain pending client approval.
 
 A submitted zero is a valid mark. A missing criterion cannot be finalized. Missing required judge reviews keep the result provisional and contribute no zero to the average. Deactivation ends the judge's access while retaining saved reviews, finalized scores and the locked roster. A missing review from an inactive required judge requires an authorized review decision before the result can become final. Corrections to finalized scores require a separately approved administrator process with a reason, actor and audit history. Finalized scores remain locked under the current workflow.
+
+
+## 2026-12-07 — Provisional pre-deployment demo rules
+
+Use First Prize, Second Prize and Third Prize by default. Repeat winners across weeks are allowed and each participant may receive only one prize per week. Rank the highest fully finalized entry per participant from the exact weighted totals, then compare the averaged criteria in the priority above. Entries still equal share rank and a winner selection involving a remaining tie requires a written administrator decision. No random or submission-time tie-break is used. Publication requires a closed, elapsed round and complete judging. A week with too few eligible participants remains unpublished. The demo policy is approved for implementation. Final live rules and actual publication remain separate decisions.

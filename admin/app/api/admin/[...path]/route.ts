@@ -12,7 +12,8 @@ const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36
 function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
   if (group === "judges") return path.length === 1 || (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
-  if (group === "results") return path.length === 2 && /^[1-3]$/.test(id);
+  if (group === "results") return /^[1-3]$/.test(id) && (path.length === 2 ||
+    (method === "GET" && path.length === 4 && images === "certificate" && /^(?:[1-9]|1[0-9]|20)$/.test(kind)));
   if (group === "judging") return path.length === 3 && ((id === "weeks" && /^[1-3]$/.test(images)) || (id === "entries" && adminId.test(images)));
   if (method === "POST") return path.length === 2 && group === "auth" && ["login", "judge-login", "logout"].includes(id);
   if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);
@@ -27,7 +28,7 @@ async function proxy(request: NextRequest, context: Context) {
   if (!allowed(path, request.method)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
   try {
     if (process.env.RIO_ADMIN_DEPLOYMENT === "demo") {
-      if (path[0] === "judges" || path[0] === "judging" || path[1] === "judge-login") return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
+      if (["judges", "judging", "results"].includes(path[0]) || path[1] === "judge-login") return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
       if (request.method === "POST") return await demoAuthentication(request, path[1]);
       const account = demoAccount(request.cookies.get(demoCookie)?.value);
       if (!account) return Response.json({ code: "AUTH_REQUIRED" }, { status: 401, headers });
@@ -58,10 +59,12 @@ async function proxy(request: NextRequest, context: Context) {
     const outgoing = new Headers(headers);
     const type = response.headers.get("content-type");
     if (type) outgoing.set("content-type", type);
+    const disposition = response.headers.get("content-disposition");
+    if (path[0] === "results" && path[2] === "certificate" && disposition) outgoing.set("content-disposition", disposition);
     for (const cookie of response.headers.getSetCookie()) outgoing.append("set-cookie", cookie);
     const retry = response.headers.get("retry-after");
     if (retry) outgoing.set("retry-after", retry);
-    if (response.status === 302 && path.length === 4) {
+    if (response.status === 302 && path[0] === "submissions" && path.length === 4) {
       const location = new URL(response.headers.get("location") ?? "");
       if (location.origin !== adminImageOrigin(process.env) || location.username || location.password ||
           !location.pathname.startsWith("/private-photo-tests/") || !location.searchParams.has("X-Amz-Signature")) {

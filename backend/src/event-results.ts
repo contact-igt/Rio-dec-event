@@ -2,37 +2,63 @@ import { Router, json } from "express";
 import type { StaffIdentity } from "./admin-auth.js";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { shortSubmissionId } from "./submission-reference.js";
+import { rubric, scale } from "./judging.js";
+import { winnerCertificate } from "./winner-certificate.js";
 
 export function eventPolicy(environment: NodeJS.ProcessEnv = process.env) {
-  const count = environment.RIO_EVENT_WINNER_COUNT;
+  const count = environment.RIO_EVENT_WINNER_COUNT ?? "3";
   if (count !== undefined && !/^(?:[1-9]|1[0-9]|20)$/.test(count)) throw new Error("Invalid winner count");
   const certificates = environment.RIO_EVENT_CERTIFICATES ?? "disabled";
-  if (certificates !== "disabled" && certificates !== "winners" && certificates !== "submitted") throw new Error("Invalid certificate policy");
-  const repeatWinners = environment.RIO_EVENT_REPEAT_WINNERS ?? null;
+  if (certificates !== "disabled" && certificates !== "winners") throw new Error("Invalid certificate policy");
+  const repeatWinners = environment.RIO_EVENT_REPEAT_WINNERS ?? "allow";
   if (repeatWinners !== null && repeatWinners !== "allow" && repeatWinners !== "disallow") throw new Error("Invalid repeat-winner policy");
   return { count: count === undefined ? null : Number(count), certificates, repeatWinners,
     publish: environment.RIO_EVENT_PUBLICATION_ENABLED === "true" };
 }
 
 type ResultDb = Prisma.TransactionClient;
-type Ranked = { participantId: string; entryIds: string[]; sum: number; average: number; rank: number };
+type Ranked = { participantId: string; entryIds: string[]; sum: number; criteria: number[]; average: number; rank: number };
 type Selection = { participantId: string; submissionId: string };
 type Published = { week: number; roundId: string; winners: Selection[] };
-type ScoreInput = { participantId: string; entryId: string; sum: number };
+type ScoreInput = { participantId: string; entryId: string; sum: number; criteria: number[] };
+
+export function compareFinalized(a: Pick<Ranked, "sum" | "criteria">, b: Pick<Ranked, "sum" | "criteria">) {
+  if (a.sum !== b.sum) return b.sum - a.sum;
+  for (const [index, mark] of a.criteria.entries()) {
+    if (mark !== b.criteria[index]) return b.criteria[index] - mark;
+  }
+  return 0;
+}
+
+function criterionUnits(marks: Prisma.JsonValue) {
+  if (!marks || typeof marks !== "object" || Array.isArray(marks)) return;
+  const weighted = marks.scale === scale;
+  const criteria = weighted ? marks.criteria : marks;
+  if (!criteria || typeof criteria !== "object" || Array.isArray(criteria)) return;
+  const values = [];
+  for (const { key, weight } of rubric) {
+    const value = criteria[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > (weighted ? 100 : weight)) return;
+    // Express both historical and raw marks in units of 1/(100 * weight) on the ten-point scale.
+    values.push(weighted ? value * 10 * weight : value * 1000);
+  }
+  return values;
+}
 
 export function rankFinalized(entries: ScoreInput[], required: number): Ranked[] {
-  const participants = new Map<string, { sum: number; entryIds: string[] }>();
+  const participants = new Map<string, { sum: number; criteria: number[]; entryIds: string[] }>();
   if (!required) return [];
-  for (const { participantId, entryId, sum } of entries) {
+  for (const { participantId, entryId, ...score } of entries) {
     const previous = participants.get(participantId);
-    if (!previous || previous.sum < sum) participants.set(participantId, { sum, entryIds: [entryId] });
-    else if (previous.sum === sum && !previous.entryIds.includes(entryId)) previous.entryIds.push(entryId);
+    const order = previous ? compareFinalized(score, previous) : -1;
+    if (order < 0) participants.set(participantId, { ...score, entryIds: [entryId] });
+    else if (order === 0 && previous && !previous.entryIds.includes(entryId)) previous.entryIds.push(entryId);
   }
-  const sorted = [...participants].sort(([a, x], [b, y]) => y.sum - x.sum || a.localeCompare(b));
+  const sorted = [...participants].sort(([a, x], [b, y]) => compareFinalized(x, y) || a.localeCompare(b));
   let rank = 0;
-  return sorted.map(([participantId, { sum, entryIds }], index) => {
-    if (index === 0 || sorted[index - 1][1].sum !== sum) rank = index + 1;
-    return { participantId, entryIds, sum, average: sum / (required * 1000), rank };
+  return sorted.map(([participantId, score], index) => {
+    if (index === 0 || compareFinalized(sorted[index - 1][1], score)) rank = index + 1;
+    return { participantId, ...score, average: score.sum / (required * 1000), rank };
   });
 }
 
@@ -48,22 +74,24 @@ async function standings(db: ResultDb, week: number, lock: boolean, now: number)
   const entries = await db.submission.findMany({
     where: { roundId: round.id },
     select: { slot: true, status: true, participant: { select: { publicId: true } }, judgeScores: {
-      where: { judgeId: { in: roster.map(({ judgeId }) => judgeId) }, finalizedAt: { not: null } }, select: { total: true },
+      where: { judgeId: { in: roster.map(({ judgeId }) => judgeId) }, finalizedAt: { not: null } }, select: { total: true, marks: true },
     } },
   });
   const finalized: ScoreInput[] = [];
   let incomplete = 0;
   for (const entry of entries) {
     const entryId = shortSubmissionId(entry.participant.publicId, week, entry.slot);
-    if (!entryId || entry.status !== "SUBMITTED" || !roster.length || entry.judgeScores.length !== roster.length) {
+    const marks = entry.judgeScores.map(({ marks }) => criterionUnits(marks));
+    if (!entryId || entry.status !== "SUBMITTED" || !roster.length || marks.length !== roster.length || marks.some((mark) => !mark)) {
       incomplete++;
       continue;
     }
     finalized.push({ participantId: entry.participant.publicId, entryId,
-      sum: entry.judgeScores.reduce((sum, { total }) => sum + total.mul(100).toNumber(), 0) });
+      sum: entry.judgeScores.reduce((sum, { total }) => sum + total.mul(100).toNumber(), 0),
+      criteria: rubric.map((_, index) => marks.reduce((sum, record) => sum + (record?.[index] ?? 0), 0)) });
   }
   return { roundId: round.id, rows: rankFinalized(finalized, roster.length), incomplete,
-    closed: round.status !== "PLANNED" && round.closesAt.getTime() <= now };
+    closed: round.status === "CLOSED" && round.closesAt.getTime() <= now };
 }
 
 function checkedSelection(entryIds: unknown, rows: Ranked[], count: number, resolution: string) {
@@ -73,11 +101,11 @@ function checkedSelection(entryIds: unknown, rows: Ranked[], count: number, reso
   }
   const picks = entryIds.map((id: string, index) => {
     const candidate = rows.find(({ entryIds: options }) => options.includes(id));
-    if (!candidate || candidate.sum !== rows[index].sum) throw new EventConflict(422, "INVALID_SELECTION");
-    return { submissionId: id, participantId: candidate.participantId, sum: candidate.sum, multiple: candidate.entryIds.length > 1 };
+    if (!candidate || compareFinalized(candidate, rows[index])) throw new EventConflict(422, "INVALID_SELECTION");
+    return { submissionId: id, participantId: candidate.participantId, rank: candidate.rank, multiple: candidate.entryIds.length > 1 };
   });
   if (new Set(picks.map(({ participantId }) => participantId)).size !== count) throw new EventConflict(422, "DUPLICATE_PARTICIPANT");
-  if (picks.some(({ sum, multiple }) => multiple || rows.filter((row) => row.sum === sum).length > 1) && !resolution.trim()) {
+  if (picks.some(({ rank, multiple }) => multiple || rows.filter((row) => row.rank === rank).length > 1) && !resolution.trim()) {
     throw new EventConflict(422, "TIE_REQUIRES_REVIEW");
   }
   return picks.map(({ participantId, submissionId }) => ({ participantId, submissionId }));
@@ -102,13 +130,37 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
         select: { state: true, version: true, winners: true, resolution: true } });
       return { rows, status, publication, excluded: await pastWinners(tx, roundId) };
     }, { isolationLevel: "RepeatableRead" });
-    const people = await reader.participant.findMany({ where: { publicId: { in: rows.map(({ participantId }) => participantId) } },
+    const limit = 40;
+    const page = Number(request.query.page ?? 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new EventConflict(422, "INVALID_PAGE");
+    const selection = request.query.selection === "1";
+    const eligible = selection ? rows.filter(({ participantId }) => !excluded.has(participantId)) : rows;
+    const cutoff = eligible[(policy.count ?? 0) - 1]?.rank;
+    const visible = selection ? eligible.filter(({ rank }) => cutoff === undefined || rank <= cutoff) : rows.slice((page - 1) * limit, page * limit);
+    const rankCounts = new Map<number, number>();
+    for (const { rank } of eligible) rankCounts.set(rank, (rankCounts.get(rank) ?? 0) + 1);
+    const people = await reader.participant.findMany({ where: { publicId: { in: visible.map(({ participantId }) => participantId) } },
       select: { publicId: true, name: true } });
     const names = new Map(people.map(({ publicId, name }) => [publicId, name]));
-    response.json({ ...status, publication, winnerCount: policy.count, rulesReady: policy.repeatWinners !== null, canPublish: policy.publish, rows: rows.map(({ sum, ...entry }) => ({
+    response.json({ ...status, publication, total: rows.length, page, limit, winnerCount: policy.count, rulesReady: policy.repeatWinners !== null,
+      canPublish: policy.publish, certificatesEnabled: policy.certificates === "winners",
+      rows: visible.map(({ sum: _sum, criteria: _criteria, ...entry }) => ({
       ...entry, eligible: !excluded.has(entry.participantId), name: names.get(entry.participantId),
-      tied: entry.entryIds.length > 1 || rows.some((row) => row.participantId !== entry.participantId && row.sum === sum),
+      tied: entry.entryIds.length > 1 || (rankCounts.get(entry.rank) ?? 0) > 1,
     })) });
+  });
+  router.get("/results/:week/certificate/:place", async (request, response) => {
+    if (!/^[1-3]$/.test(request.params.week) || !/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place) || policy.certificates !== "winners") {
+      throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
+    }
+    const week = Number(request.params.week);
+    const place = Number(request.params.place);
+    const winner = (await publishedResults(reader)).find((result) => result.week === week)?.winners[place - 1];
+    if (!winner) throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
+    const person = await reader.participant.findUnique({ where: { publicId: winner.participantId }, select: { name: true } });
+    if (!person) throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
+    const { certificateId, bytes } = await winnerCertificate(person.name, winner.participantId, week, place);
+    response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
   });
   router.post("/results/:week", json({ limit: "8kb", inflate: false }), async (request, response) => {
     if (!/^[1-3]$/.test(request.params.week)) throw new EventConflict(404, "ROUND_NOT_FOUND");

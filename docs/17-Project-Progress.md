@@ -168,3 +168,8 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-07 -- Weekly results and participant updates
 
 **Implemented — Awaiting Review locally.** Weekly rankings, reviewed winner approval and publication, website-only confirmations and updates, and proof-gated certificates are implemented. The owner-supplied Rio Hospital verifier was verified for expected metadata and protection. Hosted cutover is blocked on existing SSH access, a fresh recovery point and migration review. No official publication or public registration was enabled.
+
+
+## 2026-12-07 — Final local pre-deployment refinement
+
+**Implemented — Awaiting Review.** The provisional three-prize rules, exact criterion tie comparison, winner-only branded certificates, administrator downloads and onsite notices are implemented locally. Existing services and data were preserved. Production remains gated on authorized SSH, recovery and verified backend cutover, followed by the branch push and Vercel verification.
