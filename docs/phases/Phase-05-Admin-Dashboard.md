@@ -54,3 +54,8 @@ Create Judge and Reset Password each start with both password fields masked. Use
 ## 2026-12-07 -- Weighted judge reviews implemented locally
 
 Judge each criterion from 0 to 10 in 0.1 increments. The form shows the weights and the weighted score. Drafts may have missing marks and finalization requires all five values. Existing finalized scores remain locked and historical totals retain the same value. The local admin and judge services use the weighted-tenths-v1 backend. Hosted deployment requires the coordinated database, backend and frontend runbook.
+
+
+## 2026-12-07 -- Participant tables and administrator handover
+
+Participant tables begin with Registration ID and Participant Name. The Rio Hospital candidate can sign in alongside the existing administrator once the operator supplies approved credentials through the local protected prompt. Use the consolidated deployment runbook for separately approved hosted verification and replacement.

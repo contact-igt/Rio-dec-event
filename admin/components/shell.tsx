@@ -32,7 +32,8 @@ function MenuLinks({ pathname, signOut, onNavigate, links }: { pathname: string;
 }
 
 export function Shell({ children, profile, demo }: { children: ReactNode; profile: StaffProfile; demo?: boolean }) {
-  const { email, role } = profile;
+  const { email, role, displayName } = profile;
+  const adminLabel = displayName ?? email;
   const judge = role === "JUDGE";
   const links = judge ? judgesNavigation : profile.judging ? [...navigation.slice(0, -1), { href: "/judges", name: "Judges", icon: Users }, navigation.at(-1)!] : navigation;
   const pathname = usePathname();
@@ -68,7 +69,7 @@ export function Shell({ children, profile, demo }: { children: ReactNode; profil
         </div>
         <div className="topbar-side">
           {judge ? <span className="profile-link">{email}</span> : <Link href="/settings" className="profile-link" aria-label="Admin profile settings">
-            <span className="avatar">{email.slice(0, 1).toUpperCase()}</span><span>{email}</span>
+            <span className="avatar">{adminLabel.slice(0, 1).toUpperCase()}</span><span>{adminLabel}</span>
           </Link>}
         </div>
       </header>

@@ -622,3 +622,10 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 - Added the approved precision migration and applied it to loopback PostgreSQL with a masked local administrator prompt. Verified migration history, both numeric(5,2) columns and unchanged counts of 7 participants, 0 submissions, 0 scores and 0 revisions. Restarted the local admin API and frontend. Port 4000 remained ready.
 - Added a versioned score payload with raw criterion tenths, server-side weights, null for missing draft marks, and full-precision aggregation before formatting. Historical totals and revisions remain intact. The existing finalized-review lock, role and roster checks, optimistic versioning and same-participant equal-entry handling remain enforced.
 - Prisma validation, both type checks and production builds, admin lint, 36 backend tests and five admin tests passed. Disposable PostgreSQL tests exercised pre-migration finalized data, fractional totals, multiple judges, equal entries, missing marks, drafts and locks. Desktop and mobile browser checks verified weighted inputs, exact preview, draft and finalization behavior. Hosted systems and winner logic were not changed.
+
+
+## 2026-12-07 -- Participant ordering and Rio Hospital administrator preparation
+
+- Reordered the participant and recent submission tables and aligned the pending rankings header. Kept existing query and mobile scroll behavior. Playwright verified ID-first order and ID search at 1280 and 390 pixels on the active local panel.
+- Added an optional protected candidate verifier with a display name, distinct email protection and both-role email checks. The existing account verifier remains in place. Opened local email and masked password prompts. Synthetic verification confirmed both administrator credentials and the candidate display name. Official credential entry and verification are tracked separately.
+- Admin lint, admin and backend type checks and builds, Prisma validation, 37 backend tests including disposable PostgreSQL scoring and five admin tests passed. Port 4000 remained ready. No migration, push, or hosted change was performed.

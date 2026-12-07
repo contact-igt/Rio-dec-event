@@ -59,7 +59,7 @@ function requireGateway(token: string): RequestHandler {
 }
 
 export function createAdminApp(options: {
-  db: PrismaClient; judging?: PrismaClient; account: AdminAccount; origin: string; now?: () => number; signImage?: AdminImageSigner; gatewayToken?: string;
+  db: PrismaClient; judging?: PrismaClient; account: AdminAccount; candidate?: AdminAccount; origin: string; now?: () => number; signImage?: AdminImageSigner; gatewayToken?: string;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -68,8 +68,8 @@ export function createAdminApp(options: {
     next();
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
-  app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging)));
-  if (options.judging) app.use("/api/admin", judgingApi(options.judging, options.account.email), judgeReadScope(options.judging));
+  app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate));
+  if (options.judging) app.use("/api/admin", judgingApi(options.judging, options.account.email, options.candidate?.email), judgeReadScope(options.judging));
   app.use("/api/admin", adminReadApi(options.db, options.signImage));
   app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
@@ -80,12 +80,13 @@ export function createAdminApp(options: {
   return app;
 }
 
-function start(environment: NodeJS.ProcessEnv) {
+async function start(environment: NodeJS.ProcessEnv) {
   if (environment.RIO_RDS_STAGE === "client-demo" && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
     throw new Error("Hosted demo requires the authenticated read-only admin profile");
   }
   const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
   const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE);
+  const candidate = environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE ? readAdminAccount(environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE) : undefined;
   const config = resolveAdminDatabase(environment);
   const signImage = environment.RIO_ADMIN_DB_MODE === "sydney-development" || imageRole
     ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole, resolveDemoPhotoTarget(environment))
@@ -100,7 +101,15 @@ function start(environment: NodeJS.ProcessEnv) {
       return { ...config, user: "rio_judging_writer", password, options: "-c search_path=public -c timezone=UTC" };
     })() : sydneyRdsDatabase(environment, "rio_judging_writer")), max: 3, connectionTimeoutMillis: 5000,
   }) }) : undefined;
-  const app = createAdminApp({ db, judging, account, origin, signImage, gatewayToken: token });
+  try {
+    if (candidate && judging && await judging.judge.findUnique({ where: { email: candidate.email }, select: { id: true } })) {
+      throw new Error("The candidate administrator address belongs to a judge");
+    }
+  } catch (error) {
+    await Promise.allSettled([db.$disconnect(), judging?.$disconnect()]);
+    throw error;
+  }
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
   function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }
@@ -109,6 +118,6 @@ function start(environment: NodeJS.ProcessEnv) {
 }
 
 if (import.meta.main) {
-  try { start(process.env); }
+  try { await start(process.env); }
   catch { console.error("The isolated admin API configuration is invalid."); process.exitCode = 1; }
 }

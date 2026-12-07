@@ -158,3 +158,8 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-07 -- Exact weighted scoring implemented locally
 
 **Implemented — Awaiting Review.** The local precision migration and coordinated admin API and frontend are active. All criteria are out of 10 with their approved weights. Local migration verification confirmed seven participants and unchanged submission and scoring counts. Historical scoring preservation and decimal behavior passed disposable PostgreSQL tests. Hosted deployment and tie-breaking remain pending.
+
+
+## 2026-12-07 -- Participant ordering and administrator handover preparation
+
+**Implemented — Awaiting Review.** Applicable participant tables show Registration ID before Participant Name. The optional Rio Hospital administrator verifier can be tested alongside the previous account. The official verifier requires the operator's approved email and masked password entry. Weighted scoring and judge password controls remain in use. Local verification passed and hosted rollout is held.

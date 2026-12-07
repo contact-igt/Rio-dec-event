@@ -253,3 +253,8 @@ The previously approved ten-point display retained whole-number storage. The new
 ## 2026-12-07 -- Approved precision migration
 
 The user approved numeric totals in the current storage units, plus a coordinated backend and admin update. The API uses an explicit weighted-tenths-v1 contract. Integer products preserve each score and exact sums rank finalist entries sharing the same required roster. Equal entries stay flagged, and the proposed between-participant tie rules remain pending separate approval.
+
+
+## 2026-12-07 -- Verify the named administrator before replacement
+
+Use the existing scrypt and session model with a distinct optional verification account and display name. Keep the original verifier active during testing. Reserve both administrator email addresses from judge creation and require separate replacement approval.

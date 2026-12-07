@@ -8,8 +8,8 @@ const lifetime = 30 * 60_000;
 const retryWindow = 15 * 60_000;
 const cookieName = "rio_admin_session";
 
-export type AdminAccount = { email: string; salt: Buffer; hash: Buffer };
-export type StaffIdentity = { role: "ADMIN"; email: string } | { role: "JUDGE"; email: string; id: string; version: number };
+export type AdminAccount = { email: string; salt: Buffer; hash: Buffer; displayName?: string };
+export type StaffIdentity = { role: "ADMIN"; email: string; displayName?: string } | { role: "JUDGE"; email: string; id: string; version: number };
 type JudgeAuthentication = {
   account(email: string): Promise<(AdminAccount & { id: string; version: number }) | null>;
   active(id: string, version: number): Promise<boolean>;
@@ -23,12 +23,18 @@ function derive(password: string, salt: Buffer) {
   });
 }
 
-export async function createAdminAccount(email: string, password: string): Promise<AdminAccount> {
+function validDisplayName(name: unknown): name is string {
+  return typeof name === "string" && name.length > 0 && name.length <= 120 && name === name.trim() && !/[\x00-\x1f\x7f]/.test(name);
+}
+
+export async function createAdminAccount(email: string, password: string, displayName?: string): Promise<AdminAccount> {
   email = email.trim().toLowerCase();
   if (email.length > 254 || !emailPattern.test(email) || password.length < 14 ||
-      Buffer.byteLength(password) > 256 || /[\r\n\0]/.test(password)) throw new Error("Invalid admin account input");
+      Buffer.byteLength(password) > 256 || /[\r\n\0]/.test(password) || (displayName !== undefined && !validDisplayName(displayName))) {
+    throw new Error("Invalid admin account input");
+  }
   const salt = randomBytes(16);
-  return { email, salt, hash: await derive(password, salt) };
+  return { email, salt, hash: await derive(password, salt), displayName };
 }
 
 export function readAdminAccount(file: string | undefined): AdminAccount {
@@ -37,13 +43,14 @@ export function readAdminAccount(file: string | undefined): AdminAccount {
   if (!stat.isFile() || stat.size > 1024 || (process.platform !== "win32" && (stat.mode & 0o077))) {
     throw new Error("Invalid admin account configuration");
   }
-  const account = JSON.parse(readFileSync(file, "utf8")) as { email?: unknown; salt?: unknown; hash?: unknown };
+  const account = JSON.parse(readFileSync(file, "utf8")) as { email?: unknown; salt?: unknown; hash?: unknown; displayName?: unknown };
   if (!account || typeof account.email !== "string" || account.email.length > 254 || !emailPattern.test(account.email) ||
     account.email !== account.email.trim().toLowerCase() || typeof account.salt !== "string" ||
-    !/^[0-9a-f]{32}$/.test(account.salt) || typeof account.hash !== "string" || !/^[0-9a-f]{128}$/.test(account.hash)) {
+    !/^[0-9a-f]{32}$/.test(account.salt) || typeof account.hash !== "string" || !/^[0-9a-f]{128}$/.test(account.hash) ||
+    (account.displayName !== undefined && !validDisplayName(account.displayName))) {
     throw new Error("Invalid admin account configuration");
   }
-  return { email: account.email, salt: Buffer.from(account.salt, "hex"), hash: Buffer.from(account.hash, "hex") };
+  return { email: account.email, salt: Buffer.from(account.salt, "hex"), hash: Buffer.from(account.hash, "hex"), displayName: account.displayName };
 }
 
 function sessionKey(request: Request) {
@@ -52,7 +59,8 @@ function sessionKey(request: Request) {
   return /^[\da-f]{64}$/.test(token) ? createHash("sha256").update(token).digest("hex") : undefined;
 }
 
-export function adminAuth(account: AdminAccount, origin: string, now = Date.now, judges?: JudgeAuthentication) {
+export function adminAuth(account: AdminAccount, origin: string, now = Date.now, judges?: JudgeAuthentication, candidate?: AdminAccount) {
+  if (candidate?.email === account.email) throw new Error("Administrator accounts must have distinct addresses");
   const router = Router();
   const sessions = new Map<string, { expires: number; staff: StaffIdentity }>();
   const cookie: CookieOptions = { httpOnly: true, secure: new URL(origin).protocol === "https:", sameSite: "strict", path: "/" };
@@ -90,11 +98,11 @@ export function adminAuth(account: AdminAccount, origin: string, now = Date.now,
     let staff: StaffIdentity | undefined;
     try {
       const judge = judgeLogin ? await judges?.account(normalized) : undefined;
-      const selected = judge ?? account;
+      const selected = judge ?? (!judgeLogin && candidate?.email === normalized ? candidate : account);
       const hash = await derive(password, selected.salt);
       if (timingSafeEqual(hash, selected.hash) && normalized === selected.email) {
         if (judge) staff = { role: "JUDGE", email: judge.email, id: judge.id, version: judge.version };
-        else if (!judgeLogin) staff = { role: "ADMIN", email: account.email };
+        else if (!judgeLogin) staff = { role: "ADMIN", email: selected.email, displayName: selected.displayName };
       }
     } finally {
       inFlight--;
@@ -108,7 +116,7 @@ export function adminAuth(account: AdminAccount, origin: string, now = Date.now,
     const token = randomBytes(32).toString("hex");
     sessions.set(createHash("sha256").update(token).digest("hex"), { expires: now() + lifetime, staff });
     response.cookie(cookieName, token, { ...cookie, maxAge: lifetime });
-    return response.json({ email: staff.email, role: staff.role });
+    return response.json({ email: staff.email, role: staff.role, displayName: staff.role === "ADMIN" ? staff.displayName : undefined });
   });
   router.post("/auth/logout", (request, response) => {
     if (!sameOrigin(request)) return response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
@@ -132,19 +140,24 @@ export function adminAuth(account: AdminAccount, origin: string, now = Date.now,
     next();
   });
   router.get("/auth/me", (_request, response) => {
-    const { email, role } = response.locals.staff as StaffIdentity;
-    return response.json({ email, role, ...(judges ? { judging: true } : {}) });
+    const staff = response.locals.staff as StaffIdentity;
+    return response.json({ email: staff.email, role: staff.role, displayName: staff.role === "ADMIN" ? staff.displayName : undefined,
+      ...(judges ? { judging: true } : {}) });
   });
   return router;
 }
 
 if (import.meta.main) {
   try {
-    const [email, file] = process.argv.slice(2);
+    const [emailOrMode, file, label] = process.argv.slice(2);
     if (!file || !isAbsolute(file) || process.stdin.isTTY) throw new Error("Invalid provisioning arguments");
     const input = readFileSync(0, "utf8").replace(/\r?\n$/, "");
-    const { salt, hash, email: normalized } = await createAdminAccount(email, input);
-    writeFileSync(file, JSON.stringify({ email: normalized, salt: salt.toString("hex"), hash: hash.toString("hex") }),
+    const { email, password, displayName } = emailOrMode === "--candidate"
+      ? JSON.parse(input) as { email: string; password: string; displayName: string }
+      : { email: emailOrMode, password: input, displayName: label };
+    if (emailOrMode === "--candidate" && !validDisplayName(displayName)) throw new Error("A candidate display name is required");
+    const { salt, hash, email: normalized } = await createAdminAccount(email, password, displayName);
+    writeFileSync(file, JSON.stringify({ email: normalized, salt: salt.toString("hex"), hash: hash.toString("hex"), displayName }),
       { flag: "wx", mode: 0o600 });
     console.log("Initial admin account file created.");
   } catch {

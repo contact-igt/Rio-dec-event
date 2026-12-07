@@ -156,3 +156,8 @@ The user requested raw ten-point weighted criteria and documentation of proposed
 ## 2026-12-07 -- Weighted judging correction approved for local implementation
 
 The user approved the scoped precision migration, exact weighted calculations, local migration and verification. Status is **Implemented — Awaiting Review**. Hosted RDS migration, hosted backend rollout, Vercel Production changes, and winner selection remain pending separate approval.
+
+
+## 2026-12-07 -- Participant ordering and local administrator preparation
+
+The user authorized the column order change, secure local preparation of the Rio Hospital candidate, and a local commit. Status is **Implemented — Awaiting Review**. Push, hosted migration or deployment, and replacement of the current administrator require separate approval.

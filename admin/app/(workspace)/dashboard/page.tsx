@@ -47,9 +47,9 @@ export default function DashboardPage() {
       <section className="panel table-panel">
         <div className="section-header"><h2>Recent submissions</h2><Link href="/gallery" className="text-link">Open gallery <ArrowRight size={15} /></Link></div>
         {data.recent.length ? <div className="table-scroll" role="region" aria-label="Recent submissions" tabIndex={0}>
-          <table><thead><tr><th>Participant</th><th>Registration ID</th><th>Submission ID</th><th>Week</th><th>Submitted (IST)</th><th>Entry</th></tr></thead>
+          <table><thead><tr><th>Registration ID</th><th>Participant Name</th><th>Submission ID</th><th>Week</th><th>Submitted (IST)</th><th>Entry</th></tr></thead>
             <tbody>{data.recent.map((entry) => <tr key={entry.publicId}>
-              <th scope="row">{entry.participant.name}</th><td>{entry.participant.publicId}</td><td>{entry.submissionId ?? entry.publicId}</td><td>Week {entry.round.number}</td>
+              <th scope="row">{entry.participant.publicId}</th><td>{entry.participant.name}</td><td>{entry.submissionId ?? entry.publicId}</td><td>Week {entry.round.number}</td>
               <td>{dateTime(entry.submittedAt)}</td><td><Link className="text-link" href={`/gallery/${entry.submissionId ?? entry.publicId}`}>View <span className="sr-only">{entry.submissionId ?? entry.publicId}</span></Link></td>
             </tr>)}</tbody>
           </table>

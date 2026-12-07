@@ -1,5 +1,5 @@
 export type ImageKind = "MAIN" | "VERIFICATION";
-export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; judging?: boolean };
+export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; displayName?: string; judging?: boolean };
 export type Round = {
   number: number; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
   _count: { submissions: number };

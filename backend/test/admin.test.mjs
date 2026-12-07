@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { S3Client } from "@aws-sdk/client-s3";
-import { createAdminAccount } from "../src/admin-auth.ts";
+import { createAdminAccount, readAdminAccount } from "../src/admin-auth.ts";
 import { adminLiveImageRole, createAdminImageSigner } from "../src/admin-images.ts";
 import { createAdminApp } from "../src/admin-server.ts";
 import { createApp } from "../src/app.ts";
@@ -69,6 +72,38 @@ test("private admin sessions enforce origin, authorization, expiration, logout a
   assert.ok(Number(limited.headers.get("retry-after")) > 0);
   now += Number(limited.headers.get("retry-after")) * 1000;
   assert.equal((await login({ email: account.email, password })).status, 200);
+});
+
+test("a staged named administrator can sign in without replacing the existing account", async (t) => {
+  const origin = "http://127.0.0.1:3001";
+  const primaryPassword = randomBytes(24).toString("hex");
+  const candidatePassword = randomBytes(24).toString("hex");
+  const account = await createAdminAccount("primary@example.invalid", primaryPassword);
+  const created = await createAdminAccount("candidate@example.invalid", candidatePassword, "Rio Hospital");
+  const directory = await mkdtemp(join(tmpdir(), "rio-candidate-test-"));
+  const file = join(directory, "account.json");
+  t.after(async () => { await unlink(file); await rmdir(directory); });
+  await writeFile(file, JSON.stringify({ ...created, salt: created.salt.toString("hex"), hash: created.hash.toString("hex") }),
+    { mode: 0o600 });
+  const candidate = readAdminAccount(file);
+  assert.throws(() => createAdminApp({ db: {}, account, candidate: account, origin }), /distinct addresses/);
+  await assert.rejects(createAdminAccount(candidate.email, candidatePassword, "Unexpected\nName"));
+  const server = createAdminApp({ db: {}, account, candidate, origin }).listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}/api/admin/auth`;
+  const login = (email, password) => fetch(base + "/login", {
+    method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ email, password }),
+  });
+  assert.equal((await login(candidate.email, primaryPassword)).status, 401);
+  for (const [identity, password, displayName] of [[account, primaryPassword, undefined], [candidate, candidatePassword, "Rio Hospital"]]) {
+    const response = await login(identity.email, password);
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get("set-cookie").split(";")[0];
+    const profile = await fetch(base + "/me", { headers: { cookie } });
+    assert.equal(profile.status, 200);
+    assert.equal((await profile.json()).displayName, displayName);
+  }
 });
 
 test("Sydney photo signer pins owner, region, completed-entry namespace and short lifetime", async () => {

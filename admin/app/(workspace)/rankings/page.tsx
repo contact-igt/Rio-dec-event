@@ -14,7 +14,7 @@ export default function Rankings() {
       : <DataState error={rounds.error} retry={rounds.refresh} />}
     <section className="panel table-panel page-section">
       <div className="table-scroll" role="region" aria-label="Rankings" tabIndex={0}>
-        <table><thead><tr><th>Rank</th><th>Kolam</th><th>Participant</th><th>Participant ID</th><th>Submission ID</th><th>Marks</th><th>Review</th></tr></thead></table>
+        <table><thead><tr><th>Rank</th><th>Kolam</th><th>Registration ID</th><th>Participant Name</th><th>Submission ID</th><th>Marks</th><th>Review</th></tr></thead></table>
       </div>
       <EmptyState title="Rankings pending integration">{week ? `Week ${week} has no approved rankings.` : "No competition rankings have been recorded."}</EmptyState>
     </section>

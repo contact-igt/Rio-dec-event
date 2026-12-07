@@ -98,7 +98,7 @@ function scoreSummary(required: number, scores: { total: Prisma.Decimal; finaliz
     sum };
 }
 
-export function judgingApi(db: PrismaClient, adminEmail: string) {
+export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string) {
   const router = Router();
   const admin: RequestHandler = (_request, response, next) => staffFrom(response).role === "ADMIN" ? next() : problem(response, 403, "FORBIDDEN");
   const body = json({ limit: "8kb", inflate: false });
@@ -108,7 +108,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string) {
   router.post("/judges", admin, body, async (request, response) => {
     const { name, email, password, confirmPassword, active } = request.body ?? {};
     if (typeof name !== "string" || !name.trim() || name.length > 120 || name.includes("\0") ||
-        typeof email !== "string" || email.includes("\0") || email.trim().toLowerCase() === adminEmail ||
+        typeof email !== "string" || email.includes("\0") || [adminEmail, candidateEmail].includes(email.trim().toLowerCase()) ||
         typeof password !== "string" || password !== confirmPassword || typeof active !== "boolean") return problem(response, 422, "INVALID_JUDGE");
     const account = await createAdminAccount(email, password).catch(() => null);
     if (!account) return problem(response, 422, "INVALID_JUDGE");
