@@ -207,7 +207,7 @@ function start() {
   });
   let sweep: Promise<void> | undefined;
   const cleanup = config.uploads && setInterval(() => {
-    if (sweep || Date.now() >= config.expiresAt) return;
+    if (sweep || (config.demoDeadline === undefined && Date.now() >= config.expiresAt)) return;
     const reconcile = async () => {
       if (submissions) return submissions.reconcileExpired();
       const rounds = await prisma.round.findMany({ where: { id: { in: config.demoRoundIds }, number: demoWeeks }, select: { id: true } });

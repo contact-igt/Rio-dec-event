@@ -89,9 +89,10 @@ export function createPrivatePhotoSubmissions({
     }));
   }
 
-  async function reserve(publicId: string, participantId: string, photos: readonly SubmissionPhoto[]) {
+  async function reserve(publicId: string, participantId: string, photos: readonly SubmissionPhoto[], grantEndsAt: number) {
     return prisma.$transaction(async (db) => {
       await lockSlotSet(db, participantId);
+      if (now() >= grantEndsAt) throw new PrivatePhotoError(401, "UPLOAD_GRANT_REQUIRED");
       const existing = await db.submission.findUnique({
         where: { publicId },
         select: { id: true, slot: true, participantId: true, roundId: true, status: true, reservationExpiresAt: true,
@@ -105,13 +106,21 @@ export function createPrivatePhotoSubmissions({
         if (existing.participantId !== participantId || existing.roundId !== roundId || !equal) {
           throw new PrivatePhotoError(409, "UPLOAD_KEY_CONFLICT");
         }
+        if (existing.status === "RESERVED" && existing.reservationExpiresAt && existing.reservationExpiresAt.getTime() <= now()) {
+          await requireOpenRound(db);
+          await db.submission.update({ where: { id: existing.id },
+            data: { reservationExpiresAt: new Date(now() + reservationLifetimeMs) }, select: { id: true } });
+        }
         return { id: existing.id, slot: existing.slot };
       }
 
       await requireOpenRound(db);
-      const used = await db.submission.findMany({ where: { participantId, roundId }, select: { slot: true } });
+      const used = await db.submission.findMany({ where: { participantId, roundId }, select: { slot: true, status: true } });
       const slot = [1, 2].find((candidate) => used.every((item) => item.slot !== candidate));
-      if (!slot) throw new PrivatePhotoError(409, "WEEKLY_LIMIT_REACHED");
+      if (!slot) {
+        if (used.some(({ status }) => status === "RESERVED")) throw new PrivatePhotoError(429, "PHOTO_UPLOAD_BUSY");
+        throw new PrivatePhotoError(409, "WEEKLY_LIMIT_REACHED");
+      }
       const mainPhoto = photos.find((photo) => photo.kind === "MAIN");
       const verificationPhoto = photos.find((photo) => photo.kind === "VERIFICATION");
       if (!mainPhoto || !verificationPhoto || photos.length !== 2) {
@@ -122,8 +131,9 @@ export function createPrivatePhotoSubmissions({
         where: { participantId, roundId, images: { some: {
           kind: "MAIN", objectKey: { contains: `/main-${mainPhoto.sha256}.` },
         } } },
-        select: { id: true },
+        select: { status: true },
       });
+      if (duplicate?.status === "RESERVED") throw new PrivatePhotoError(429, "PHOTO_UPLOAD_BUSY");
       if (duplicate) throw new PrivatePhotoError(409, "DUPLICATE_KOLAM");
       const id = randomUUID();
       await db.submission.create({
@@ -148,7 +158,7 @@ export function createPrivatePhotoSubmissions({
     let reservation: { id: string; slot: number };
     try {
       requireActiveGrant();
-      reservation = await reserve(publicId, participantId, photos);
+      reservation = await reserve(publicId, participantId, photos, grantEndsAt);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new PrivatePhotoError(409, "UPLOAD_KEY_CONFLICT");
@@ -170,10 +180,10 @@ export function createPrivatePhotoSubmissions({
         throw new PrivatePhotoError(409, "RESERVATION_EXPIRED");
       }
       await requireOpenRound(db);
-      for (const photo of photos) {
-        requireActiveGrant();
-        await storage.put(privatePhotoKey(roundId, id, photo), photo);
-      }
+      requireActiveGrant();
+      const writes = await Promise.allSettled(photos.map(async (photo) => storage.put(privatePhotoKey(roundId, id, photo), photo)));
+      const failure = writes.find((write) => write.status === "rejected");
+      if (failure) throw failure.reason;
       await requireOpenRound(db);
       requireActiveGrant();
       if (entry.reservationExpiresAt.getTime() <= now()) throw new PrivatePhotoError(409, "RESERVATION_EXPIRED");

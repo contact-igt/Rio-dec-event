@@ -6,6 +6,7 @@ import express, { type ErrorRequestHandler, type Request, type RequestHandler } 
 import { normalizePrivateDemoMobile } from "./registration.js";
 import { isolatedDemoDeadline, readRdsFile } from "./backend-config.js";
 import { isParticipantId, legacyParticipantId } from "./participant-id.js";
+import { boundedPhotoUpload } from "./bounded-photo-upload.js";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
@@ -425,7 +426,7 @@ export function createPrivateWebsiteAdapterApp(
   async function memberStatus(phone: string, reference?: string) {
     return fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/member-status`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-      body: JSON.stringify({ whatsapp: phone, publicId: reference }), signal: AbortSignal.timeout(8_000),
+      body: JSON.stringify({ whatsapp: phone, publicId: reference }), redirect: "error", signal: AbortSignal.timeout(8_000),
     });
   }
   function expectedRequestOrigin(request: Request) {
@@ -547,7 +548,7 @@ export function createPrivateWebsiteAdapterApp(
       try {
         const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-results/${operation}`, {
           method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-          body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week }), signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week }), redirect: "error", signal: AbortSignal.timeout(8000),
         });
         if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
         if (operation === "certificate") {
@@ -602,7 +603,7 @@ export function createPrivateWebsiteAdapterApp(
             Origin: config.upstreamOrigin,
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(10_000),
+          redirect: "error", signal: AbortSignal.timeout(10_000),
         });
       } catch {
         response.status(503).json({
@@ -677,7 +678,7 @@ export function createPrivateWebsiteAdapterApp(
   app.post(
     uploadPath,
     allowHostedUpload,
-    (request, response, next) => {
+    async (request, response, next) => {
       if (!uuidV4Pattern.test(request.get("Idempotency-Key") ?? "")) {
         response.status(400).json({ code: "UPLOAD_KEY_REQUIRED", message: "Missing or invalid upload retry key." });
         return;
@@ -686,10 +687,23 @@ export function createPrivateWebsiteAdapterApp(
         response.status(415).json({ code: "MULTIPART_REQUIRED", message: "Send the two photographs as multipart form data." });
         return;
       }
+      if (config.participantWorkflow) {
+        const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
+        try {
+          const reference = phone && await authorizedReference(request.get("X-RIO-Participant-Code"), phone);
+          if (!phone || !reference) {
+            response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+            return;
+          }
+          response.locals.photoParticipant = { phone, reference };
+        } catch {
+          response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
+          return;
+        }
+      }
       next();
     },
-    express.raw({ type: "multipart/form-data", limit: maximumMultipartBytes, inflate: false }),
-    async (request, response) => {
+    boundedPhotoUpload(maximumMultipartBytes, async (request, response) => {
       if (!Buffer.isBuffer(request.body)) {
         response.status(400).json({ code: "TWO_PHOTOS_REQUIRED", message: "Upload both required photographs." });
         return;
@@ -697,11 +711,7 @@ export function createPrivateWebsiteAdapterApp(
       const idempotencyKey = request.get("Idempotency-Key")!;
       const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "");
       if (config.participantWorkflow) {
-        const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
-        const reference = phone && await authorizedReference(request.get("X-RIO-Participant-Code"), phone);
-        if (!phone || !reference) {
-          return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
-        }
+        const { phone, reference } = response.locals.photoParticipant as { phone: string; reference: string };
         if (reference !== parsed.publicId) {
           if (!legacyParticipantId.test(reference)) {
             return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
@@ -728,7 +738,7 @@ export function createPrivateWebsiteAdapterApp(
             Origin: config.upstreamOrigin,
           },
           body: JSON.stringify({ publicId: parsed.publicId }),
-          signal: AbortSignal.timeout(8_000),
+          redirect: "error", signal: AbortSignal.timeout(8_000),
         });
       } catch {
         response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
@@ -762,7 +772,7 @@ export function createPrivateWebsiteAdapterApp(
             "Idempotency-Key": idempotencyKey,
           },
           body: upstreamForm,
-          signal: AbortSignal.timeout(25_000),
+          redirect: "error", signal: AbortSignal.timeout(25_000),
         });
       } catch {
         response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
@@ -781,8 +791,9 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
       const mapped = mapSubmissionError(uploadResponse.status, uploadPayload?.code);
+      if (mapped.status === 429) response.set("Retry-After", "2");
       response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
-    },
+    }),
   );
 
   const handleApiError: ErrorRequestHandler = (error, request, response, next) => {

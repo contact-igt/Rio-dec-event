@@ -6,6 +6,7 @@ import { createPrivatePhotoSubmissions, PrivatePhotoError } from "./private-phot
 import { normalizePrivateDemoMobile } from "./registration.js";
 import type { SubmissionPhoto } from "./private-photo-storage.js";
 import { isParticipantId } from "./participant-id.js";
+import { boundedPhotoUpload } from "./bounded-photo-upload.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const maximumFileBytes = 5 * 1024 * 1024;
@@ -120,20 +121,9 @@ export function privatePhotoRoutes(
     if (!roundId || !submissions) throw new PrivatePhotoError(409, "ROUND_CLOSED");
     return { id: roundId, number: undefined, closesAtMs: undefined, service: submissions };
   }
-  let inFlight = 0;
-  router.use((request, response, next) => {
+  router.use((request, _response, next) => {
     if (request.get("Origin") !== origin) throw new PrivatePhotoError(403, "ORIGIN_NOT_ALLOWED");
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
-    if (inFlight >= 2) throw new PrivatePhotoError(429, "PHOTO_UPLOAD_BUSY");
-    inFlight++;
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      inFlight--;
-    };
-    response.once("close", release);
-    response.once("finish", release);
     next();
   });
   if (openRound) router.post("/member-status", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
@@ -165,20 +155,24 @@ export function privatePhotoRoutes(
     }
     if (!request.is("multipart/form-data")) throw new PrivatePhotoError(415, "MULTIPART_REQUIRED");
     next();
-  }, express.raw({ type: "multipart/form-data", limit: "11mb", inflate: false }), async (request, response) => {
+  }, boundedPhotoUpload("11mb", async (request, response) => {
     grant.verify(request.get("X-RIO-Upload-Grant"));
     if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
     const parts = await readPhotoParts(request.body, request.get("Content-Type") ?? "");
-    const photos = await Promise.all(parts.map(decodePhoto));
+    const photos = [];
+    for (const part of parts) photos.push(await decodePhoto(part));
     const { participantRef, roundId: authorizedRound, grantEndsAt } = grant.verify(request.get("X-RIO-Upload-Grant"));
     const round = await current();
     if (round.id !== authorizedRound) throw new PrivatePhotoError(409, "ROUND_CLOSED");
     const result = await round.service.submit(participantRef, request.get("Idempotency-Key")!, photos, grantEndsAt, round.number);
     const status = openRound ? { week: round.number, remaining: await round.service.remainingAfterSubmission(participantRef) } : {};
     response.status(result.created ? 201 : 200).json({ publicId: result.publicId, submissionId: result.submissionId, ...status });
-  });
+  }));
   const reportError: ErrorRequestHandler = (error, _request, response, _next) => {
-    if (error instanceof PrivatePhotoError) response.status(error.status).json({ code: error.code });
+    if (error instanceof PrivatePhotoError) {
+      if (error.status === 429) response.set("Retry-After", "2");
+      response.status(error.status).json({ code: error.code });
+    }
     else if (error.status === 413) response.status(413).json({ code: "PHOTO_TOO_LARGE" });
     else if (error.status === 400 || error.status === 415) {
       response.status(error.status).json({ code: "INVALID_REQUEST" });

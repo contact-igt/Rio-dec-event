@@ -10,6 +10,8 @@ import { test } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import sharp from "sharp";
+import express from "express";
+import { boundedPhotoUpload } from "../src/bounded-photo-upload.ts";
 import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
@@ -39,6 +41,38 @@ async function listen(t, app) {
   const { port } = server.address();
   return { port, origin: `http://127.0.0.1:${port}` };
 }
+
+test("upload capacity survives a client disconnect and leaves lookups available", async (t) => {
+  const app = express();
+  const reached = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let entered = 0;
+  app.get("/status", (_request, response) => response.sendStatus(200));
+  app.post("/", boundedPhotoUpload("1kb", async (_request, response) => {
+    if (++entered === 2) reached.resolve();
+    await release.promise;
+    if (!response.destroyed) response.sendStatus(200);
+  }));
+  const { origin } = await listen(t, app);
+  const retry = new AbortController();
+  const send = (signal) => fetch(origin, { method: "POST", signal, body: new FormData() });
+  const first = send();
+  const second = send(retry.signal);
+  void second.catch(() => {});
+  try {
+    await Promise.race([reached.promise, first.then(() => assert.fail("An upload returned before processing"))]);
+    retry.abort();
+    await assert.rejects(second, { name: "AbortError" });
+    const busy = await send();
+    assert.equal(busy.status, 429);
+    assert.equal(busy.headers.get("retry-after"), "2");
+    assert.equal((await fetch(origin + "/status")).status, 200);
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await first).status, 200);
+  assert.equal((await send()).status, 200);
+});
 
 test("hosted demo requires its proxy bearer and an origin-bound unexpired upload request", async (t) => {
   const site = "https://registration.example.invalid";
