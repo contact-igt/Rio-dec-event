@@ -70,6 +70,10 @@ export function StaffLogin({ judge = false }: { judge?: boolean }) {
         <PhotoCredits />
       </div>
     </section>
-    <div className="login-photo"><Image src={imageCredits[0].src} alt={imageCredits[0].alt} fill sizes="(max-width: 840px) 0vw, 45vw" priority /></div>
+    <div className={judge ? "login-photo" : "login-photo login-photo--admin"}>
+      <Image src={judge ? imageCredits[0].src : "/images/margazhi-courtyard.webp"}
+        alt={judge ? imageCredits[0].alt : "Illustrative Margazhi Kolam in a traditional courtyard"}
+        fill sizes="(max-width: 840px) 0vw, 45vw" priority />
+    </div>
   </main>;
 }

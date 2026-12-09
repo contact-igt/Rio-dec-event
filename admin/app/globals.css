@@ -223,6 +223,7 @@ select { padding-right: 8px; }
 .form-stack .field-icon input { border: 0; padding: 0; }
 .login-photo { min-height: 100%; position: relative; background: #777c9b; }
 .login-photo img { object-position: 56% center; }
+.login-photo--admin img { object-position: 58% 56%; }
 
 @media (max-width: 1220px) { .gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1050px) {
