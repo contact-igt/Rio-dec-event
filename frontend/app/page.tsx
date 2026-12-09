@@ -19,6 +19,25 @@ function RegisterLink() {
   return <a className="button" href="#registration">Register Now</a>;
 }
 
+const iconPaths = {
+  calendar: "M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2m4 0h2",
+  duration: "M6 3h12M6 21h12M7 3v3c0 3 2 4 5 6-3 2-5 3-5 6v3m10-18v3c0 3-2 4-5 6 3 2 5 3 5 6v3",
+  photo: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5m-5-9h.01",
+  prize: "M8 4h8v6a4 4 0 0 1-8 0Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8",
+  register: "M13 4H5v16h14v-6M8 8h4m-4 4h2m-2 4h2m3 0 2-.5 6-6-2-2-6 6z",
+  kolam: "M12 12C2 10 6 3 12 12c2-10 9-6 0 0 10 2 6 9 0 0-2 10-9 6 0 0Z",
+  upload: "M7 17H6a4 4 0 0 1-.7-7.94 6 6 0 0 1 11.5-1.5A5 5 0 0 1 18 17h-1m-5 4V11m-3 3 3-3 3 3",
+  person: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9v-2a7 5 0 0 1 14 0v2Z",
+};
+
+function LandingIcon({ name }: { name: keyof typeof iconPaths }) {
+  return <svg className="landing-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d={iconPaths[name]} />
+  </svg>;
+}
+
+const stepIcons = ["register", "kolam", "upload", "prize"] as const;
+
 function Footer() {
   return (
     <footer className="site-footer">
@@ -70,27 +89,29 @@ export default function Home() {
       <div id="top" />
       <Header />
       <RegistrationDraftProvider>
-        <main id="main-content">
+        <main id="main-content" className="landing">
           {process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true" && (
-            <p className="shell">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
+            <p className="shell demo-notice">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
           )}
           <section className="hero" aria-labelledby="hero-heading">
+            <span className="kolam-motif hero-motif" aria-hidden="true" />
+            <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
                 <p className="eyebrow">Presented by {competition.organizer}</p>
                 <h1 id="hero-heading">{competition.title} <span>{competition.year}</span></h1>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate the beautiful tradition of Margazhi through your creativity and handmade Kolam designs. Join RIO Children&apos;s Hospital&apos;s three-week Kolam competition and stand a chance to become one of our weekly winners.</p>
+                <div className="hero-art" aria-hidden="true">
+                  <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
+                </div>
                 <dl className="highlights">
-                  <div><dt>Competition starts</dt><dd>{competition.startDate}</dd></div>
-                  <div><dt>Competition rounds</dt><dd>{competition.rounds} weeks</dd></div>
-                  <div><dt>Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
-                  <div><dt>Weekly winners</dt><dd>Results posted here</dd></div>
+                  <div><dt><LandingIcon name="calendar" />Competition starts</dt><dd>{competition.startDate}</dd></div>
+                  <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{competition.rounds} weeks</dd></div>
+                  <div><dt><LandingIcon name="photo" />Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
+                  <div><dt><LandingIcon name="prize" />Weekly winners</dt><dd>Results posted here</dd></div>
                 </dl>
                 <RegisterLink />
-              </div>
-              <div className="hero-art" aria-hidden="true">
-                <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
               </div>
             </div>
           </section>
@@ -98,98 +119,99 @@ export default function Home() {
           <div className="band">
             <div className="shell about-grid">
               <section className="about-story" id="about" aria-labelledby="about-heading">
-                <figure className="about-photo"><CampaignImage photo={images.about} /></figure>
                 <div className="prose">
                   <p className="eyebrow">About the Competition</p>
                   <h2 id="about-heading">Celebrating the Art of Margazhi</h2>
                   <p>Margazhi is a season that celebrates tradition, creativity and the beautiful art of Kolam. RIO Children&apos;s Hospital invites women to showcase their artistic talent through original handmade Kolam designs.</p>
                   <p>Through this three-week competition, participants can share their creativity and receive recognition for their artistic work.</p>
                 </div>
+                <figure className="about-photo"><CampaignImage photo={images.about} /></figure>
               </section>
               <section className="eligibility" aria-labelledby="eligibility-heading">
                 <h2 id="eligibility-heading">Who Can Participate?</h2>
-                <ul className="detail-list">
-                  <li>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</li>
-                  <li>Enter up to {competition.weeklyEntries} Kolams per participant each week.</li>
-                  <li>Make each Kolam by hand using your own original design.</li>
-                  <li>Include two clear photographs with each entry.</li>
+                <ul className="eligibility-cards" role="list">
+                  <li><p>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</p></li>
+                  <li><p>Enter up to {competition.weeklyEntries} Kolams per participant each week.</p></li>
+                  <li><p>Make each Kolam by hand using your own original design.</p></li>
+                  <li><p>Include two clear photographs with each entry.</p></li>
                 </ul>
               </section>
             </div>
           </div>
 
           <section className="band participation-band" id="participate" aria-labelledby="steps-heading">
-            <div className="shell">
-              <div className="section-heading">
-                <h2 id="steps-heading">Four Simple Steps to Participate</h2>
-                <RegisterLink />
-              </div>
+            <div className="shell section-heading">
+              <h2 id="steps-heading">Four Simple Steps to Participate</h2>
               <ol className="steps">
                 {steps.map(([title, body], index) => (
-                  <li key={title}><span aria-hidden="true">{index + 1}</span><div><h3>{title}</h3><p>{body}</p></div></li>
+                  <li key={title}><LandingIcon name={stepIcons[index]} /><h3>{title}</h3><p>{body}</p></li>
                 ))}
               </ol>
+              <RegisterLink />
             </div>
           </section>
 
-          <div className="band">
-            <div className="shell paired-grid">
-              <section aria-labelledby="photos-heading" className="guide-section">
+          <section className="band guide-section" aria-labelledby="photos-heading">
+            <div className="shell">
                 <h2 id="photos-heading">Two Photographs. One Valid Entry.</h2>
                 <div className="photo-guide">
                   {photoGuidelines.map((guide, index) => (
                     <article key={guide.title}>
                       <h3>Photograph {index + 1} · {guide.title}</h3>
-                      {photoExamples[index] ? (
-                        <CampaignImage photo={photoExamples[index]} variant="example-image" />
-                      ) : (
-                        <div className="example-space">
-                          <p>{guide.example}</p><span>Example photograph coming soon</span>
-                        </div>
-                      )}
-                      <ul className="detail-list">{guide.points.map((point) => <li key={point}>{point}</li>)}</ul>
+                      <div className="photo-example">
+                        <figure>
+                          <div className="example-frame">
+                            <CampaignImage photo={photoExamples[index]} />
+                          </div>
+                          <figcaption>Demonstration example</figcaption>
+                        </figure>
+                        <ul className="detail-list">{guide.points.map((point) => <li key={point}>{point}</li>)}</ul>
+                      </div>
                     </article>
                   ))}
                 </div>
                 <p className="notice">{competition.notice}</p>
-              </section>
-              <section id="rules" aria-labelledby="rules-heading" className="rules-section">
-                <h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
-                <ul className="detail-list">{rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
-                <p>Detailed terms and prize collection instructions will be shared once available.</p>
-              </section>
-            </div>
-          </div>
-
-          <section className="band schedule-band" aria-labelledby="schedule-heading">
-            <div className="shell schedule-grid">
-              <div>
-                <h2 id="schedule-heading">Three Weeks of Creativity</h2>
-                <p>Participate every week and stand a chance to be recognized for your creativity.</p>
-              </div>
-              <div>
-                <ol className="schedule">{weeks.map((week) => <li key={week}>{week}</li>)}</ol>
-                <p>Starts {competition.startDate}. Weekly results will be published after review. Prize distribution is planned for Saturdays.</p>
-              </div>
-              <p className="schedule-note">{competition.scheduleNote}</p>
             </div>
           </section>
 
-          <div className="band results-band">
-            <div className="shell paired-grid">
-              <section className="prize-section" aria-labelledby="prizes-heading">
+          <div className="band schedule-band">
+            <div className="shell">
+              <div className="schedule-grid">
+                <section className="schedule-section" aria-labelledby="schedule-heading">
+                  <h2 id="schedule-heading">Three Weeks of Creativity</h2>
+                  <p>Participate every week and stand a chance to be recognized for your creativity.</p>
+                  <ol className="schedule">{weeks.map((week) => <li key={week}>{week}</li>)}</ol>
+                  <p>Starts {competition.startDate}. Weekly results will be published after review. Prize distribution is planned for Saturdays.</p>
+                  <p className="schedule-note">{competition.scheduleNote}</p>
+                </section>
+                <section className="rules-section" id="rules" aria-labelledby="rules-heading">
+                  <h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
+                  <p className="rules-note">Detailed terms and prize collection instructions will be shared once available.</p>
+                  <ul className="rules-list" role="list">{rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <section className="band prize-section" aria-labelledby="prizes-heading">
+            <div className="shell">
                 <h2 id="prizes-heading">Your Creativity Deserves Recognition</h2>
                 <p>Weekly winners will receive recognition. Prize details will be shared once confirmed.</p>
                 <ol className="prizes">
-                  {prizes.map(({ label, photo, description }) => (
+                  {prizes.map(({ label, photo, description }, index) => (
                     <li key={label}>
+                      <span className="prize-medal" aria-hidden="true">{index + 1}</span>
                       {photo && <CampaignImage photo={photo} variant="prize-image" />}
                       <h3>{label}</h3>
                       <p>{description ?? competition.prizeNote}</p>
                     </li>
                   ))}
                 </ol>
-              </section>
+            </div>
+          </section>
+
+          <div className="band winners-band">
+            <div className="shell">
               <WeeklyWinners />
             </div>
           </div>
@@ -200,6 +222,7 @@ export default function Home() {
           <section className="band faq-band" aria-labelledby="faq-heading">
             <div className="shell faq-grid">
               <h2 id="faq-heading">Frequently Asked Questions</h2>
+              <figure className="faq-photo"><CampaignImage photo={images.faqArtwork} /></figure>
               <div className="faq-list">
                 {faqs.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
               </div>
@@ -207,13 +230,20 @@ export default function Home() {
           </section>
 
           <section className="band closing-band" aria-labelledby="cta-heading">
-            <div className="shell registration-grid closing-grid">
-              <div className="closing-story prose">
-                <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
-                <p>Celebrate tradition, share your talent and become part of the RIO {campaignName}.</p>
-                <figure className="cta-photo"><CampaignImage photo={images.cta} /></figure>
+            <div className="shell">
+              <div className="closing-grid">
+                <div className="closing-story prose">
+                  <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
+                  <p>Celebrate tradition, share your talent and become part of the RIO {campaignName}.</p>
+                  <ul className="closing-highlights" role="list">
+                    <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
+                    <li><LandingIcon name="photo" />Up to {competition.weeklyEntries} Kolams per participant each week</li>
+                    <li><LandingIcon name="calendar" />{competition.rounds} weeks of competition</li>
+                    <li><LandingIcon name="prize" />Weekly winner recognition</li>
+                  </ul>
+                </div>
+                <div className="closing-form"><Registration id="registration" /><ParticipantUpdates /></div>
               </div>
-              <div><Registration id="registration" /><ParticipantUpdates /></div>
             </div>
           </section>
         </main>

@@ -22,7 +22,6 @@ export type CampaignPhoto = CampaignAsset & { width: number; height: number };
 type Prize = { label: string; photo?: CampaignPhoto; description?: string };
 
 export const prizes: readonly Prize[] = [{ label: "First Prize" }, { label: "Second Prize" }, { label: "Third Prize" }];
-export const photoExamples: Partial<Record<number, CampaignPhoto>> = {};
 
 export const navigation = [
   ["About", "#about"],
@@ -105,6 +104,10 @@ export const approvedSponsor: Sponsor | undefined = undefined;
 export const images = {
   logo: "/images/rio-hospital-logo.png",
   heroArtwork: { src: "/images/margazhi-courtyard.webp", width: 1672, height: 941 },
+  faqArtwork: {
+    src: "/images/faq-kolam-lamp.webp", width: 1200, height: 800,
+    alt: "White Kolam with pink petals on dark courtyard stone beside a lit brass lamp",
+  },
   about: {
     src: "/images/drawing-kolam.webp", width: 1200, height: 900,
     alt: "Women on the ground drawing a Kolam in Mylapore",
@@ -121,10 +124,17 @@ export const images = {
   },
 };
 
+export const photoExamples: readonly CampaignPhoto[] = [
+  { src: "/images/kolam-demonstration.webp", width: 1200, height: 900,
+    alt: "A complete white Kolam with the example name Anu written in white powder below it" },
+  { src: "/images/kolam-with-participant-demonstration.webp", width: 1200, height: 900,
+    alt: "A woman in a teal sari standing beside the same completed white Kolam" },
+];
+
 export const pendingConfirmations = [
   "Round deadlines and announcement times", "Prize details, photographs and collection ID",
   "Pothys sponsorship and official logo", "Chairman-approved theme and creative assets",
-  "Previous competition photographs and winners", "Matched photograph examples",
+  "Previous competition photographs and winners",
   "Dedicated contact number and WhatsApp", "Terms, applicable privacy policy and final language",
   "Social media rules and upload restrictions", "Certificate templates and eligibility", "Returning verification method",
 ];
