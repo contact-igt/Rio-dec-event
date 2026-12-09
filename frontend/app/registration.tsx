@@ -201,7 +201,7 @@ function PhotoInput({
 
   return (
     <div className="upload">
-      <label htmlFor={id}>Photograph {index + 1} · {guide.title}{required && <RequiredMark />}</label>
+      <label htmlFor={id}>{guide.title}{required && <RequiredMark />}</label>
       <span className="sr-only" id={`${id}-hint`}>{guide.summary}</span>
       <div className="file-picker">
         <span className="file-button" aria-hidden="true">{selection?.file ? "Replace" : "Choose file"}</span>
@@ -241,6 +241,37 @@ async function readJsonSafely(response: Response) {
   } catch {
     return undefined;
   }
+}
+
+async function uploadTarget(): Promise<{ url: string; headers: Record<string, string>; credentials: RequestCredentials }> {
+  const path = "/api/private-test/submissions";
+  if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return { url: path, headers: {}, credentials: "same-origin" as const };
+  const status = await fetch("/api/private-test/status", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  const payload = await readJsonSafely(status);
+  if (!status.ok || typeof payload?.uploadOrigin !== "string" || typeof payload.uploadTicket !== "string") {
+    throw new Error("Demo upload authorization unavailable");
+  }
+  const origin = new URL(payload.uploadOrigin);
+  if (origin.protocol !== "https:" || origin.origin !== payload.uploadOrigin) throw new Error("Invalid demo upload origin");
+  return { url: origin.origin + path, headers: { "X-RIO-Demo-Ticket": payload.uploadTicket }, credentials: "omit" as const };
+}
+
+const checkRetry = "Could not verify this photo. Retry or choose a clearer Person with Kolam photo.";
+
+async function checkSelectedPhotos(main: File | undefined, person: File, signal: AbortSignal) {
+  if (main) {
+    const [first, second] = await Promise.all([main, person].map(async file =>
+      new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))));
+    if (first.every((byte, index) => byte === second[index])) return "Choose two different photos.";
+  }
+  const target = await uploadTarget();
+  const response = await fetch(target.url + "?check=person", {
+    method: "POST", headers: { ...target.headers, "Content-Type": person.type }, credentials: target.credentials,
+    redirect: "error", body: person, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  });
+  if (response.status === 204) return "";
+  const result = await readJsonSafely(response);
+  return result?.code === "PERSON_NOT_DETECTED" ? "No person detected. Please upload a photo of yourself with your Kolam." : checkRetry;
 }
 
 export function Registration({ id }: { id: "registration" }) {
@@ -294,6 +325,22 @@ export function Registration({ id }: { id: "registration" }) {
   const exhausted = workflow && verifiedMember?.remaining === 0;
   const needsProfile = !registeredParticipantId && (!workflow || !isReturning);
   const [kolam, verification] = draft.photos;
+  const mainFile = kolam?.error ? undefined : kolam?.file;
+  const personFile = verification?.error ? undefined : verification?.file;
+  const [photoAttempt, retryPhoto] = useState(0);
+  const [photoCheck, setPhotoCheck] = useState<{ main?: File; person: File; attempt: number; error: string }>();
+  const currentPhotoCheck = photoCheck && photoCheck.main === mainFile && photoCheck.person === personFile && photoCheck.attempt === photoAttempt
+    ? photoCheck : undefined;
+  const checkingPhoto = Boolean(privateSubmission && personFile && !currentPhotoCheck);
+  useEffect(() => {
+    if (!privateSubmission || !personFile) return;
+    const controller = new AbortController();
+    void checkSelectedPhotos(mainFile, personFile, controller.signal).catch(() => checkRetry).then(error => {
+      if (!controller.signal.aborted) setPhotoCheck({ main: mainFile, person: personFile, attempt: photoAttempt, error });
+    });
+    return () => controller.abort();
+  }, [privateSubmission, mainFile, personFile, photoAttempt]);
+
 
   useEffect(() => {
     if (!privateTestBuild || registrationUrl) return;
@@ -491,27 +538,14 @@ export function Registration({ id }: { id: "registration" }) {
 
       let uploadResponse: Response;
       try {
-        let uploadUrl = "/api/private-test/submissions";
-        let uploadTicket: string | undefined;
-        const hosted = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
-        if (hosted) {
-          const status = await fetch("/api/private-test/status", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-          const payload = await readJsonSafely(status);
-          if (!status.ok || typeof payload?.uploadOrigin !== "string" || typeof payload.uploadTicket !== "string") {
-            throw new Error("Demo upload authorization unavailable");
-          }
-          const origin = new URL(payload.uploadOrigin);
-          if (origin.protocol !== "https:" || origin.origin !== payload.uploadOrigin) throw new Error("Invalid demo upload origin");
-          uploadUrl = `${origin.origin}${uploadUrl}`;
-          uploadTicket = payload.uploadTicket;
-        }
-        uploadResponse = await fetch(uploadUrl, {
+        const target = await uploadTarget();
+        uploadResponse = await fetch(target.url, {
           method: "POST",
-          credentials: hosted ? "omit" : "same-origin",
+          credentials: target.credentials,
           redirect: "error",
           headers: {
+            ...target.headers,
             "Idempotency-Key": idempotencyKey,
-            ...(uploadTicket ? { "X-RIO-Demo-Ticket": uploadTicket } : {}),
             ...(participantProof.current ? {
               "X-RIO-Participant-Code": participantProof.current.code,
               "X-RIO-Participant-Mobile": participantProof.current.mobile,
@@ -595,9 +629,9 @@ export function Registration({ id }: { id: "registration" }) {
       }
     }
     if (privateSubmission) {
-      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file) : kolam?.error ?? "Choose a photograph of your Kolam.";
+      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file) : kolam?.error ?? "Choose a Kolam Photo.";
       const verificationIssue = verification?.file ? privatePhotoIssue(verification.file)
-        : verification?.error ?? "Choose a photograph of you with your Kolam.";
+        : verification?.error ?? "Choose a Person with Kolam photo.";
       if (mainIssue) issues["photo-1"] = mainIssue;
       if (verificationIssue) issues["photo-2"] = verificationIssue;
       if (kolam?.file && verification?.file && kolam.file.size + verification.file.size > maximumCombinedPhotoBytes) {
@@ -609,6 +643,10 @@ export function Registration({ id }: { id: "registration" }) {
     if (workflow && !registeredParticipantId &&
         (activeLookupError || !verifiedMember || verifiedMember.remaining === null || (isReturning && !verifiedMember.publicId))) {
       setError(activeLookupError?.message ?? "Wait for the competition week to be checked, then submit again.");
+      return;
+    }
+    if (privateSubmission && (!currentPhotoCheck || currentPhotoCheck.error)) {
+      setError(currentPhotoCheck?.error || "Wait for the photo check to finish.");
       return;
     }
     if (local) await submitLocalRegistration(profile);
@@ -632,22 +670,22 @@ export function Registration({ id }: { id: "registration" }) {
   if (privateSubmission && publicId && submissionId) {
     return (
       <section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
-        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Your entry was submitted!" : "Thank you for registering!"}</h2>
-        <p>Both photographs were submitted successfully{receipt ? ` for Week ${receipt.week}` : ""}.</p>
+        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Entry submitted successfully!" : "Thank you for registering!"}</h2>
+        <p>Your entry has been submitted successfully.</p>
         <dl className="registration-reference">
           <dt>Registration ID</dt>
           <dd>{publicId}</dd>
           <dt>Submission ID</dt>
           <dd>{submissionId}</dd>
         </dl>
-        <p>Please keep both references for future use.</p>
-        {receipt && <p><strong>Remaining chances in Week {receipt.week}: {receipt.remaining}</strong></p>}
-        {workflow && issuedCode && <div className="registration-reference">
-          <p><strong>Your private returning code</strong></p>
-          <p>Save this code securely. You need it with your mobile number for another entry.</p>
-          <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
+        {receipt && <p>Remaining entries this week: {receipt.remaining}</p>}
+        {workflow && (issuedCode || returningCode) && <div className="registration-reference">
+          <strong>Private Returning Code</strong>
+          <p><code style={{ overflowWrap: "anywhere" }}>{issuedCode || returningCode.trim()}</code></p>
         </div>}
-        {workflow && <button type="button" className="button secondary" onClick={() => {
+        <p>{workflow ? "Save your Registration ID, Submission ID and Returning Code for future entries."
+          : "Save your Registration ID and Submission ID."}</p>
+        {workflow && (receipt?.remaining ?? 0) > 0 && <button type="button" className="button secondary" onClick={() => {
           if (!returning) toggleMode();
           if (participantProof.current) setReturningCode(participantProof.current.code);
           setMember(undefined);
@@ -664,6 +702,13 @@ export function Registration({ id }: { id: "registration" }) {
       </section>
     );
   }
+
+  if (submitting) return (
+    <section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
+      <h2 id={headingId}>Submitting…</h2>
+      <p role="status">{submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"}</p>
+    </section>
+  );
 
   const awaitingPhotoRetry = Boolean(privateSubmission && registeredParticipantId && !submissionId);
   const submitLabel = local
@@ -706,7 +751,7 @@ export function Registration({ id }: { id: "registration" }) {
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
         {workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
-          <p className="form-status" role="status">Enter your private returning code to check your remaining chances.</p>
+          <p className="form-status" role="status">Enter your code to check your weekly allowance.</p>
         )}
         {workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
           {verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
@@ -719,7 +764,7 @@ export function Registration({ id }: { id: "registration" }) {
               <dd>{registeredParticipantId}</dd>
             </dl>
             <p className="registration-partial-note">
-              Your participant registration is saved. Complete or retry your photograph upload below without registering again.
+              Registration saved. Retry your photo upload below.
             </p>
             {workflow && issuedCode && <p className="registration-partial-note">
               Save your private returning code: <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
@@ -728,8 +773,10 @@ export function Registration({ id }: { id: "registration" }) {
         )}
         <div className="upload-list">
           <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
-          <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-2"]} />
+          <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
         </div>
+        {checkingPhoto && <p role="status" className="form-status">Checking photo...</p>}
+        {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
         {!awaitingPhotoRetry && (!workflow || !isReturning) && (
           <>
             <label className="terms">

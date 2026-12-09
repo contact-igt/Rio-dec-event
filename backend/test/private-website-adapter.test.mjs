@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
@@ -13,9 +14,11 @@ import sharp from "sharp";
 import express from "express";
 import { boundedPhotoUpload } from "../src/bounded-photo-upload.ts";
 import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
-import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
+import { privatePhotoRoutes, requirePerson } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
 import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
+import { createAdminApp } from "../src/admin-server.ts";
+import { createAdminAccount } from "../src/admin-auth.ts";
 import { participantResults } from "../src/participant-results.ts";
 import {
   createPrivateWebsiteAdapterApp,
@@ -315,7 +318,7 @@ test("adapter enforces same-origin security, keeps tokens server-side, and suppo
     mockParticipants,
     { token, fixtures: new Set([fixture.whatsapp, "+12025550101"]), expiresAt },
     () => Date.now(),
-    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now }),
+    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now, personDetector: async () => "present" }),
   );
   const upstream = await listen(t, upstreamApp);
 
@@ -590,7 +593,7 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     prisma.participant,
     access,
     Date.now,
-    privatePhotoRoutes(submissions, { ...access, roundId, origin: upstreamOrigin, now: Date.now }),
+    privatePhotoRoutes(submissions, { ...access, roundId, origin: upstreamOrigin, now: Date.now, personDetector: async () => "present" }),
   );
   const backend = await listen(t, backendApp);
 
@@ -628,7 +631,7 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     headers: { Origin: local.origin, "Idempotency-Key": retryKey },
     body: makeForm(),
   });
-  assert.equal(firstAttempt.status, 503);
+  assert.equal(firstAttempt.status, 503, await firstAttempt.clone().text());
   assert.equal(objects.size, 1);
 
   const retryAttempt = await fetch(`${local.origin}/api/private-test/submissions`, {
@@ -669,13 +672,19 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const clock = () => instant;
     const openRound = privateCompetitionRound(prisma, [roundId, roundTwo, roundThree], (id) =>
       createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true, scheduled: true }), clock, true);
-    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true, privateMemberLookup: true });
+    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true, privateMemberLookup: true, personDetector: async () => "present" });
     await admin.query(await readFile(new URL("../prisma/migrations/20261205010000_judging/migration.sql", import.meta.url), "utf8"));
     await admin.query(await readFile(new URL("../prisma/migrations/20261207000000_weighted_judge_score_precision/migration.sql", import.meta.url), "utf8"));
     await admin.query(await readFile(new URL("../prisma/migrations/20261207010000_weekly_publication/migration.sql", import.meta.url), "utf8"));
     await admin.query(await readFile(new URL("../prisma/migrations/20261207020000_demo_recovery_and_score_review/migration.sql", import.meta.url), "utf8"));
     await admin.query(await readFile(new URL("../prisma/migrations/20261207030000_demo_review_safeguards/migration.sql", import.meta.url), "utf8"));
-    await admin.query("GRANT SELECT ON public.published_weekly_results TO rio_private_photo_test");
+    await admin.query(await readFile(new URL("../prisma/migrations/20261209000000_photo_match_review/migration.sql", import.meta.url), "utf8"));
+    await admin.query(`GRANT SELECT ON public.published_weekly_results TO ${role};
+      GRANT SELECT (sha256,perceptual_hash,filename_hash), UPDATE (filename_hash) ON public.submission_images TO ${role};
+      GRANT SELECT (photo_check_status), UPDATE (photo_check_status) ON public.submissions TO ${role};
+      GRANT SELECT, INSERT, UPDATE ON public.photo_matches TO ${role};
+      GRANT EXECUTE ON FUNCTION public.check_submission_photos(uuid) TO ${role}`);
+
     await admin.query("GRANT INSERT (sha256,perceptual_hash) ON public.submission_images TO rio_private_photo_test");
     const workflowBackend = await listen(memberTest, createPrivateRegistrationApp(
       prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes, participantResults(prisma, true)));
@@ -787,6 +796,76 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     assert.ok((await admin.query("SELECT 1 FROM public.submission_images WHERE length(sha256)=64 AND length(perceptual_hash)=16")).rowCount >= 6);
     instant = boundary + 120_000;
     assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 3 });
+    const third = await submit(member.returningCode);
+    assert.equal(third.status, 201);
+    assert.equal((await third.json()).submissionId, `${member.publicId}-W3-01`);
+    const evidence = await admin.query(`SELECT m.*,a.kind=b.kind AS "sameKind",
+      sa.round_id<>sb.round_id AS "crossWeek"
+      FROM public.photo_matches m JOIN public.submission_images a ON a.id=m.first_image_id
+      JOIN public.submission_images b ON b.id=m.second_image_id
+      JOIN public.submissions sa ON a.submission_id=sa.id JOIN public.submissions sb ON b.submission_id=sb.id`);
+    assert.ok(evidence.rows.some(match => match.crossWeek && match.exact && match.sameKind));
+    assert.ok(evidence.rows.some(match => match.filename && !match.exact));
+    const completed = (await admin.query("SELECT id FROM public.submissions WHERE photo_check_status='COMPLETE' LIMIT 1")).rows[0];
+    await admin.query("SELECT public.check_submission_photos($1)", [completed.id]);
+    assert.equal((await admin.query("SELECT count(*)::int AS total FROM public.photo_matches")).rows[0].total, evidence.rowCount);
+
+    const reviewDb = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_test_owner" }) });
+    memberTest.after(() => reviewDb.$disconnect());
+    const origin = "http://127.0.0.1:3001";
+    const password = randomBytes(24).toString("hex");
+    const account = await createAdminAccount("admin@example.invalid", password);
+    const review = await listen(memberTest, createAdminApp({ db: reviewDb, judging: reviewDb, origin, account,
+      demoDeadline: Date.now() + 600_000, reviewSafeguards: true, resultsPolicy: { count: 1, repeatWinners: "allow", publish: true, certificates: "winners" } }));
+    let cookie;
+    async function staff(path, body) {
+      return fetch(review.origin + "/api/admin" + path, {
+        headers: { origin, cookie: cookie ?? "", "Content-Type": "application/json" },
+        ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+      });
+    }
+    async function signIn(path, email) {
+      const response = await staff(path, { email, password });
+      assert.equal(response.status, 200);
+      return response.headers.get("set-cookie").split(";")[0];
+    }
+    const adminCookie = await signIn("/auth/login", account.email);
+    cookie = adminCookie;
+    const judgeEmail = "judge@example.invalid";
+    const judge = await (await staff("/judges", { name: "Fixture Judge", email: judgeEmail, password, confirmPassword: password, active: true })).json();
+    const entryPath = week => "/judging/entries/" + member.publicId + "-W" + week + "-01";
+    for (const week of [1, 2, 3]) assert.equal((await staff("/judging/weeks/" + week, { judgeIds: [judge.id] })).status, 204);
+    assert.equal((await staff(entryPath(1) + "/correction", {})).status, 403);
+    const mark = (points, version) => ({ scale: "weighted-tenths-v1", marks: Object.fromEntries(
+      ["creativity","precision","symmetry","skill","appeal"].map(key=>[key,points])), comments: "", finalize: true, version,
+      reason: "Reviewed the image again" });
+    assert.equal((await staff(entryPath(1), mark(80, 0))).status, 403);
+    cookie = undefined;
+    cookie = await signIn("/auth/judge-login", judgeEmail);
+    const judgeCookie = cookie;
+    for (const week of [1, 2, 3]) {
+      assert.equal((await staff(entryPath(week), mark(80, 0))).status, 200);
+      assert.equal((await staff(entryPath(week), mark(90, 1))).status, 200);
+      assert.equal((await staff(entryPath(week), mark(70, 1))).status, 409);
+      const read = await (await staff(entryPath(week))).json();
+      assert.equal(read.mine.total, 9);
+      assert.equal(read.canEditFinalized, true);
+    }
+    const detailPath = "/submissions/" + member.publicId + "-W2-01";
+    const judgeDetail = await (await staff(detailPath)).json();
+    cookie = adminCookie;
+    const adminDetail = await (await staff(detailPath)).json();
+    assert.deepEqual(judgeDetail.photoMatches, adminDetail.photoMatches);
+    assert.ok(judgeDetail.photoMatches.some(match => match.week !== 2 && match.exact));
+    assert.ok((await admin.query("SELECT 1 FROM public.judge_score_revisions WHERE reason IS NOT NULL")).rowCount >= 3);
+
+    const snapshot = [{ submissionId: member.publicId + "-W3-01", participantId: member.publicId, rank: 1 }];
+    await admin.query(`INSERT INTO public.weekly_publications (round_id,version,state,winners,resolution,approved_by,published_at)
+      VALUES ($1,1,'PUBLISHED',$2::jsonb,'','admin@example.invalid',now())`, [roundThree, JSON.stringify(snapshot)]);
+    cookie = judgeCookie;
+    assert.equal((await staff(entryPath(3), mark(75, 2))).status, 200);
+    assert.deepEqual((await admin.query("SELECT winners FROM public.published_weekly_results WHERE round_id=$1", [roundThree])).rows[0].winners, snapshot);
+    assert.equal((await admin.query("SELECT state FROM public.weekly_publication_amendments WHERE round_id=$1", [roundThree])).rows[0].state, "DRAFT");
     await admin.query("UPDATE public.rounds SET status='CLOSED' WHERE id=$1", [roundThree]);
     assert.equal((await json("member-status", { whatsapp: phone, returningCode: member.returningCode })).status, 409);
   });
@@ -855,7 +934,7 @@ test("adapter works with flexible demo mode for varied fictional participant det
     mockParticipants,
     { token, fixtures: new Set(), expiresAt, flexibleSynthetic: true },
     () => Date.now(),
-    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now }),
+    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now, personDetector: async () => "present" }),
   );
   const upstream = await listen(t, upstreamApp);
 
@@ -921,4 +1000,45 @@ test("adapter works with flexible demo mode for varied fictional participant det
   const third = await submitWith(png3);
   assert.equal(third.status, 409);
   assert.equal((await third.json()).code, "WEEKLY_LIMIT_REACHED");
+});
+
+test("real person validation rejects bypassed and identical uploads before storage", async (t) => {
+  const demoPhoto = name => sharp(fileURLToPath(new URL("../../frontend/public/images/" + name, import.meta.url))).jpeg().toBuffer();
+  const kolam = await demoPhoto("kolam-demonstration.webp");
+  const person = await demoPhoto("kolam-with-participant-demonstration.webp");
+  const roundId = randomUUID();
+  const origin = "http://127.0.0.1:4401";
+  const expiresAt = Date.now() + 600_000;
+  let submissions = 0;
+  const service = { checkParticipant: async () => {}, submit: async () => {
+    submissions++;
+    return { created: true, publicId: "fixture" };
+  } };
+  const api = await listen(t, createPrivateRegistrationApp(undefined,
+    { token, fixtures: new Set(), expiresAt }, Date.now, privatePhotoRoutes(service, { token, expiresAt, origin, now: Date.now, roundId })));
+  const headers = { Origin: origin, Authorization: `Bearer ${token}` };
+  const check = (body, supplied = headers) => fetch(api.origin + "/api/private-photo-submissions/check-person", {
+    method: "POST", headers: { ...supplied, "Content-Type": "image/jpeg" }, body,
+  });
+  assert.equal((await check(person, { Origin: origin })).status, 401);
+  assert.equal((await check(person)).status, 204);
+  assert.equal((await (await check(kolam)).json()).code, "PERSON_NOT_DETECTED");
+  const grant = await fetch(api.origin + "/api/private-photo-submissions/grants", {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ publicId: "RIO001" }),
+  });
+  const { uploadGrant } = await grant.json();
+  const submit = (first, second) => {
+    const body = new FormData();
+    body.set("kolam", new Blob([first], { type: "image/jpeg" }), "main.jpg");
+    body.set("verification", new Blob([second], { type: "image/jpeg" }), "person.jpg");
+    return fetch(api.origin + "/api/private-photo-submissions", { method: "POST", body,
+      headers: { ...headers, "Idempotency-Key": randomUUID(), "X-RIO-Upload-Grant": uploadGrant } });
+  };
+  assert.equal((await (await submit(person, kolam)).json()).code, "PERSON_NOT_DETECTED");
+  assert.equal((await (await submit(kolam, kolam)).json()).code, "IDENTICAL_PHOTOS");
+  assert.equal(submissions, 0);
+  assert.equal((await submit(kolam, person)).status, 201);
+  assert.equal(submissions, 1);
+  await assert.rejects(requirePerson(Buffer.alloc(0), async () => "uncertain"), { code: "PERSON_CHECK_INCONCLUSIVE" });
+  await assert.rejects(requirePerson(Buffer.alloc(0), async () => { throw Error("fixture failure"); }), { code: "PERSON_CHECK_UNAVAILABLE" });
 });

@@ -2,6 +2,7 @@
 
 import { ArrowRight, CalendarDays, CheckCircle2, Clock3, Images, Users } from "lucide-react";
 import Link from "next/link";
+import { ReturningCodeRequests } from "../../../components/returning-code-requests";
 import { DataState, useAdminData } from "../../../components/live";
 import { EmptyState, PageHeading, Status } from "../../../components/ui";
 import { dateTime, shortDate, type Dashboard } from "../../../lib/api";
@@ -20,6 +21,7 @@ export default function DashboardPage() {
     <PageHeading title="Competition overview" action={<button className="button button--secondary" onClick={refresh}>Refresh dashboard</button>}>
       Track registrations and completed submissions.
     </PageHeading>
+    <ReturningCodeRequests />
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <div className="stats">{totals.map(({ label, count, icon: Icon, tone }) => <section key={label} className="stat panel">
         <div className={`stat-icon stat-icon--${tone}`}><Icon size={21} aria-hidden /></div>

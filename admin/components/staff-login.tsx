@@ -70,6 +70,6 @@ export function StaffLogin({ judge = false }: { judge?: boolean }) {
         <PhotoCredits />
       </div>
     </section>
-    <div className="login-photo"><Image src={imageCredits[1].src} alt={imageCredits[1].alt} fill sizes="(max-width: 840px) 0vw, 45vw" priority /></div>
+    <div className="login-photo"><Image src={imageCredits[0].src} alt={imageCredits[0].alt} fill sizes="(max-width: 840px) 0vw, 45vw" priority /></div>
   </main>;
 }

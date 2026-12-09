@@ -1,7 +1,7 @@
 import express, { type RequestHandler } from "express";
 
-export function boundedPhotoUpload(limit: string | number, handler: RequestHandler): RequestHandler {
-  const read = express.raw({ type: "multipart/form-data", limit, inflate: false });
+export function boundedPhotoUpload(limit: string | number, handler: RequestHandler, type: string | string[] = "multipart/form-data"): RequestHandler {
+  const read = express.raw({ type, limit, inflate: false });
   let active = 0;
   return (request, response, next) => {
     if (response.destroyed) return;

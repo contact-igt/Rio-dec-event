@@ -66,7 +66,9 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
     const rows = await db.$queryRaw`SELECT r.id,p.public_id AS "publicId",r.requested_at AS "requestedAt",
       r.resolved_at AS "resolvedAt",r.resolved_by AS "resolvedBy" FROM public.returning_code_requests r
       JOIN public.participants p ON p.id=r.participant_id ORDER BY (r.resolved_at IS NOT NULL), r.requested_at DESC LIMIT 100`;
-    response.json({ rows });
+    const [count] = await db.$queryRaw<{ pending: number }[]>`SELECT count(*)::int AS pending
+      FROM public.returning_code_requests WHERE resolved_at IS NULL`;
+    response.json({ rows, pending: count.pending });
   });
   router.post("/recovery/:id", json({ limit: "2kb", inflate: false }), async (request, response) => {
     const actor = (response.locals.staff as StaffIdentity).email;

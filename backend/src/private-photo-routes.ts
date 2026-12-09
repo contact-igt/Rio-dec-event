@@ -7,6 +7,7 @@ import { normalizePrivateDemoMobile } from "./registration.js";
 import type { SubmissionPhoto } from "./private-photo-storage.js";
 import { isParticipantId } from "./participant-id.js";
 import { boundedPhotoUpload } from "./bounded-photo-upload.js";
+import { detectPerson } from "./person-photo.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const maximumFileBytes = 5 * 1024 * 1024;
@@ -16,7 +17,14 @@ const names = { kolam: "MAIN", verification: "VERIFICATION" } as const;
 const jpegSignature = Buffer.from([0xff, 0xd8, 0xff]);
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-type RawPhoto = { kind: SubmissionPhoto["kind"]; mimeType: string; body: Buffer };
+type RawPhoto = { kind: SubmissionPhoto["kind"]; mimeType: string; body: Buffer; filename?: string };
+
+function filenameFingerprint(filename: string | undefined) {
+  const stem = filename?.split(/[/\\]/).pop()?.normalize("NFKC").toLowerCase()
+    .replace(/\.[^.]+$/, "").replace(/(?:\s*\(\d+\)|[-_\s]+copy(?:[-_\s]*\d+)?)$/, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+  return stem && stem.length >= 5 ? createHash("sha256").update(stem).digest("hex") : undefined;
+}
 
 function readPhotoParts(body: Buffer, contentType: string): Promise<RawPhoto[]> {
   return new Promise((resolve, reject) => {
@@ -40,7 +48,7 @@ function readPhotoParts(body: Buffer, contentType: string): Promise<RawPhoto[]> 
         const chunks: Buffer[] = [];
         file.on("limit", () => reject(new PrivatePhotoError(413, "PHOTO_TOO_LARGE")));
         file.on("data", (chunk: Buffer) => chunks.push(chunk));
-        file.on("end", () => photos.push({ kind: names[name], mimeType: info.mimeType, body: Buffer.concat(chunks) }));
+        file.on("end", () => photos.push({ kind: names[name], mimeType: info.mimeType, body: Buffer.concat(chunks), filename: info.filename }));
       });
       for (const event of ["error", "fieldsLimit", "filesLimit", "partsLimit"]) parser.on(event, invalid);
       parser.on("close", () => photos.length === 2 ? resolve(photos) : invalid());
@@ -79,7 +87,19 @@ async function decodePhoto(photo: RawPhoto): Promise<SubmissionPhoto> {
   }
   if (body.length > maximumFileBytes) throw new PrivatePhotoError(413, "PHOTO_TOO_LARGE");
   return { kind: photo.kind, contentType: `image/${format}`, body,
-    sha256: createHash("sha256").update(body).digest("hex"), perceptualHash };
+    sha256: createHash("sha256").update(body).digest("hex"), perceptualHash, filenameHash: filenameFingerprint(photo.filename) };
+}
+
+let activePersonChecks = 0;
+export async function requirePerson(body: Buffer, detector = detectPerson) {
+  if (activePersonChecks >= 2) throw new PrivatePhotoError(429, "PHOTO_UPLOAD_BUSY");
+  activePersonChecks++;
+  let result: Awaited<ReturnType<typeof detectPerson>>;
+  try { result = await detector(body); }
+  catch { throw new PrivatePhotoError(503, "PERSON_CHECK_UNAVAILABLE"); }
+  finally { activePersonChecks--; }
+  if (result === "absent") throw new PrivatePhotoError(422, "PERSON_NOT_DETECTED");
+  if (result !== "present") throw new PrivatePhotoError(422, "PERSON_CHECK_INCONCLUSIVE");
 }
 
 function privateUploadGrant(token: string, expiresAt: number, now: () => number) {
@@ -107,11 +127,12 @@ function privateUploadGrant(token: string, expiresAt: number, now: () => number)
 
 export function privatePhotoRoutes(
   submissions: ReturnType<typeof createPrivatePhotoSubmissions> | undefined,
-  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false }: {
+  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false, personDetector = detectPerson }: {
     token: string; roundId?: string; expiresAt: number; origin: string; now: () => number;
     openRound?: () => Promise<{ id: string; number: number; closesAtMs?: number; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
     indianMobiles?: boolean;
     privateMemberLookup?: boolean;
+    personDetector?: typeof detectPerson;
   },
 ) {
   const router = express.Router();
@@ -148,6 +169,15 @@ export function privatePhotoRoutes(
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
     response.json({ uploadGrant: grant.issue(publicId, round.id, round.closesAtMs) });
   });
+  router.post("/check-person", (request, _response, next) => {
+    if (!request.is(["image/jpeg", "image/png"])) throw new PrivatePhotoError(415, "PHOTO_TYPE_UNSUPPORTED");
+    next();
+  }, boundedPhotoUpload("5mb", async (request, response) => {
+    if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(422, "PHOTO_INVALID");
+    const photo = await decodePhoto({ kind: "VERIFICATION", mimeType: request.get("Content-Type")!, body: request.body });
+    await requirePerson(photo.body, personDetector);
+    response.sendStatus(204);
+  }, ["image/jpeg", "image/png"]));
   router.post("/", (request, _response, next) => {
     grant.verify(request.get("X-RIO-Upload-Grant"));
     if (!privatePhotoUuid.test(request.get("Idempotency-Key") ?? "")) {
@@ -161,6 +191,10 @@ export function privatePhotoRoutes(
     const parts = await readPhotoParts(request.body, request.get("Content-Type") ?? "");
     const photos = [];
     for (const part of parts) photos.push(await decodePhoto(part));
+    const main = photos.find(photo => photo.kind === "MAIN")!;
+    const person = photos.find(photo => photo.kind === "VERIFICATION")!;
+    if (main.sha256 === person.sha256) throw new PrivatePhotoError(422, "IDENTICAL_PHOTOS");
+    await requirePerson(person.body, personDetector);
     const { participantRef, roundId: authorizedRound, grantEndsAt } = grant.verify(request.get("X-RIO-Upload-Grant"));
     const round = await current();
     if (round.id !== authorizedRound) throw new PrivatePhotoError(409, "ROUND_CLOSED");

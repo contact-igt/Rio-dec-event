@@ -26,11 +26,11 @@ function parameters(request: Request, withRound = false, judge = false) {
       typeof limit !== "string" || !/^(?:[1-9]|[12]\d|30)$/.test(limit) ||
       typeof q !== "string" || q.length > 100 || /[\u0000-\u001f]/.test(q) ||
       (sort !== undefined && (!withRound || (sort !== "newest" && sort !== "oldest"))) ||
-      (round !== undefined && (!withRound || typeof round !== "string" || !/^[1-9]\d{0,8}$/.test(round))) ||
+      (round !== undefined && (!withRound || typeof round !== "string" || !/^(?:all|[1-9]\d{0,8})$/.test(round))) ||
       (review !== undefined && (!judge || (review !== "reviewed" && review !== "pending")))) {
     return undefined;
   }
-  return { page: Number(page), limit: Number(limit), q: q.trim(), round: round ? Number(round) : undefined, sort, review };
+  return { page: Number(page), limit: Number(limit), q: q.trim(), round: round && round !== "all" ? Number(round) : undefined, sort, review };
 }
 
 function scope(response: Response) {
@@ -42,11 +42,47 @@ function scope(response: Response) {
   return { judge, submissions, rounds, person };
 }
 
+function submissionFilters(access: ReturnType<typeof scope>, { q, round, review }: NonNullable<ReturnType<typeof parameters>>): Prisma.SubmissionWhereInput {
+  const reference = q ? submissionLookup(q) : undefined;
+  return {
+      ...access.submissions, ...(round ? { round: { number: round } } : {}),
+      ...(access.judge && review ? { id: review === "reviewed" ? { in: access.judge.finalized } : { notIn: access.judge.finalized } } : {}),
+      ...(q ? { OR: [
+        ...(reference ? [reference] : []),
+        { publicId: { contains: q, mode: "insensitive" } },
+        { participant: { name: { contains: q, mode: "insensitive" } } },
+        { participant: { publicId: { contains: q, mode: "insensitive" } } },
+      ] } : {}),
+    };
+}
+
 function missing(response: Response) { return response.status(404).json({ code: "NOT_FOUND" }); }
 function invalid(response: Response) { return response.status(400).json({ code: "INVALID_QUERY" }); }
 function activeWeek(rounds: { number: number; status: string; opensAt: Date; closesAt: Date }[], now = new Date()) {
   const open = rounds.filter(({ status, opensAt, closesAt }) => status === "OPEN" && opensAt <= now && now < closesAt);
   return open.length === 1 ? open[0].number : null;
+}
+
+async function readPhotoReview(db: PrismaClient, submissionId: string, allowedRounds?: string[]) {
+  const [status] = await db.$queryRaw<{ state: string }[]>`SELECT photo_check_status AS state
+    FROM public.submissions WHERE id=${submissionId}::uuid`;
+  const matches = await db.$queryRaw<{ participant: string; week: number; slot: number; kind: string; sourceKind: string; exact: boolean;
+    similar: boolean; filename: boolean; accessible: boolean }[]>`
+    SELECT p.public_id AS participant,r.number AS week,s.slot,other.kind::text,target.kind::text AS "sourceKind",
+      m.exact,m.perceptual AS "similar",m.filename,
+      (${allowedRounds === undefined} OR s.round_id::text=ANY(${allowedRounds ?? []}::text[])) AS accessible
+    FROM public.submission_images target
+    JOIN public.photo_matches m ON target.id IN (m.first_image_id,m.second_image_id)
+    JOIN public.submission_images other ON other.id=CASE WHEN target.id=m.first_image_id THEN m.second_image_id ELSE m.first_image_id END
+    JOIN public.submissions s ON s.id=other.submission_id AND s.status='SUBMITTED'
+    JOIN public.rounds r ON r.id=s.round_id
+    JOIN public.participants p ON p.id=s.participant_id
+    WHERE target.submission_id=${submissionId}::uuid
+    ORDER BY m.exact DESC,m.perceptual DESC,r.number DESC,other.id LIMIT 20`;
+  return { photoCheckStatus: status?.state ?? "PENDING", photoMatches: matches.flatMap(({ participant, slot, ...match }) => {
+    const entry = shortSubmissionId(participant, match.week, slot);
+    return entry ? [{ ...match, entry }] : [];
+  }) };
 }
 
 export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, scheduleClock?: () => number, reviewPhotos = false) {
@@ -138,19 +174,9 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const access = scope(response);
     const options = parameters(request, true, Boolean(access.judge));
     if (!options) return invalid(response);
-    const { page, limit, q, round, sort, review } = options;
-    const reference = q ? submissionLookup(q) : undefined;
+    const { page, limit, sort } = options;
     const direction = sort === "oldest" ? "asc" : "desc";
-    const where: Prisma.SubmissionWhereInput = {
-      ...access.submissions, ...(round ? { round: { number: round } } : {}),
-      ...(access.judge && review ? { id: review === "reviewed" ? { in: access.judge.finalized } : { notIn: access.judge.finalized } } : {}),
-      ...(q ? { OR: [
-        ...(reference ? [reference] : []),
-        { publicId: { contains: q, mode: "insensitive" } },
-        { participant: { name: { contains: q, mode: "insensitive" } } },
-        { participant: { publicId: { contains: q, mode: "insensitive" } } },
-      ] } : {}),
-    };
+    const where = submissionFilters(access, options);
     const { total, rows } = await db.$transaction(async (transaction) => {
       const total = await transaction.submission.count({ where });
       const rows = await transaction.submission.findMany({ where, select: { ...entrySelect, id: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
@@ -173,32 +199,28 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     if (!entry || !entry.submittedAt) return missing(response);
     const { id: rowId, roundId, ...record } = entry;
     const time = entry.submittedAt;
-    const neighbor = (previous: boolean) => db.submission.findFirst({
-      where: { ...completed, roundId, OR: [
-        { submittedAt: previous ? { gt: time } : { lt: time } },
-        { submittedAt: time, id: previous ? { gt: rowId } : { lt: rowId } },
-      ] },
-      orderBy: previous ? [{ submittedAt: "asc" }, { id: "asc" }] : [{ submittedAt: "desc" }, { id: "desc" }],
-      select: { publicId: true },
+    const options = parameters(request, true, Boolean(access.judge));
+    if (!options) return invalid(response);
+    const direction = options.sort === "oldest" ? "asc" : "desc";
+    const filters = submissionFilters(access, {
+      ...options, round: request.query.round === "all" ? undefined : entry.round.number,
     });
-    const [previous, next, matches] = await Promise.all([neighbor(true), neighbor(false), reviewPhotos && !access.judge
-      ? db.$queryRaw<{ entry: string; participant: string; slot: number; kind: string; exact: boolean; distance: number | null }[]>`
-        SELECT s.public_id AS entry,p.public_id AS participant,s.slot,other.kind::text,
-          coalesce(other.sha256=target.sha256,false) AS exact,
-          bit_count(('x'||other.perceptual_hash)::bit(64) # ('x'||target.perceptual_hash)::bit(64))::int AS distance
-        FROM public.submission_images target
-        JOIN public.submissions s ON s.round_id=${roundId}::uuid AND s.status='SUBMITTED' AND s.id<>target.submission_id
-        JOIN public.submission_images other ON other.submission_id=s.id AND other.kind=target.kind
-        JOIN public.participants p ON p.id=s.participant_id
-        WHERE target.submission_id=${rowId}::uuid AND (other.sha256=target.sha256 OR
-          (target.perceptual_hash NOT IN ('0000000000000000','ffffffffffffffff') AND
-           other.perceptual_hash NOT IN ('0000000000000000','ffffffffffffffff') AND
-           bit_count(('x'||other.perceptual_hash)::bit(64) # ('x'||target.perceptual_hash)::bit(64))<=5))
-        ORDER BY exact DESC,distance NULLS LAST,s.public_id,other.kind LIMIT 10`
+    const neighbor = async (previous: boolean) => {
+      const ascending = previous === (direction === "desc");
+      const candidate = await db.submission.findFirst({
+        where: { AND: [filters, { OR: [
+          { submittedAt: ascending ? { gt: time } : { lt: time } },
+          { submittedAt: time, id: ascending ? { gt: rowId } : { lt: rowId } },
+        ] }] },
+        orderBy: [{ submittedAt: ascending ? "asc" : "desc" }, { id: ascending ? "asc" : "desc" }],
+        select: { slot: true, participant: { select: { publicId: true } }, round: { select: { number: true } } },
+      });
+      return candidate ? shortSubmissionId(candidate.participant.publicId, candidate.round.number, candidate.slot) ?? null : null;
+    };
+    const [previous, next, photoReview] = await Promise.all([neighbor(true), neighbor(false), reviewPhotos
+      ? readPhotoReview(db, rowId, access.judge?.rounds)
       : undefined]);
-    return response.json({ ...withSubmissionId(record), previous: previous?.publicId ?? null, next: next?.publicId ?? null,
-      ...(matches ? { photoMatches: matches.map((match) => ({ ...match,
-        entry: shortSubmissionId(match.participant, record.round.number, match.slot) ?? match.entry })) } : {}) });
+    return response.json({ ...withSubmissionId(record), previous, next, ...photoReview });
   });
 
   router.get("/submissions/:id/images/:kind", async (request, response) => {

@@ -157,7 +157,7 @@ export default function Home() {
                 <div className="photo-guide">
                   {photoGuidelines.map((guide, index) => (
                     <article key={guide.title}>
-                      <h3>Photograph {index + 1} · {guide.title}</h3>
+                      <h3>{guide.title}</h3>
                       <div className="photo-example">
                         <figure>
                           <div className="example-frame">

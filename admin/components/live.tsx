@@ -55,7 +55,7 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false }: {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
-  const label = kind === "MAIN" ? "Kolam photo" : "Participant verification photo";
+  const label = kind === "MAIN" ? "Kolam Photo" : "Person with Kolam";
   const src = `/api/admin/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`;
   function retry() { setFailed(false); setAttempt((value) => value + 1); }
   function onError() {

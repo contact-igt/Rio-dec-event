@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, CalendarDays } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { DataState, PrivatePhoto, RoundTabs, useAdminData } from "./live";
 import { EmptyState, PageHeading, Pagination, SearchField, Status } from "./ui";
@@ -10,11 +11,14 @@ import { useWorkspaceProfile } from "./shell";
 
 export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
   const judge = useWorkspaceProfile()?.role === "JUDGE";
-  const [selectedWeek, setSelectedWeek] = useState<number | null>();
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState("newest");
-  const [review, setReview] = useState("");
+  const params = useSearchParams();
+  const initialWeek = params.get("round");
+  const [selectedWeek, setSelectedWeek] = useState<number | null | undefined>(
+    initialWeek === "all" ? null : initialWeek && /^[1-9]\d{0,8}$/.test(initialWeek) ? Number(initialWeek) : undefined);
+  const [search, setSearch] = useState(params.get("q")?.slice(0, 100) ?? "");
+  const [page, setPage] = useState(Math.max(1, Math.min(9999, Number(params.get("page")) || 1)));
+  const [sort, setSort] = useState(params.get("sort") === "oldest" ? "oldest" : "newest");
+  const [review, setReview] = useState(params.get("review") === "reviewed" ? "reviewed" : params.get("review") === "pending" ? "pending" : "");
   const rounds = useAdminData<{ rows: Round[]; currentRound: number | null }>("/rounds");
   const week = (selectedWeek === undefined ? rounds.data?.currentRound : selectedWeek) ?? undefined;
   const entries = useAdminData<Page<Entry>>(rounds.data ?
@@ -22,6 +26,9 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
   const reviewed = useAdminData<Page<Entry>>(judge ? `/submissions?limit=1&review=reviewed${week ? `&round=${week}` : ""}` : null);
   const pending = useAdminData<Page<Entry>>(judge ? `/submissions?limit=1&review=pending${week ? `&round=${week}` : ""}` : null);
   const round = rounds.data?.rows.find((item) => item.number === week);
+  const entryQuery = new URLSearchParams({ round: week ? String(week) : "all", q: search, sort, page: String(page) });
+  if (judge && review) entryQuery.set("review", review);
+  if (scoring) entryQuery.set("from", "scoring");
   return <>
     <PageHeading title={scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); reviewed.refresh(); pending.refresh(); }}>Refresh gallery</button>}>
       Browse completed entries and open the two uploaded photographs.
@@ -47,7 +54,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
           <PrivatePhoto id={entry.publicId} kind="MAIN" available={entry.images.some((image) => image.kind === "MAIN")} />
           <div className="entry-body"><div className="entry-code"><span>{entryReference(entry)}</span><Status value={entry.reviewStatus ?? "Submitted"} /></div>
             <h2>{entry.participant.name}</h2><p className="muted small">Registration ID {entry.participant.publicId} · Week {entry.round.number} · {shortDate(entry.submittedAt)}</p>
-            <Link className="button button--secondary" href={`/gallery/${entryReference(entry)}`}>{scoring ? "Score entry" : "View entry"} <ArrowUpRight size={16} /><span className="sr-only"> {entryReference(entry)}</span></Link>
+            <Link className="button button--secondary" href={`/gallery/${entryReference(entry)}?${entryQuery}`}>{scoring ? "Score entry" : "View entry"} <ArrowUpRight size={16} /><span className="sr-only"> {entryReference(entry)}</span></Link>
           </div>
         </article>,
       )}</div> : <div className="panel"><EmptyState title="No completed entries match">Try another week or search term.</EmptyState></div>}

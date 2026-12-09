@@ -15,7 +15,8 @@ export type Entry = {
 };
 export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
 export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDetail; previous: string | null; next: string | null;
-  photoMatches?: { entry: string; kind: ImageKind; exact: boolean }[] };
+  photoCheckStatus?: "PENDING" | "COMPLETE" | "FAILED" | "PARTIAL";
+  photoMatches?: { entry: string; week: number; kind: ImageKind; sourceKind: ImageKind; exact: boolean; similar: boolean; filename: boolean; accessible: boolean }[] };
 export type ParticipantDetail = PersonDetail & {
   submissions: Entry[]; page: number; limit: number;
   weeks: { week: number; completed: number; remaining: number | null }[];

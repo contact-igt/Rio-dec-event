@@ -188,6 +188,7 @@ function start() {
     storage: storage!,
     roundId,
     scheduled: config.demoDeadline !== undefined,
+    comparePhotos: true,
     allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, config.indianMobiles, details),
   });
   const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
@@ -199,7 +200,7 @@ function start() {
     privateMemberLookup: config.demoDeadline !== undefined,
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
-    ? participantResults(prisma, config.indianMobiles, undefined, config.demoDeadline !== undefined) : undefined;
+    ? participantResults(prisma, config.indianMobiles, undefined, true) : undefined;
   const recovery = config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true" ? privateReturningCodes(prisma) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes, results, recovery);
   const server = app.listen(config.port, config.host, () => {

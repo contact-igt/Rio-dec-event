@@ -90,7 +90,7 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
       allowParticipant: ({ whatsapp }) => ["+12025550100", "+12025550101"].includes(whatsapp),
     });
     const app = createPrivateRegistrationApp(prisma.participant, access, now,
-      privatePhotoRoutes(submissions, { ...access, roundId: id, origin, now }));
+      privatePhotoRoutes(submissions, { ...access, roundId: id, origin, now, personDetector: async () => "present" }));
     const server = app.listen(0, "127.0.0.1");
     servers.push(server);
     await once(server, "listening");
@@ -135,8 +135,7 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     const initial = await expectStatus(await submit(url, grant, form(), requestId), 201);
     assert.equal((await expectStatus(await submit(url, grant, form(), requestId), 200)).publicId, initial.publicId);
     assert.equal(uploads, 2);
-    await expectStatus(await submit(url, grant, form({ main: image(jpeg, "image/jpeg") }), requestId), 409, "UPLOAD_KEY_CONFLICT");
-    await expectStatus(await submit(url, grant), 409, "DUPLICATE_KOLAM");
+    await expectStatus(await submit(url, grant, form({ main: image(jpeg, "image/jpeg") }), requestId), 422, "IDENTICAL_PHOTOS");
     const racing = await Promise.all([
       submit(url, grant, form({ main: image(pngB, "image/png") })),
       submit(url, grant, form({ main: image(pngC, "image/png") })),

@@ -79,6 +79,8 @@ export async function exerciseJudging(t, owner, target) {
   await owner.query(await readFile(new URL("../prisma/migrations/20261207030000_demo_review_safeguards/migration.sql", import.meta.url), "utf8"));
   await owner.query((await readFile(new URL("../deploy/demo-review-grants.sql", import.meta.url), "utf8"))
     .replaceAll("rio_demo_photo_writer", "rio_private_photo_test").replaceAll("rio_admin_live_reader", "rio_admin_reader"));
+  await owner.query(await readFile(new URL("../prisma/migrations/20261209000000_photo_match_review/migration.sql", import.meta.url), "utf8"));
+  await owner.query("GRANT SELECT ON public.photo_matches TO rio_admin_reader; GRANT SELECT (photo_check_status) ON public.submissions TO rio_admin_reader");
   const third = await ok("/judges", admin, { ...first, email: "fixture-replacement@example.invalid" }, 201);
   await ok(`/judges/${two.id}`, admin, { action: "status", active: false });
   assert.equal((await ok("/judging/weeks/1", admin)).missingJudges.find(({ id }) => id === two.id).canReplace, true);
@@ -95,10 +97,14 @@ export async function exerciseJudging(t, owner, target) {
       CASE s.slot WHEN 1 THEN '1234567890abcdef' ELSE '1234567890abcdee' END
     FROM public.submissions s JOIN public.rounds r ON r.id=s.round_id JOIN public.participants p ON p.id=s.participant_id
     WHERE i.submission_id=s.id AND p.public_id='RIO001' AND r.number=1 AND i.kind='MAIN'`);
-  const matches = (await ok("/submissions/RIO001-W1-01", admin)).photoMatches;
+  await owner.query("SELECT public.check_submission_photos(id) FROM public.submissions WHERE status='SUBMITTED'");
+  const detail = await ok("/submissions/RIO001-W1-01", admin);
+  const matches = detail.photoMatches;
+  assert.equal(detail.photoCheckStatus, "PARTIAL");
+  assert.match(detail.next ?? detail.previous, /^RIO\d+-W1-0[12]$/);
   assert.ok(matches.some(({ entry, exact }) => entry === "RIO001-W1-02" && !exact));
   assert.ok(matches.some(({ entry, exact }) => entry === "RIO001-W1-02" && exact));
-  assert.equal((await ok("/submissions/RIO001-W1-01", judgeTwo)).photoMatches, undefined);
+  assert.ok((await ok("/submissions/RIO001-W1-01", judgeTwo)).photoMatches.some(match => match.entry === "RIO001-W1-02"));
   const remote = await ok("/participants/RIO001", judgeTwo);
   assert.equal(remote.publicId, "RIO001");
   assert.ok(remote.submissions.every((entry) => entry.round.number === 1));
@@ -210,27 +216,25 @@ export async function exerciseJudging(t, owner, target) {
   assert.deepEqual(publications[0], publications[1]);
   assert.deepEqual(await (await fetch(publicResults)).json(), [{ week: 1, winners: [{ participantId: "RIO001", place: 1 }] }]);
   await assert.rejects(owner.query("UPDATE public.weekly_publications SET version=version+1"), { code: "23514" });
-  assert.equal((await ok(entry, judgeOne)).canEditFinalized, false);
-  assert.equal((await call(entry, judgeOne, { ...revision, version: 3 })).status, 409);
+  assert.equal((await ok(entry, judgeOne)).canEditFinalized, true);
   const correction = { judgeId: one.id, reason: "Published review requires a documented follow-up." };
   assert.equal((await call(entry + "/correction", judgeOne, correction)).status, 403);
-  await ok(entry + "/correction", admin, correction, 202);
-  await ok(entry + "/correction", admin, correction, 202);
-  assert.equal((await owner.query("SELECT count(*)::int AS count FROM public.published_score_correction_requests")).rows[0].count, 1);
-  const corrected = { ...correction, marks: { creativity: 9, precision: 0, symmetry: 0, skill: 0, appeal: 0 } };
-  await ok(entry + "/correction", admin, corrected, 202);
-  const amendment = (await ok(entry, admin)).corrections[0];
-  assert.equal(amendment.total, 0.225);
-  assert.equal(amendment.canApprove, true);
-  assert.equal((await call(entry + "/correction", judgeOne, { amendmentId: amendment.id })).status, 403);
-  assert.equal((await call(entry + "/correction", "", { amendmentId: amendment.id })).status, 401);
-  await ok(entry + "/correction", admin, { amendmentId: amendment.id }, 202);
-  assert.equal((await call(entry + "/correction", admin, { amendmentId: amendment.id })).status, 409);
+  assert.equal((await call(entry + "/correction", admin, correction)).status, 403);
+  assert.equal((await call(entry + "/correction", "", correction)).status, 401);
+  await ok(entry, judgeOne, { ...revision, version: 3 });
+
+  // Seed a historical override as the fixture owner, which tests legacy retention without granting the API edit authority.
+  await owner.query(`INSERT INTO public.published_score_amendments
+    (round_id,score_id,proposed_by,approved_by,approved_at,reason,marks,total)
+    SELECT s.round_id,j.id,$1,$1,now(),$2,j.marks,2.25 FROM public.judge_scores j
+    JOIN public.submissions s ON s.id=j.submission_id
+    WHERE s.slot=1 AND s.participant_id=(SELECT id FROM public.participants WHERE public_id='RIO001')
+      AND s.round_id=(SELECT id FROM public.rounds WHERE number=1) AND j.judge_id=$3`, [account.email, correction.reason, one.id]);
   const savedCorrection = (await ok(entry, admin)).corrections[0];
   assert.equal(savedCorrection.approvedBy, account.email);
-  assert.equal(savedCorrection.proposedBy, account.email);
-  assert.equal(savedCorrection.reason, corrected.reason);
-  assert.equal((await ok(entry, judgeOne)).mine.total, 0.05);
+  assert.equal(savedCorrection.reason, correction.reason);
+  assert.equal((await ok(entry, judgeOne)).legacyConflict, true);
+  assert.equal((await call(entry, judgeOne, { ...revision, version: 4 })).status, 409);
   assert.deepEqual(await (await fetch(publicResults)).json(), [{ week: 1, winners: [{ participantId: "RIO001", place: 1 }] }]);
   assert.equal((await ok(entry, admin)).summary.average, 0.12);
   const revisionDraft = (await ok(results, admin)).publication;

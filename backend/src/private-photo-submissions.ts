@@ -25,7 +25,7 @@ export class PrivatePhotoError extends Error {
 }
 
 export function createPrivatePhotoSubmissions({
-  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false,
+  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled,
 }: {
   prisma: PrismaClient;
   storage: PrivatePhotoStorage;
@@ -33,6 +33,7 @@ export function createPrivatePhotoSubmissions({
   allowParticipant: (participant: DemoParticipant) => boolean;
   now?: () => number;
   scheduled?: boolean;
+  comparePhotos?: boolean;
 }) {
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
     const select = { id: true, publicId: true, name: true, relationName: true, age: true, whatsapp: true,
@@ -127,23 +128,21 @@ export function createPrivatePhotoSubmissions({
         throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
       }
       if (mainPhoto.sha256 === verificationPhoto.sha256) throw new PrivatePhotoError(422, "IDENTICAL_PHOTOS");
-      const duplicate = await db.submission.findFirst({
-        where: { participantId, roundId, images: { some: {
-          kind: "MAIN", objectKey: { contains: `/main-${mainPhoto.sha256}.` },
-        } } },
-        select: { status: true },
-      });
-      if (duplicate?.status === "RESERVED") throw new PrivatePhotoError(429, "PHOTO_UPLOAD_BUSY");
-      if (duplicate) throw new PrivatePhotoError(409, "DUPLICATE_KOLAM");
       const id = randomUUID();
       await db.submission.create({
         data: { id, publicId, participantId, roundId, slot,
           reservationExpiresAt: new Date(now() + reservationLifetimeMs) },
         select: { id: true },
       });
-      await db.submissionImage.createMany({ data: manifest(id, photos).map((image, index) => scheduled
+      await db.submissionImage.createMany({ data: manifest(id, photos).map((image, index) => comparePhotos
         ? { ...image, sha256: photos[index].sha256, perceptualHash: photos[index].perceptualHash }
         : image) });
+      if (comparePhotos) {
+        for (let index = 0; index < photos.length; index++) {
+          await db.$executeRaw`UPDATE public.submission_images SET filename_hash=${photos[index].filenameHash ?? null}
+            WHERE submission_id=${id}::uuid AND kind::text=${photos[index].kind}`;
+        }
+      }
       return { id, slot };
     }, transactionOptions);
   }
@@ -169,7 +168,7 @@ export function createPrivatePhotoSubmissions({
     const { id, slot } = reservation;
     const submissionId = week === undefined ? undefined : shortSubmissionId(registrationId, week, slot);
     // Commit the manifest before any external write so interrupted uploads remain discoverable.
-    return prisma.$transaction(async (db) => {
+    const result = await prisma.$transaction(async (db) => {
       await lockSlotSet(db, participantId);
       requireActiveGrant();
       const entry = await db.submission.findUnique({
@@ -193,6 +192,15 @@ export function createPrivatePhotoSubmissions({
       });
       return { publicId, submissionId, created: true };
     }, transactionOptions);
+    if (comparePhotos) {
+      try {
+        await prisma.$queryRaw`SELECT public.check_submission_photos(${id}::uuid)::text`;
+      } catch {
+        await prisma.$executeRaw`UPDATE public.submissions SET photo_check_status='FAILED'
+          WHERE id=${id}::uuid AND photo_check_status='PENDING'`.catch(() => {});
+      }
+    }
+    return result;
   }
 
   async function reconcileExpired() {

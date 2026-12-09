@@ -225,7 +225,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
           const photo = {
             body: Buffer.concat(chunks),
             mimeType,
-            filename: name === "kolam" ? "kolam" : "verification",
+            filename: info.filename ?? "",
           };
           if (name === "kolam") kolam = photo;
           else verification = photo;
@@ -332,7 +332,14 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
     };
   }
   if (code === "IDENTICAL_PHOTOS") {
-    return { status: 422, code, message: "Choose a separate verification photograph. The two uploads cannot be the same image." };
+    return { status: 422, code, message: "Choose different images for Kolam Photo and Person with Kolam." };
+  }
+  if (code === "PERSON_NOT_DETECTED") {
+    return { status: 422, code, message: "No person detected. Please upload a photo of yourself with your Kolam." };
+  }
+  if (code === "PERSON_CHECK_INCONCLUSIVE" || code === "PERSON_CHECK_UNAVAILABLE") {
+    return { status: code === "PERSON_CHECK_UNAVAILABLE" ? 503 : 422, code,
+      message: "Could not verify this photo. Retry or choose a clearer Person with Kolam photo." };
   }
   if (status === 422 || code === "PHOTO_INVALID") {
     return {
@@ -675,6 +682,24 @@ export function createPrivateWebsiteAdapterApp(
     },
   );
 
+  app.post(uploadPath, (request, _response, next) => {
+    if (request.query.check !== "person") return next("route");
+    next();
+  }, allowHostedUpload, (request, response, next) => {
+    if (!request.is(["image/jpeg", "image/png"])) return response.sendStatus(415);
+    next();
+  }, boundedPhotoUpload("5mb", async (request, response) => {
+    if (!Buffer.isBuffer(request.body)) return response.sendStatus(422);
+    const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/check-person`, {
+      method: "POST", headers: { "Content-Type": request.get("Content-Type")!,
+        Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
+      body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(12_000),
+    }).catch(() => undefined);
+    if (upstream?.status === 204) return response.sendStatus(204);
+    const result = mapSubmissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
+    return response.status(result.status).json(result);
+  }, ["image/jpeg", "image/png"]));
+
   app.post(
     uploadPath,
     allowHostedUpload,
@@ -754,11 +779,11 @@ export function createPrivateWebsiteAdapterApp(
       }
 
       const upstreamForm = new FormData();
-      upstreamForm.append("kolam", new Blob([new Uint8Array(parsed.kolam.body)], { type: parsed.kolam.mimeType }), "kolam");
+      upstreamForm.append("kolam", new Blob([new Uint8Array(parsed.kolam.body)], { type: parsed.kolam.mimeType }), parsed.kolam.filename);
       upstreamForm.append(
         "verification",
         new Blob([new Uint8Array(parsed.verification.body)], { type: parsed.verification.mimeType }),
-        "verification",
+        parsed.verification.filename,
       );
 
       let uploadResponse: Response;

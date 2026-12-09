@@ -42,13 +42,13 @@ export const registrationFields = {
 
 export const photoGuidelines = [
   {
-    title: "Your Kolam",
-    summary: "Upload a clear photograph of your Kolam with your name written below it.",
-    points: ["Show the complete Kolam and the name below it.", "Use good lighting so the design and name are clear."],
-    example: "Complete Kolam with the name visible below",
+    title: "Kolam Photo",
+    summary: "Upload a clear photograph of your Kolam.",
+    points: ["Show the complete Kolam.", "Use good lighting so the design is clear."],
+    example: "Complete Kolam",
   },
   {
-    title: "You with Your Kolam",
+    title: "Person with Kolam",
     summary: "Upload a photograph of yourself alongside the same Kolam.",
     points: ["Keep yourself and the same Kolam clearly in the frame.", "Use a wide view so the organizers can verify participation."],
     example: "Participant alongside the same Kolam",
@@ -76,7 +76,7 @@ export const rules = [
 export const faqs = [
   ["Who can participate in the competition?", "The competition is open to women aged 18 to 60, inclusive."],
   ["How many Kolams can I submit each week?", "Each participant can submit a maximum of two Kolam entries per week."],
-  ["How many photographs are required?", "Two photographs are required for each entry: one showing your Kolam with your name and another showing you alongside the same Kolam."],
+  ["How many photographs are required?", "Two photographs are required for each entry: one showing your Kolam and another showing you alongside the same Kolam."],
   ["Can I submit an AI-generated Kolam image?", "No. Only original handmade Kolams are accepted."],
   ["When will the winners be announced?", "Weekly winners will appear on this website after results are approved."],
   ["How can I collect my prize?", "Prizes must be collected in person at an approved RIO hospital unit. The organizers will provide the final collection instructions."],
@@ -126,7 +126,7 @@ export const images = {
 
 export const photoExamples: readonly CampaignPhoto[] = [
   { src: "/images/kolam-demonstration.webp", width: 1200, height: 900,
-    alt: "A complete white Kolam with the example name Anu written in white powder below it" },
+    alt: "A complete white Kolam in a sunlit courtyard" },
   { src: "/images/kolam-with-participant-demonstration.webp", width: 1200, height: 900,
     alt: "A woman in a teal sari standing beside the same completed white Kolam" },
 ];
