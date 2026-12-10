@@ -196,8 +196,8 @@ h2 + p { margin-top: 12px; }
 .upload-preview img { width: 68px; height: 48px; object-fit: cover; border-radius: 4px; }
 .upload-preview button { min-height: 40px; font-size: .8rem; text-align: left; }
 .upload .field-error { color: var(--blue-deep); font-size: .81rem; font-weight: 700; margin-top: 4px; }
-.terms { display: flex; align-items: center; gap: 9px; min-height: 40px; margin-block: 4px; font-size: .81rem; color: var(--muted); cursor: pointer; }
-.terms input { width: 17px; height: 17px; flex: none; accent-color: var(--blue); }
+label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px; margin-block: 4px; padding-block: 8px; font-size: .81rem; color: var(--muted); cursor: pointer; }
+.terms input[type="checkbox"] { appearance: auto; width: 17px; height: 17px; min-height: 0; flex: none; margin: 1px 0 0; padding: 0; accent-color: var(--blue); }
 .terms a { color: var(--blue); font-weight: 700; text-decoration: underline; }
 .form-actions { display: flex; justify-content: center; }
 .form-actions .button { width: min(100%, 220px); min-height: 42px; padding-inline: 9px; }
@@ -223,6 +223,7 @@ h2 + p { margin-top: 12px; }
   padding: clamp(12px, 1.4vw, 20px); border-radius: 12px; background: var(--white);
 }
 .eligibility-cards p { font-size: .92rem; font-weight: 700; }
+.eligibility-cards .landing-icon { width: 27px; height: 27px; margin-bottom: 8px; }
 .detail-list { list-style: disc; color: var(--muted); padding-left: 1.22em; display: grid; gap: 6px; font-size: .92rem; }
 .detail-list li::marker { color: var(--blue); }
 
@@ -251,10 +252,7 @@ h2 + p { margin-top: 12px; }
   background: rgb(255 255 255 / .83); border: 1px solid var(--warm-line);
 }
 .photo-guide h3 { margin-bottom: 10px; font-size: .93rem; }
-.photo-example {
-  display: grid; grid-template-columns: minmax(0, min(40%, 204px)) minmax(0, 1fr);
-  gap: clamp(12px, 1.8vw, 24px); align-items: center;
-}
+.photo-example { display: grid; gap: 12px; }
 .example-frame { position: relative; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 12px; }
 .example-frame img { width: 100%; height: 100%; border-radius: 0; object-fit: contain; }
 .photo-example figcaption { margin-top: 6px; color: var(--muted); font-size: .75rem; }
@@ -445,7 +443,6 @@ h2 + p { margin-top: 12px; }
   }
   .winner-card p { margin: 0; text-align: end; }
   .winner-card + .winner-card { border-inline-start: 0; padding-inline-start: 0; border-block-start: 1px solid var(--line); }
-  .photo-example { grid-template-columns: minmax(0, 1fr); }
   .footer-bottom { flex-direction: column; }
   .field input, .field textarea, .file-picker { min-height: 44px; }
   .upload-list { grid-template-columns: 1fr; }

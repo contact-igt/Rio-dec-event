@@ -1,6 +1,6 @@
 import { Router, json } from "express";
 import type { StaffIdentity } from "./admin-auth.js";
-import { checkedSelection, criterionUnits, rankFinalized } from "./event-results.js";
+import { checkedSelection, criterionUnits, prizeSlots, rankFinalized } from "./event-results.js";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { rubric, scoreInput } from "./judging.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
@@ -44,11 +44,8 @@ async function publishedFinal(db: Db) {
 export async function publicClientResults(db: Db, scored = false) {
   const { event, weeks } = await schedule(db, scored);
   const final = await publishedFinal(db);
-  const legacy = scored && weeks.some(({ publishedAt }) => !publishedAt) ?
-    new Map((await schedule(db)).weeks.map((week) => [week.week,week])) : undefined;
   return { demo: true, active: Boolean(event), prizes: event?.prizes ?? [], sponsors: event?.sponsors ?? [],
-    weeks: weeks.map(({ week, publishedAt, entries }) => ({ week, publishedAt: publishedAt ?? legacy?.get(week)?.publishedAt ?? null,
-      entries: entries ?? legacy?.get(week)?.entries ?? [] })),
+    weeks: weeks.map(({ week, publishedAt, entries }) => ({ week, publishedAt, entries: entries ?? [] })),
     winners: final?.winners ?? [] };
 }
 
@@ -161,11 +158,12 @@ export function workflowSchedule(input: unknown) {
 }
 
 export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadline?: number,
-  policy?: { publish: boolean; certificates: string }, scored = false) {
+  policy?: { publish: boolean; certificates: string; count?: number | null }, scored = false) {
   const router = Router();
   const body = json({ limit: "8kb", inflate: false });
   const staff = (response: import("express").Response) => response.locals.staff as StaffIdentity;
   const active = () => deadline === undefined || now() < deadline;
+  const winnerCount = policy?.count === null ? 0 : policy?.count ?? 3;
   router.post("/workflow/schedule", body, async (request, response) => {
     if (staff(response).role !== "ADMIN" || !active()) return response.sendStatus(403);
     const input = workflowSchedule(request.body);
@@ -173,7 +171,13 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
     await db.$transaction(async (tx) => {
       await lock(tx);
       const current = await schedule(tx, scored);
-      if (current.weeks.some(({ publishedAt, pending, total }) => publishedAt || !scored && pending !== total)) contestError(409, "SCHEDULE_LOCKED");
+      if (current.weeks.some(({ week,publishedAt,pending,total,opensAt,closesAt,publishAfter,limit }) => {
+        if (!scored && pending !== total) return true;
+        if (!publishedAt) return false;
+        const next = input.weeks.find((item) => item.week === week);
+        return !next || +next.opensAt !== +opensAt || +next.closesAt !== +closesAt ||
+          +next.publishAfter !== +publishAfter || next.limit !== limit;
+      })) contestError(409, "SCHEDULE_LOCKED");
       const rounds = await tx.round.findMany({ where: { number: { in: input.weeks.map(({ week }) => week) } },
         select: { id: true, number: true, status: true } });
       if (rounds.length !== input.weeks.length || current.weeks.some(({ week }) => week > input.weeks.length)) contestError(409, "ROUNDS_SETUP_REQUIRED");
@@ -220,6 +224,9 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
     }) : [];
     response.json({ event: data.event, weeks: progress, scored, finalPool,
       pendingFinal: finalPool.filter(({ submissionId }) => !finalized.has(submissionId)).length,
+      winnerCount, deadline: deadline === undefined ? null : new Date(deadline), canEditSchedule: actor.role === "ADMIN" && active(),
+      entryWeeks: scored && actor.role === "ADMIN" ? Object.fromEntries(weeks.flatMap((week) =>
+        (week.entries ?? []).map(({ submissionId }) => [submissionId,week.week]))) : undefined,
       ranking: actor.role === "ADMIN" ? data.ranking.map(({ sum: _sum, criteria: _criteria, ...row }) => ({
         ...row, name: names.find(({ publicId }) => publicId === row.participantId)?.name,
       })) : [], publication,
@@ -297,7 +304,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         await tx.$executeRaw`INSERT INTO public.weekly_score_revisions(submission_id,judge_id,version,marks,total,comments,finalized,reason)
           VALUES (${entry.id}::uuid,${actor.id}::uuid,${input.version+1},${JSON.stringify(input.marks)}::jsonb,${input.total},${input.comments},${input.finalize},${reason || null})`;
         const shortlist = await shortlistState(tx,entry.roundId);
-        if (shortlist?.state === "APPROVED" || shortlist?.state === "PUBLISHED") {
+        if (shortlist && (shortlist.state !== "REVIEW" || shortlist.entries.length)) {
           await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by)
             VALUES(${entry.roundId}::uuid,${shortlist.version+1},'REVIEW','[]',${actor.id})`;
         }
@@ -351,12 +358,15 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       return { limit:week.limit, eligible:rows.length,pending,completed:entries.length-pending,
         entries:entries.map(({ value,...entry },i) => ({ ...entry, score:value ? value.sum/1000 : null, rank:value ? i+1 : null })),
         recommended:recommended.map(({ submissionId }) => submissionId), version:publication?.version ?? 0,
+        selected: publication?.entries.map(({ submissionId }) => submissionId) ?? [],
+        published: published?.entries.map(({ submissionId }) => submissionId) ?? [],
         state:publication?.state ?? "REVIEW", publishedAt:published?.recordedAt,
+        canSelect:active() && Boolean(policy?.publish) && publication?.state !== "PUBLISHED",
         canPublish:active() && policy?.publish && !pending && now() >= Math.max(+week.closesAt,+week.publishAfter) };
     },{ isolationLevel:"RepeatableRead" });
     return response.json(data);
   });
-  router.post("/workflow/shortlist/:week/:action", body, async (request, response) => {
+  router.post("/workflow/shortlist/:week/:action", json({ limit: "512kb", inflate: false }), async (request, response) => {
     const actor = staff(response);
     if (actor.role !== "ADMIN" || !active() || !policy?.publish) return response.sendStatus(403);
     await db.$transaction(async (tx) => {
@@ -365,24 +375,32 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const week = weeks.find((item) => String(item.week) === request.params.week);
       if (!event || !week) contestError(404,"NOT_FOUND");
       if (scored) {
-        if (!["approve","publish"].includes(request.params.action)) contestError(404,"NOT_FOUND");
+        if (!["select","approve","publish"].includes(request.params.action)) contestError(404,"NOT_FOUND");
         const published = request.params.action === "publish";
+        const selecting = request.params.action === "select";
         const current = await shortlistState(tx,week.id);
         if (current?.state === "PUBLISHED" && published && request.body?.version === current.version-1) return;
         if (!Number.isInteger(request.body?.version) || request.body.version !== (current?.version ?? 0)) contestError(409,"RESULT_CHANGED");
+        if (current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
         const entries = await weeklyReviewRows(tx,week.id);
-        if (!active() || now() < Math.max(+week.publishAfter,+week.closesAt) || entries.some(({ submissionId,value }) => !submissionId || !value)) {
+        if (!selecting && (now() < Math.max(+week.publishAfter,+week.closesAt) || entries.some(({ submissionId,value }) => !submissionId || !value))) {
           contestError(409,"SHORTLIST_NOT_READY");
         }
         const { recommended } = recommendShortlist(entries.flatMap(({ value,submissionId,participantId }) =>
           value && submissionId ? [{...value,submissionId,participantId}] : []),week.limit);
-        const currentMatches = current && JSON.stringify(current.entries.map(({ participantId,submissionId,sum,criteria }) =>
-          [participantId,submissionId,sum,criteria])) === JSON.stringify(recommended.map(({participantId,submissionId,sum,criteria}) => [participantId,submissionId,sum,criteria]));
-        if (published && (current?.state !== "APPROVED" || !currentMatches)) contestError(409,"SHORTLIST_APPROVAL_REQUIRED");
-        if (!published && current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
+        const ids: unknown = selecting ? request.body?.entryIds : current?.entries.map(({ submissionId }) => submissionId) ?? [];
+        if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.length > week.limit ||
+            ids.some((id) => !recommended.some(({ submissionId }) => id === submissionId))) contestError(422,"INVALID_SHORTLIST");
+        const picks = recommended.filter(({ submissionId }) => ids.includes(submissionId));
+        const fingerprint = (rows: typeof recommended) => JSON.stringify(rows.map(({ participantId,submissionId,sum,criteria }) =>
+          [participantId,submissionId,sum,criteria]));
+        if (!selecting && recommended.length && (!picks.length || fingerprint(current?.entries ?? []) !== fingerprint(picks))) {
+          contestError(409,"SHORTLIST_APPROVAL_REQUIRED");
+        }
         const version = (current?.version ?? 0)+1;
         await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by,approved_version)
-          VALUES(${week.id}::uuid,${version},${published ? "PUBLISHED" : "APPROVED"},${JSON.stringify(recommended)}::jsonb,${actor.email},${published ? current?.version : null})`;
+          VALUES(${week.id}::uuid,${version},${published ? "PUBLISHED" : selecting ? "REVIEW" : "APPROVED"},
+          ${JSON.stringify(picks)}::jsonb,${actor.email},${published ? current?.version ?? null : null})`;
         if (published) await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
           SELECT version+1,'DRAFT','[]','',${actor.email} FROM public.final_result_versions ORDER BY version DESC LIMIT 1`;
         return;
@@ -411,13 +429,14 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       if (action === "publish" && current?.state === "PUBLISHED" && version === current.version - 1) return;
       if ((current?.version ?? 0) !== version || current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
       const final = await finalRanking(tx,scored);
-      if (!final.event || !final.complete || final.pending || final.ranking.length < 3 ||
+      const slots = prizeSlots(winnerCount,final.ranking.length,scored) ?? 0;
+      if (!final.event || !final.complete || final.pending || !slots || final.ranking.length < slots ||
           now() < +(scored ? final.event.finalOpensAt : final.event.finalClosesAt)) contestError(409,"RESULT_NOT_READY");
       const note = action === "save" ? resolution : current?.resolution;
       if (typeof note !== "string" || note.length > 1000 || note.includes("\0")) contestError(422,"INVALID_REVIEW");
       if (action === "approve" && current?.state !== "DRAFT" || action === "publish" &&
           (!policy?.publish || current?.state !== "APPROVED" || now() < +final.event.resultsAt || now() >= +final.event.endsAt)) contestError(409,"RESULT_NOT_READY");
-      const winners = checkedSelection(action === "save" ? entryIds : current?.winners.map(({ submissionId }) => submissionId), final.ranking, 3, note);
+      const winners = checkedSelection(action === "save" ? entryIds : current?.winners.map(({ submissionId }) => submissionId), final.ranking, slots, note);
       const state = action === "save" ? "DRAFT" : action === "approve" ? "APPROVED" : "PUBLISHED";
       await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
         VALUES(${version + 1},${state},${JSON.stringify(winners)}::jsonb,${note.trim()},${actor.email})`;
@@ -426,7 +445,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
   });
   router.get("/workflow/final/certificate/:place", async (request, response) => {
     if (staff(response).role !== "ADMIN" || !active() || policy?.certificates !== "winners") return response.sendStatus(403);
-    if (!/^[1-3]$/.test(request.params.place)) return response.sendStatus(404);
+    if (!/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place)) return response.sendStatus(404);
     const place = Number(request.params.place);
     const entry = (await publishedFinal(db))?.winners[place - 1];
     if (!entry) return response.sendStatus(404);

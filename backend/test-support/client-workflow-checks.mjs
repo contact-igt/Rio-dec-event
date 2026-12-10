@@ -28,7 +28,7 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     GRANT INSERT (id, name,relation_name,age,whatsapp,email,locality,address,consent_at,created_at,updated_at)
       ON participants TO rio_demo_photo_writer;
     GRANT SELECT (id,number,opens_at,closes_at,status) ON rounds TO rio_demo_photo_writer;
-    GRANT SELECT (id,participant_id,round_id,status) ON submissions TO rio_demo_photo_writer;
+    GRANT SELECT (id,public_id,participant_id,round_id,slot,status) ON submissions TO rio_demo_photo_writer;
     GRANT SELECT (name,relation_name,age,email,locality) ON participants TO rio_demo_photo_writer;
     GRANT USAGE ON SEQUENCE participant_registration_id_seq TO rio_demo_photo_writer`);
   for (const name of ["judging-grants.sql", "demo-review-grants.sql", "client-workflow-grants.sql", "weekly-score-shortlist-grants.sql"]) {
@@ -76,6 +76,8 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     token, expiresAt, clientWorkflow: true, flexibleSynthetic: true, fixtures: new Set([phone]),
   }, now, uploads, undefined, undefined, openRound));
   app.use("/participant", participantResults(reader, false, { certificates: "winners" }, true, true));
+  app.use("/scored-participant", participantResults(photoWriter, false, { certificates: "winners" }, true, true, true));
+  app.get("/scored-public", async (_request,response) => response.json(await publicClientResults(photoWriter,true)));
   app.get("/public", async (_request,response) => response.json(await publicClientResults(reader)));
   app.use((request,response,next) => {
     response.locals.staff = request.get("X-Fixture-Role") === "judge"
@@ -211,20 +213,36 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
   await scored("/shortlist/1/approve",{version:0},"admin",409);
   await mark("RIO002-W1-01",95);
   assert.deepEqual((await week(1)).recommended,["RIO001-W1-01"]);
+  assert.deepEqual((await week(1)).entries.map(({ score })=>score),[9.5,9.5,8.2]);
   await scored("/shortlist/1/publish",{version:0},"admin",409);
-  await scored("/shortlist/1/approve",{version:0});
+  await scored("/shortlist/1/select",{version:0,entryIds:["RIO001-W1-02"]},"admin",422);
+  await scored("/shortlist/1/select",{version:0,entryIds:["RIO001-W1-01"]},"judge",403);
+  await scored("/shortlist/1/select",{version:0,entryIds:["RIO001-W1-01"]});
+  assert.deepEqual((await week(1)).selected,["RIO001-W1-01"]);
+  assert.deepEqual((await (await call("/scored-public")).json()).weeks[0].entries,[]);
   await scored("/shortlist/1/publish",{version:1});
+  const person={whatsapp:"+12025550101",publicId:"RIO001"};
+  const personal = async () => (await call("/scored-participant/updates",person)).json();
+  assert.deepEqual((await personal()).entries.map(({status})=>status),["SHORTLISTED","NOT_SHORTLISTED","PENDING"]);
+  await call("/scored-participant/certificate",{...person,week:"FINAL"},"admin",200);
+  await call("/scored-participant/certificate",{...person,week:1},"admin",404);
+  await call("/scored-participant/updates",{...person,whatsapp:"+12025550102"},"admin",401);
+  const revisedSchedule = {...schedule,weeks:schedule.weeks.map((row)=>row.week===3?{...row,limit:7}:row)};
+  await scored("/schedule",revisedSchedule,"judge",403);
+  await scored("/schedule",{...revisedSchedule,weeks:revisedSchedule.weeks.map((row)=>row.week===1?{...row,limit:2}:row)},"admin",409);
+  await scored("/schedule",revisedSchedule);
+  assert.equal((await week(3)).limit,7);
   at=Date.parse(day(2,14));
   assert.deepEqual((await week(2)).recommended,["RIO001-W2-01","RIO002-W2-01"]);
-  await scored("/shortlist/2/approve",{version:0});
+  await scored("/shortlist/2/select",{version:0,entryIds:["RIO001-W2-01","RIO002-W2-01"]});
   await mark("RIO002-W2-01",81,1);
   await scored("/shortlist/2/publish",{version:1},"admin",409);
-  await scored("/shortlist/2/approve",{version:2});
+  await scored("/shortlist/2/select",{version:2,entryIds:["RIO001-W2-01","RIO002-W2-01"]});
   await scored("/shortlist/2/publish",{version:3});
   assert.deepEqual((await (await scored("")).json()).ranking,[]);
   at=Date.parse(day(3,14));
   await mark("RIO003-W3-01",70);
-  await scored("/shortlist/3/approve",{version:0});
+  await scored("/shortlist/3/select",{version:0,entryIds:["RIO003-W3-01"]});
   await scored("/shortlist/3/publish",{version:1});
   const combined = await (await scored("")).json();
   assert.deepEqual(combined.ranking.map(row=>[row.participantId,row.entryIds,row.average]),[
@@ -246,4 +264,7 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
   await scored("/final",{action:"publish",version:finalVersion+2});
   await scored("/final",{action:"publish",version:finalVersion+2});
   assert.deepEqual((await (await scored("")).json()).published.map(({ submissionId }) => submissionId),finalIds);
+  const winner = await personal();
+  assert.deepEqual(winner.final,{published:true,place:1,certificate:true});
+  assert.match((await call("/scored-participant/certificate",{...person,week:"FINAL"})).headers.get("content-type"),/application\/pdf/);
 }

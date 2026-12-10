@@ -15,8 +15,8 @@ function allowed(path: string[], method: string) {
     (path.length === 3 && id === "entry" && adminId.test(images)) ||
     (path.length === 3 && method === "GET" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images)) ||
     (path.length === 2 && method === "POST" && ["final","schedule"].includes(id)) ||
-    (path.length === 4 && ((method === "POST" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images) && ["approve","publish"].includes(kind)) ||
-      (method === "GET" && id === "final" && images === "certificate" && /^[1-3]$/.test(kind))));
+    (path.length === 4 && ((method === "POST" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images) && ["select","approve","publish"].includes(kind)) ||
+      (method === "GET" && id === "final" && images === "certificate" && /^(?:[1-9]|1[0-9]|20)$/.test(kind))));
   if (group === "recovery") return (method === "GET" && path.length === 1) ||
     (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
   if (group === "judges") return path.length === 1 || (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));

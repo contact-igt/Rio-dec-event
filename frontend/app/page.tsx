@@ -1,7 +1,6 @@
 import Image from "next/image";
 import { Header } from "./header";
 import { Registration } from "./registration";
-import { ParticipantUpdates } from "./participant-updates";
 import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
@@ -132,10 +131,10 @@ export default function Home() {
               <section className="eligibility" aria-labelledby="eligibility-heading">
                 <h2 id="eligibility-heading">Who Can Participate?</h2>
                 <ul className="eligibility-cards" role="list">
-                  <li><p>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</p></li>
-                  <li><p>Enter up to {competition.weeklyEntries} Kolams per participant each week.</p></li>
-                  <li><p>Make each Kolam by hand using your own original design.</p></li>
-                  <li><p>Include two clear photographs with each entry.</p></li>
+                  <li><LandingIcon name="person" /><p>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</p></li>
+                  <li><LandingIcon name="calendar" /><p>Enter up to {competition.weeklyEntries} Kolams per participant each week.</p></li>
+                  <li><LandingIcon name="kolam" /><p>Make each Kolam by hand using your own original design.</p></li>
+                  <li><LandingIcon name="photo" /><p>Include two clear photographs with each entry.</p></li>
                 </ul>
               </section>
             </div>
@@ -257,7 +256,7 @@ export default function Home() {
                     <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
                 </div>
-                <div className="closing-form"><Registration id="registration" /><ParticipantUpdates /></div>
+                <div className="closing-form"><Registration id="registration" /></div>
               </div>
             </div>
           </section>

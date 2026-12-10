@@ -1,37 +1,60 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { prizes } from "./content";
 
 type Updates = { registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
+  entries?: { week: number; submissionId: string; underReview?: boolean; status: "PENDING" | "SHORTLISTED" | "NOT_SHORTLISTED" }[];
   shortlisted?: { week: number; published: boolean; entries: string[] }[];
   final?: { published: boolean; place: number; certificate: boolean } };
 
-export function ParticipantUpdates() {
+type Credentials = { whatsapp: string; returningCode: string };
+
+function fetchUpdates(credentials: Credentials, week?: number | "FINAL", signal?: AbortSignal) {
+  return fetch(`/api/private-test/${week ? "certificate" : "updates"}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+    body: JSON.stringify({ ...credentials, week }), signal,
+  });
+}
+
+export function ParticipantUpdates({ credentials }: { credentials?: Credentials }) {
   const form = useRef<HTMLFormElement>(null);
   const [updates, setUpdates] = useState<Updates>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const whatsapp = credentials?.whatsapp;
+  const returningCode = credentials?.returningCode;
+  useEffect(() => {
+    if (!whatsapp || !returningCode || process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
+    const controller = new AbortController();
+    void fetchUpdates({ whatsapp, returningCode }, undefined, controller.signal).then(async (response) => {
+      if (!response.ok) throw new Error("Updates unavailable");
+      const result: Updates = await response.json();
+      if (!controller.signal.aborted) { setUpdates(result); setError(""); }
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("Could not load your updates. Use Check updates to try again.");
+    });
+    return () => controller.abort();
+  }, [whatsapp, returningCode]);
   if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return null;
 
   async function request(week?: number | "FINAL") {
-    if (!form.current || busy || !form.current.reportValidity()) return;
-    const input = new FormData(form.current);
+    if (busy || !credentials && (!form.current || !form.current.reportValidity())) return;
+    const input = form.current ? new FormData(form.current) : undefined;
     setBusy(true);
     setError("");
     if (!week) setUpdates(undefined);
     try {
-      const response = await fetch(`/api/private-test/${week ? "certificate" : "updates"}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-        body: JSON.stringify({ whatsapp: input.get("whatsapp"), returningCode: String(input.get("returningCode") ?? "").trim(), week }),
-      });
+      const response = await fetchUpdates(credentials ?? {
+        whatsapp: String(input?.get("whatsapp") ?? ""), returningCode: String(input?.get("returningCode") ?? "").trim(),
+      }, week);
       if (response.status === 401) {
         setUpdates(undefined);
         setError("Check your mobile number and private returning code.");
         return;
       }
       if (!response.ok) {
-        setError(response.status === 404 && week ? "No certificate is available for this week." : "Could not load your updates. Try again shortly.");
+        setError(response.status === 404 && week ? "No certificate is available for this result." : "Could not load your updates. Try again shortly.");
         return;
       }
       if (!week) { setUpdates(await response.json()); return; }
@@ -54,24 +77,29 @@ export function ParticipantUpdates() {
     event.preventDefault();
     void request();
   }
-  return <details className="registration participant-updates">
+  return <details className="registration participant-updates" open={credentials ? true : undefined}>
     <summary>Participant updates and certificates</summary>
+    {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}>Check updates</button> :
     <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
       <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
         <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
       <div className="field full"><label htmlFor="updates-code">Private returning code</label>
         <input id="updates-code" name="returningCode" type="password" autoComplete="off" required maxLength={84} /></div>
       <button type="submit" className="button" disabled={busy}>Check updates</button>
-    </form>
+    </form>}
     {busy && <p className="form-status" role="status">Checking participant updates…</p>}
     {error && <p className="form-status" role="alert">{error}</p>}
     {updates && <div className="form-status" role="status">
       <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
+      {updates.entries && <ul>{updates.entries.map(({ week,submissionId,status,underReview }) => <li key={submissionId}>
+        Week {week} · {submissionId} · Submission received · {status === "PENDING" ? (underReview ? "Under review · results pending publication" : "Results pending publication") :
+          status === "SHORTLISTED" ? "Shortlisted" : "Not shortlisted"}
+      </li>)}</ul>}
       {updates.shortlisted && <ul>{updates.shortlisted.map(({ week, published, entries }) => <li key={week}>Week {week}: {
         !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
       }</li>)}</ul>}
       {updates.final && <p>{
-        !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${prizes[updates.final.place - 1]?.label}.` : "Final results published."
+        !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."
       } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}>Download final certificate</button>}</p>}
       {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
         Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}

@@ -70,7 +70,7 @@ export const rules = [
   "Choose decorative themes and avoid depictions of sacred figures.",
   "Only one Kolam per participant can be shortlisted each week.",
   "Each participant can win only one final prize.",
-  "Social awareness and healthcare-related themes are encouraged.",
+  "Social awareness and healthcare-related themes are welcome as optional themes.",
   "The judges' decision will be final.",
   "Collect prizes in person at an approved RIO hospital unit. Prize payments through GPay or NEFT are unavailable.",
 ];

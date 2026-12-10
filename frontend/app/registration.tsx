@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { competition, instagram, legalLinks, photoGuidelines, registrationFields } from "./content";
+import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 
 const maximumPhotoBytes = 5 * 1024 * 1024;
@@ -695,7 +696,7 @@ export function Registration({ id }: { id: "registration" }) {
 
   if (privateSubmission && publicId && submissionId) {
     return (
-      <section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
+      <><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
         <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Entry submitted successfully!" : "Thank you for registering!"}</h2>
         <p>Your entry has been submitted successfully.</p>
         <dl className="registration-reference">
@@ -725,7 +726,7 @@ export function Registration({ id }: { id: "registration" }) {
           uploadIdempotencyKeyRef.current = undefined;
           submissionLock.current = "idle";
         }}>Submit another entry</button>}
-      </section>
+      </section><ParticipantUpdates /></>
     );
   }
 
@@ -750,7 +751,7 @@ export function Registration({ id }: { id: "registration" }) {
       : "Submit Entry";
 
   return (
-    <section className="registration" id={id} aria-labelledby={headingId}>
+    <><section className="registration" id={id} aria-labelledby={headingId}>
       <h2 ref={heading} id={headingId} tabIndex={-1}>{isReturning ? "Submit Another Kolam" : "Register for the Competition"}</h2>
       <p className="preview-note" id={previewId}>{local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
@@ -852,6 +853,7 @@ export function Registration({ id }: { id: "registration" }) {
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
       }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>
-    </section>
+    </section><ParticipantUpdates key={isReturning && lookupCode && verifiedMember?.registered ? verifiedMember.publicId ?? "verified" : "manual"}
+      credentials={isReturning && lookupCode && verifiedMember?.registered ? { whatsapp:mobile, returningCode:lookupCode } : undefined} /></>
   );
 }
