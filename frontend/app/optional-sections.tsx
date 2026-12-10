@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { CampaignAsset } from "./content";
+import { SponsorCards } from "./sponsor-cards";
 
 export function PreviousGallery({ photos }: { photos: readonly CampaignAsset[] }) {
   if (!photos.length) return null;
@@ -22,13 +23,7 @@ export function SponsorSection() {
     <section className="band sponsors-section" aria-labelledby="sponsor-heading">
       <div className="shell">
         <h2 id="sponsor-heading">Our Proud Sponsors</h2>
-        <div className="sponsor-strip" aria-hidden="true">
-          <div className="sponsor-track">
-            {[0, 1].map((group) => <div className="sponsor-group" key={group}>
-              {Array.from({ length: 8 }, (_, slot) => <span key={slot} />)}
-            </div>)}
-          </div>
-        </div>
+        <SponsorCards />
       </div>
     </section>
   );

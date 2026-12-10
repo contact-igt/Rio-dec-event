@@ -38,11 +38,27 @@ h2 + p { margin-top: 12px; }
 }
 .landing .band { padding-block: var(--landing-space); }
 .landing .sponsors-section { padding-block: clamp(12px, 2vw, 24px); text-align: center; }
-.sponsor-strip { overflow: hidden; margin-top: 12px; }
+.sponsor-strip { overflow: clip; padding-block: 22px 26px; }
 .sponsor-track { display: flex; width: max-content; animation: sponsor-scroll 46s linear infinite; }
-.sponsor-strip:hover .sponsor-track { animation-play-state: paused; }
+.sponsor-track[data-focused] { animation-play-state: paused; }
 .sponsor-group { display: flex; gap: 12px; padding-inline-end: 12px; }
-.sponsor-group span { width: clamp(128px, 16vw, 192px); height: 52px; border: 1px solid var(--warm-line); border-radius: var(--radius); }
+.sponsor-slot { position: relative; width: clamp(144px, 16vw, 192px); aspect-ratio: 1; border-radius: var(--radius); cursor: pointer; }
+.sponsor-slot[data-focused] { z-index: 1; }
+.sponsor-card {
+  display: grid; place-content: center; justify-items: center; gap: 12px; width: 100%; height: 100%;
+  border: 1px solid var(--warm-line); border-radius: inherit; background: var(--white);
+  color: var(--blue-deep); font-size: .875rem; font-weight: 700; pointer-events: none;
+  transition: transform .2s ease, box-shadow .2s ease, filter .2s ease, opacity .2s ease;
+}
+.sponsor-logo {
+  display: grid; place-items: center; width: 90px; aspect-ratio: 4 / 3;
+  border: 1px dashed var(--line); border-radius: 9px; color: var(--muted);
+}
+.sponsor-slot[data-focused] .sponsor-card {
+  transform: translate(var(--sponsor-focus-offset), -4px) scale(1.1);
+  box-shadow: 0 5px 12px rgb(35 39 90 / .16);
+}
+.sponsor-track[data-focused] .sponsor-slot:not([data-focused]) .sponsor-card { filter: blur(1px); opacity: .62; }
 @keyframes sponsor-scroll { to { transform: translateX(-50%); } }
 .demo-notice { padding-block: 8px; }
 .soft { background: var(--blue-soft); }
