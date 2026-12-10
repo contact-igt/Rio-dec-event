@@ -5,7 +5,7 @@ import { eventPolicy, publishedResults } from "./event-results.js";
 import { winnerCertificate } from "./winner-certificate.js";
 import { publicClientResults } from "./client-workflow.js";
 
-export function participantResults(db: PrismaClient, indianMobiles: boolean, policy = eventPolicy(), demo = false, clientWorkflow = false) {
+export function participantResults(db: PrismaClient, indianMobiles: boolean, policy = eventPolicy(), demo = false, clientWorkflow = false, weeklyScoring = false) {
   const router = Router();
   router.post(["/updates", "/certificate"], json({ limit: "1kb", inflate: false }), async (request, response) => {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
@@ -22,7 +22,7 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
       return { week, place, certificate };
     });
     if (clientWorkflow) {
-      const publicState = await publicClientResults(db);
+      const publicState = await publicClientResults(db,weeklyScoring);
       const shortlisted = publicState.weeks.map(({ week, publishedAt, entries }) => ({ week, published: Boolean(publishedAt),
         entries: entries.filter(({ participantId }) => participantId === participant.publicId).map(({ submissionId }) => submissionId) }));
       const place = publicState.winners.findIndex(({ participantId }) => participantId === participant.publicId) + 1;

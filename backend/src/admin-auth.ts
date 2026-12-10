@@ -64,7 +64,7 @@ function sessionKey(request: Request) {
   return /^[\da-f]{64}$/.test(token) ? createHash("sha256").update(token).digest("hex") : undefined;
 }
 
-export function adminAuth(account: AdminAccount, origin: string, now = Date.now, judges?: JudgeAuthentication, candidate?: AdminAccount, clientWorkflow = false) {
+export function adminAuth(account: AdminAccount, origin: string, now = Date.now, judges?: JudgeAuthentication, candidate?: AdminAccount, clientWorkflow = false, weeklyScoring = false) {
   if (candidate?.email === account.email) throw new Error("Administrator accounts must have distinct addresses");
   const router = Router();
   const sessions = new Map<string, { expires: number; staff: StaffIdentity }>();
@@ -147,7 +147,7 @@ export function adminAuth(account: AdminAccount, origin: string, now = Date.now,
   router.get("/auth/me", (_request, response) => {
     const staff = response.locals.staff as StaffIdentity;
     return response.json({ email: staff.email, role: staff.role, displayName: staff.role === "ADMIN" ? staff.displayName : undefined,
-      ...(judges ? { judging: true } : {}), ...(clientWorkflow ? { clientWorkflow: true } : {}) });
+      ...(judges ? { judging: true } : {}), ...(clientWorkflow ? { clientWorkflow: true } : {}), ...(weeklyScoring ? { weeklyScoring: true } : {}) });
   });
   return router;
 }

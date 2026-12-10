@@ -2,7 +2,7 @@
 
 import { DataState, useAdminData } from "../../../components/live";
 import { PageHeading } from "../../../components/ui";
-import { competition } from "../../../lib/data";
+import { competition, hospital } from "../../../lib/data";
 
 export default function Settings() {
   const profile = useAdminData<{ email: string; role: "ADMIN" }>("/auth/me");
@@ -14,7 +14,7 @@ export default function Settings() {
       </section>}
       <section className="panel inset"><h2>Competition information</h2>
         <dl className="detail-grid compact"><div><dt>Competition</dt><dd>{competition}</dd></div>
-          <div><dt>Organiser</dt><dd>RIO Children’s Hospital</dd></div></dl>
+          <div><dt>Organiser</dt><dd>{hospital}</dd></div></dl>
       </section>
     </div>
   </>;

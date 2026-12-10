@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Bell } from "lucide-react";
 import { DataState, useAdminData } from "./live";
 import { AdminError, adminRequest, dateTime } from "../lib/api";
 
@@ -12,6 +13,7 @@ export function ReturningCodeRequests() {
   const [issued, setIssued] = useState<{ code: string; whatsapp: string }>();
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   async function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || working) return;
@@ -29,9 +31,17 @@ export function ReturningCodeRequests() {
     } finally { form.reset(); setWorking(false); }
   }
   if (requests.error === 404) return null;
-  return <section className="panel inset page-section" aria-labelledby="participant-code-requests">
-    <h2 id="participant-code-requests">Participant Code Requests</h2>
-    {requests.data && <p role="status"><strong>{requests.data.pending ?? requests.data.rows.filter(entry => !entry.resolvedAt).length} pending</strong></p>}
+  const pending = requests.data?.rows.filter((entry) => !entry.resolvedAt) ?? [];
+  const resolved = requests.data?.rows.filter((entry) => entry.resolvedAt) ?? [];
+  const count = requests.data?.pending ?? pending.length;
+  return <section className={`panel inset page-section${count ? " recovery-pending" : ""}`} aria-labelledby="participant-code-requests">
+    <div className="section-header recovery-header">
+      <div><h2 id="participant-code-requests"><Bell size={17} aria-hidden /> Participant Code Requests</h2>
+        {requests.data && <p role="status">{count ? `${count} pending` : "No pending requests"}</p>}</div>
+      {requests.data && Boolean(count || resolved.length) && <button type="button" className="button button--secondary"
+        aria-expanded={expanded} onClick={() => { setExpanded(!expanded); setSelected(undefined); }}>
+        {expanded ? "Hide requests" : "Review requests"}</button>}
+    </div>
     {issued && <div className="form-stack">
       <p>Deliver manually to the registered WhatsApp number {issued.whatsapp}. The code cannot be retrieved later.</p>
       <input aria-label="Replacement code" value={issued.code} readOnly autoComplete="off" />
@@ -50,11 +60,14 @@ export function ReturningCodeRequests() {
       <button className="button button--primary" disabled={working}>Generate replacement code</button>
     </form>}
     {notice && <p role="status">{notice}</p>}
-    {!requests.data ? <DataState error={requests.error} retry={requests.refresh} /> : requests.data.rows.length ?
-      <ul>{requests.data.rows.map((entry) => <li key={entry.id}>
-        {entry.publicId} · {dateTime(entry.requestedAt)} IST · {entry.resolvedAt ? `Resolved by ${entry.resolvedBy}` :
+    {!requests.data ? <DataState error={requests.error} retry={requests.refresh} /> : expanded && <>
+      <ul className="detail-list">{pending.map((entry) => <li key={entry.id}>
+        {entry.publicId} · {dateTime(entry.requestedAt)} IST{" "}
           <button className="button button--secondary" type="button" disabled={working || Boolean(issued)}
-            onClick={() => { setSelected(entry); setNotice(""); }}>Review request</button>}
-      </li>)}</ul> : <p>No recovery requests.</p>}
+            onClick={() => { setSelected(entry); setNotice(""); }}>Review request</button>
+      </li>)}</ul>
+      {resolved.length > 0 && <details><summary>Resolved requests</summary><ul className="detail-list">{resolved.map((entry) =>
+        <li key={entry.id}>{entry.publicId} · {dateTime(entry.resolvedAt!)} IST · Resolved by {entry.resolvedBy}</li>)}</ul></details>}
+    </>}
   </section>;
 }

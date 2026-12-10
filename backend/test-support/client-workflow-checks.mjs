@@ -31,7 +31,7 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     GRANT SELECT (id,participant_id,round_id,status) ON submissions TO rio_demo_photo_writer;
     GRANT SELECT (name,relation_name,age,email,locality) ON participants TO rio_demo_photo_writer;
     GRANT USAGE ON SEQUENCE participant_registration_id_seq TO rio_demo_photo_writer`);
-  for (const name of ["judging-grants.sql", "client-workflow-grants.sql"]) {
+  for (const name of ["judging-grants.sql", "demo-review-grants.sql", "client-workflow-grants.sql", "weekly-score-shortlist-grants.sql"]) {
     const sql = await readFile(new URL("../deploy/" + name, import.meta.url), "utf8");
     await owner.query(sql.replace("CONNECT ON DATABASE rio_kolam TO", "CONNECT ON DATABASE rio_kolam_client_demo TO"));
   }
@@ -84,6 +84,7 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     next();
   });
   app.use(clientWorkflowRoutes(writer, () => at, undefined, { publish: true, certificates: "winners" }));
+  app.use("/scored",clientWorkflowRoutes(writer, () => at, undefined, { publish: true, certificates: "winners" },true));
   app.use((error, _req,res,_next) => res.status(500).json({ reason: error.message }));
   const server = app.listen(0, "127.0.0.1");
   await once(server,"listening");
@@ -187,4 +188,62 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
   assert.equal((await (await call("/public")).json()).winners[0].submissionId,"RIO001-W1-02");
   assert.equal((await owner.query("SELECT count(*)::int AS count FROM final_result_versions WHERE state='PUBLISHED'")).rows[0].count,2);
   assert.equal((await owner.query("SELECT count(*)::int AS count FROM judge_scores")).rows[0].count,0);
+  const scored = (path, input, role, status) => call("/scored/workflow"+path,input,role,status);
+  const marks = (value) => Object.fromEntries(["creativity","precision","symmetry","skill","appeal"].map(key=>[key,value]));
+  const mark = (id, value, version = 0, finalize = true, status = 200) => scored("/entry/"+id,{
+    action:"score",scale:"weighted-tenths-v1",marks:marks(value),version,finalize,comments:"",
+    reason:"Synthetic requested correction",
+  },"judge",status);
+  const week = async (number) => (await scored(`/shortlist/${number}`)).json();
+  at=Date.parse(day(1,1));
+  await mark("RIO001-W2-01",87,0,false);
+  assert.equal((await (await scored("/entry/RIO001-W2-01",undefined,"judge")).json()).status,"Draft Score");
+  await mark("RIO001-W2-01",101,1,true,422);
+  await mark("RIO001-W2-01",90,1);
+  await mark("RIO001-W2-01",80,1,true,409);
+  await mark("RIO002-W2-01",80);
+  await scored("/shortlist/2/approve",{version:0},"judge",403);
+  await scored("/shortlist/2/approve",{version:0},"admin",409);
+  await mark("RIO001-W1-01",95);
+  await mark("RIO001-W1-02",82);
+  assert.equal((await week(1)).pending,1);
+  at=Date.parse(day(1,14));
+  await scored("/shortlist/1/approve",{version:0},"admin",409);
+  await mark("RIO002-W1-01",95);
+  assert.deepEqual((await week(1)).recommended,["RIO001-W1-01"]);
+  await scored("/shortlist/1/publish",{version:0},"admin",409);
+  await scored("/shortlist/1/approve",{version:0});
+  await scored("/shortlist/1/publish",{version:1});
+  at=Date.parse(day(2,14));
+  assert.deepEqual((await week(2)).recommended,["RIO001-W2-01","RIO002-W2-01"]);
+  await scored("/shortlist/2/approve",{version:0});
+  await mark("RIO002-W2-01",81,1);
+  await scored("/shortlist/2/publish",{version:1},"admin",409);
+  await scored("/shortlist/2/approve",{version:2});
+  await scored("/shortlist/2/publish",{version:3});
+  assert.deepEqual((await (await scored("")).json()).ranking,[]);
+  at=Date.parse(day(3,14));
+  await mark("RIO003-W3-01",70);
+  await scored("/shortlist/3/approve",{version:0});
+  await scored("/shortlist/3/publish",{version:1});
+  const combined = await (await scored("")).json();
+  assert.deepEqual(combined.ranking.map(row=>[row.participantId,row.entryIds,row.average]),[
+    ["RIO001",["RIO001-W1-01"],9.5],["RIO002",["RIO002-W2-01"],8.1],["RIO003",["RIO003-W3-01"],7],
+  ]);
+  await mark("RIO001-W1-01",64,1);
+  assert.equal((await (await scored("")).json()).ranking[0].average,9.5);
+  assert.equal((await week(1)).state,"REVIEW");
+  assert.equal((await (await scored("/entry/RIO001-W1-01",undefined,"judge")).json()).history.length,2);
+  const finalIds = combined.ranking.map((row) => row.entryIds[0]);
+  const finalVersion = combined.publication.version;
+  at=Date.parse(day(5,1));
+  await scored("/final",{action:"save",version:finalVersion,entryIds:finalIds,resolution:""},"judge",403);
+  await scored("/final",{action:"save",version:finalVersion,entryIds:[finalIds[0],finalIds[0],finalIds[2]],resolution:""},"admin",422);
+  await scored("/final",{action:"save",version:finalVersion,entryIds:finalIds,resolution:""});
+  await scored("/final",{action:"approve",version:finalVersion+1});
+  await scored("/final",{action:"publish",version:finalVersion+2},"admin",409);
+  at=Date.parse(day(7,1));
+  await scored("/final",{action:"publish",version:finalVersion+2});
+  await scored("/final",{action:"publish",version:finalVersion+2});
+  assert.deepEqual((await (await scored("")).json()).published.map(({ submissionId }) => submissionId),finalIds);
 }

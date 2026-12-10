@@ -1,5 +1,5 @@
 export type ImageKind = "MAIN" | "VERIFICATION";
-export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; displayName?: string; judging?: boolean; clientWorkflow?: boolean };
+export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; displayName?: string; judging?: boolean; clientWorkflow?: boolean; weeklyScoring?: boolean };
 export type Round = {
   number: number; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
   _count: { submissions: number };
@@ -12,7 +12,7 @@ export type PersonDetail = Person & { relationName: string; address: string; con
   photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null };
 export type Entry = {
   publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number }; slot: number;
-  submittedAt: string; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
+  submittedAt: string; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
 };
 export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
 export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDetail; previous: string | null; next: string | null;
@@ -26,12 +26,15 @@ export type Page<T> = { rows: T[]; total: number; page: number; limit: number };
 export type Dashboard = { participants: number; submissions: number; rounds: Round[]; recent: Entry[]; currentRound: number | null };
 
 export class AdminError extends Error {
-  constructor(readonly status: number) { super("Admin request failed"); }
+  constructor(readonly status: number, readonly code?: string) { super("Admin request failed"); }
 }
 
 export async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch("/api/admin" + path, { cache: "no-store", ...init });
-  if (!response.ok) throw new AdminError(response.status);
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new AdminError(response.status, typeof error?.code === "string" ? error.code : undefined);
+  }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 

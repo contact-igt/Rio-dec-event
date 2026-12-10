@@ -218,7 +218,7 @@ function start() {
     profileDb: clientWorkflow ? prisma : undefined,
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
-    ? participantResults(prisma, config.indianMobiles, undefined, true, clientWorkflow) : undefined;
+    ? participantResults(prisma, config.indianMobiles, undefined, true, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true") : undefined;
   const recovery = config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true" ? privateReturningCodes(prisma) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow }, Date.now, routes, results, recovery, openRound);
   const server = app.listen(config.port, config.host, () => {

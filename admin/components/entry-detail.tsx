@@ -62,7 +62,7 @@ export function EntryDetail({ id }: { id: string }) {
           {!judge && <><div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>
           <div><dt>Locality</dt><dd>{person.locality}</dd></div></>}
         </dl></section>
-        {profile?.clientWorkflow ? <ClientEntryReview id={id} judge={judge} final={final} />
+        {profile?.clientWorkflow ? <ClientEntryReview id={id} judge={judge} final={final} scored={profile.weeklyScoring} />
           : profile?.judging ? <JudgingScore id={id} judge={judge} />
             : <section className="panel inset"><h2>Judge scores</h2><p className="muted small">Scoring is unavailable.</p></section>}
       </div>

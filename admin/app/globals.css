@@ -222,8 +222,13 @@ select { padding-right: 8px; }
 .judge-password-field { display: grid; gap: 4px; min-width: 0; }
 .form-stack .field-icon input { border: 0; padding: 0; }
 .login-photo { min-height: 100%; position: relative; background: #777c9b; }
-.login-photo img { object-position: 56% center; }
-.login-photo--admin img { object-position: 58% 56%; }
+.login-photo img { object-position: 58% 56%; }
+.review-photos .photo-button img { object-fit: contain; }
+.workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 12px; }
+.workflow-photo { position: relative; width: 82px; }
+.recovery-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.recovery-summary h2 { flex: 1 1 auto; }
+.recovery-pending { background: var(--pink-soft, #fff1f4); }
 
 @media (max-width: 1220px) { .gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1050px) {
@@ -277,3 +282,10 @@ select { padding-right: 8px; }
   .button, .icon-button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+.workflow-thumbnail { width: 5rem; }
+.workflow-thumbnail img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; }
+.entry-photo .photo-loading, .photo-button .photo-loading { position: absolute; inset: 0; display: grid; place-items: center; padding: .5rem; background: #f0eff6; color: var(--ink); border-radius: 0; }
+.recovery-pending { background: #fff4f6; }
+.recovery-header { flex-wrap: wrap; gap: .75rem; }
+.recovery-header h2 { display: flex; align-items: center; gap: .5rem; }
+.recovery-header p { margin-bottom: 0; }

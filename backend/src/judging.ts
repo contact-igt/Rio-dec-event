@@ -37,7 +37,7 @@ export function judgeAuthentication(db: PrismaClient) {
   };
 }
 
-export function judgeReadScope(db: PrismaClient, clientWorkflow = false): RequestHandler {
+export function judgeReadScope(db: PrismaClient, clientWorkflow = false, weeklyScoring = false): RequestHandler {
   return async (request, response, next) => {
     const staff = staffFrom(response);
     if (staff.role === "JUDGE") {
@@ -46,7 +46,14 @@ export function judgeReadScope(db: PrismaClient, clientWorkflow = false): Reques
       }
       const [assignments, finalized] = await Promise.all([
         db.judgingAssignment.findMany({ where: { judgeId: staff.id }, select: { roundId: true } }),
-        request.path.startsWith("/submissions") ? clientWorkflow
+        request.path.startsWith("/submissions") ? weeklyScoring
+          ? db.$queryRaw<{ submissionId: string }[]>`SELECT DISTINCT ON(s.id) s.id AS "submissionId"
+            FROM public.submissions s LEFT JOIN LATERAL (SELECT finalized FROM public.weekly_score_revisions r
+              WHERE r.submission_id=s.id AND r.judge_id=${staff.id}::uuid ORDER BY version DESC LIMIT 1) v ON true
+            LEFT JOIN public.judge_scores j ON j.submission_id=s.id AND j.judge_id=${staff.id}::uuid
+            WHERE coalesce(v.finalized,j.finalized_at IS NOT NULL AND j.marks->>'scale'='weighted-tenths-v1' AND NOT EXISTS(
+              SELECT 1 FROM public.published_score_amendments a WHERE a.score_id=j.id AND a.approved_at IS NOT NULL))`
+          : clientWorkflow
           ? db.$queryRaw<{ submissionId: string }[]>`SELECT submission_id AS "submissionId" FROM public.shortlist_reviews WHERE reviewed_by=${staff.id}::uuid`
           : db.judgeScore.findMany({ where: { judgeId: staff.id, finalizedAt: { not: null } }, select: { submissionId: true } }) : [],
       ]);

@@ -12,12 +12,15 @@ import { dateTime, shortDate, type Dashboard } from "../../../lib/api";
 export default function DashboardPage() {
   const clientWorkflow = useWorkspaceProfile()?.clientWorkflow;
   const { data, error, refresh } = useAdminData<Dashboard>("/dashboard");
+  const progress = useAdminData<{ weeks: { total: number; completed?: number; pending: number }[] }>(clientWorkflow ? "/workflow" : null);
   const current = data?.rounds.find((round) => round.number === data.currentRound);
   const totals = [
     { label: "Registered participants", count: data?.participants, icon: Users, tone: "pink" },
     { label: "Completed submissions", count: data?.submissions, icon: Images, tone: "lavender" },
-    { label: "Reviewed", count: undefined, icon: CheckCircle2, tone: "green" },
-    { label: "Pending review", count: undefined, icon: Clock3, tone: "pink" },
+    ...(progress.data ? [
+      { label: "Completed reviews", count: progress.data.weeks.reduce((sum, week) => sum + (week.completed ?? week.total - week.pending), 0), icon: CheckCircle2, tone: "green" },
+      { label: "Pending reviews", count: progress.data.weeks.reduce((sum, week) => sum + week.pending, 0), icon: Clock3, tone: "pink" },
+    ] : []),
   ];
   const scale = Math.max(1, ...(data?.rounds.map((round) => round._count.submissions) ?? []));
   return <>
@@ -28,7 +31,7 @@ export default function DashboardPage() {
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <div className="stats">{totals.map(({ label, count, icon: Icon, tone }) => <section key={label} className="stat panel">
         <div className={`stat-icon stat-icon--${tone}`}><Icon size={21} aria-hidden /></div>
-        <div><h2>{label}</h2>{count === undefined ? <p className="muted small">Unavailable</p> : <strong>{count}</strong>}</div>
+        <div><h2>{label}</h2><strong>{count}</strong></div>
       </section>)}</div>
       {clientWorkflow && <ClientWorkflowView view="dashboard" />}
       <div className="dashboard-split">

@@ -21,7 +21,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
   const [sort, setSort] = useState(params.get("sort") === "oldest" ? "oldest" : "newest");
   const [review, setReview] = useState(params.get("review") === "reviewed" ? "reviewed" : params.get("review") === "pending" ? "pending" : "");
   const rounds = useAdminData<{ rows: Round[]; currentRound: number | null }>("/rounds");
-  const week = (selectedWeek === undefined ? rounds.data?.currentRound : selectedWeek) ?? undefined;
+  const week = (selectedWeek === undefined && !profile?.weeklyScoring ? rounds.data?.currentRound : selectedWeek) ?? undefined;
   const entries = useAdminData<Page<Entry>>(rounds.data ?
     `/submissions?page=${page}&limit=8&q=${encodeURIComponent(search)}&sort=${sort}${week ? `&round=${week}` : ""}${judge && review ? `&review=${review}` : ""}` : null);
   const reviewed = useAdminData<Page<Entry>>(judge ? `/submissions?limit=1&review=reviewed${week ? `&round=${week}` : ""}` : null);
@@ -31,7 +31,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
   if (judge && review) entryQuery.set("review", review);
   if (scoring) entryQuery.set("from", "scoring");
   return <>
-    <PageHeading title={judge && profile.clientWorkflow ? "Weekly Shortlisting" : scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); reviewed.refresh(); pending.refresh(); }}>Refresh gallery</button>}>
+    <PageHeading title={judge && profile?.weeklyScoring ? "Weekly Judging" : judge && profile?.clientWorkflow ? "Weekly Shortlisting" : scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); reviewed.refresh(); pending.refresh(); }}>Refresh gallery</button>}>
       Browse completed entries and open the two uploaded photographs.
     </PageHeading>
     {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <div className="week-row">

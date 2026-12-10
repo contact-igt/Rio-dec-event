@@ -12,8 +12,8 @@ type Judging = { scale?: string; rubric: Criterion[]; mine?: Score | null; summa
   corrections?: { id: string; judgeId: string; reason: string; total: number; proposedBy: string; approvedBy: string | null;
     marks: Record<string, number> }[] };
 
-export function ScoreForm({ path, rubric, initial, allowRevision, final = false }: {
-  path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean; final?: boolean;
+export function ScoreForm({ path, rubric, initial, allowRevision, final = false, onSaved }: {
+  path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean; final?: boolean; onSaved?(score: Score): void;
 }) {
   const [score, setScore] = useState(initial);
   const [marks, setMarks] = useState<Record<string, string>>(Object.fromEntries(Object.entries(initial?.marks ?? {}).map(([key, value]) => [
@@ -53,6 +53,7 @@ export function ScoreForm({ path, rubric, initial, allowRevision, final = false 
         ...(editing ? { reason } : {}),
       }) });
       setScore(saved); setEditing(false); setReason(""); setMessage(finalize ? "Review finalized." : "Draft saved.");
+      onSaved?.(saved);
     } catch (failure) {
       const status = failure instanceof AdminError ? failure.status : 503;
       setError(status === 409 ? "This score changed or was finalized. Reload the entry to see the latest version."

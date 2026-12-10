@@ -4,6 +4,7 @@ import type { AdminImageSigner } from "./admin-images.js";
 import { isParticipantId } from "./participant-id.js";
 import { shortSubmissionId, submissionLookup, withSubmissionId } from "./submission-reference.js";
 import { scheduledRound } from "./round-schedule.js";
+import { weeklyReviewRows } from "./weekly-scoring.js";
 
 const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
@@ -85,7 +86,8 @@ async function readPhotoReview(db: PrismaClient, submissionId: string, allowedRo
   }) };
 }
 
-export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, scheduleClock?: () => number, reviewPhotos = false, clientWorkflow = false) {
+export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, scheduleClock?: () => number, reviewPhotos = false,
+  clientWorkflow = false, weeklyScoring = false, judging?: PrismaClient) {
   const router = Router();
   function timing<T extends Prisma.RoundGetPayload<{ select: typeof roundSelect }>>(rounds: T[]) {
     if (!scheduleClock) return rounds;
@@ -181,15 +183,18 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const where = submissionFilters(access, options);
     const { total, rows } = await db.$transaction(async (transaction) => {
       const total = await transaction.submission.count({ where });
-      const rows = await transaction.submission.findMany({ where, select: { ...entrySelect, id: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
+      const rows = await transaction.submission.findMany({ where, select: { ...entrySelect, id: true, roundId: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
     const finalized = new Set(access.judge?.finalized);
     const shortlist = clientWorkflow && rows.length ? await db.$queryRaw<{ id: string; shortlisted: boolean }[]>`
       SELECT submission_id AS id,shortlisted FROM public.shortlist_reviews WHERE submission_id=ANY(${rows.map(({ id }) => id)}::uuid[])` : [];
     const decisions = new Map(shortlist.map(({ id, shortlisted }) => [id, shortlisted]));
-    return response.json({ total, rows: rows.map(({ id, ...entry }) => ({ ...withSubmissionId(entry),
-      ...(clientWorkflow ? { reviewStatus: !decisions.has(id) ? "Pending Review" : decisions.get(id) ? "Shortlisted" : "Not Shortlisted" }
+    const scores = weeklyScoring && judging ? new Map((await Promise.all([...new Set(rows.map(({ roundId }) => roundId))]
+      .map((id) => weeklyReviewRows(judging,id)))).flat().map((row) => [row.submissionId,row.status])) : undefined;
+    return response.json({ total, rows: rows.map(({ id, roundId: _roundId, ...entry }) => ({ ...withSubmissionId(entry),
+      ...(scores ? { reviewStatus: scores.get(withSubmissionId(entry).submissionId ?? entry.publicId) ?? "Pending Review" }
+        : clientWorkflow ? { reviewStatus: !decisions.has(id) ? "Pending Review" : decisions.get(id) ? "Shortlisted" : "Not Shortlisted" }
         : access.judge ? { reviewStatus: finalized.has(id) ? "Reviewed" : "Pending" } : {}) })), page, limit });
   });
 

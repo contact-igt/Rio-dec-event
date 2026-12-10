@@ -13,8 +13,9 @@ function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
   if (group === "workflow") return (path.length === 1 && method === "GET") ||
     (path.length === 3 && id === "entry" && adminId.test(images)) ||
+    (path.length === 3 && method === "GET" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images)) ||
     (path.length === 2 && method === "POST" && ["final","schedule"].includes(id)) ||
-    (path.length === 4 && ((method === "POST" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images) && kind === "publish") ||
+    (path.length === 4 && ((method === "POST" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images) && ["approve","publish"].includes(kind)) ||
       (method === "GET" && id === "final" && images === "certificate" && /^[1-3]$/.test(kind))));
   if (group === "recovery") return (method === "GET" && path.length === 1) ||
     (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
