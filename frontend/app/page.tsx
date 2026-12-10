@@ -6,7 +6,7 @@ import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
 import {
-  approvedSponsor, branches, campaignName, competition, faqs, images, legalLinks, photoExamples, photoGuidelines,
+  branches, campaignName, competition, faqs, images, instagram, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
   previousGallery, prizes, rules, socials, steps, weeks, type CampaignPhoto,
 } from "./content";
 
@@ -98,10 +98,10 @@ export default function Home() {
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
+                <h1 id="hero-heading">{competition.title} <span>{competition.titleAccent}</span></h1>
                 <p className="eyebrow">Presented by {competition.organizer}</p>
-                <h1 id="hero-heading">{competition.title} <span>{competition.year}</span></h1>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
-                <p className="hero-description">Celebrate the beautiful tradition of Margazhi through your creativity and handmade Kolam designs. Join RIO Children&apos;s Hospital&apos;s three-week Kolam competition and stand a chance to become one of our weekly winners.</p>
+                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the three-week competition for a chance to be shortlisted for combined final judging.</p>
                 <div className="hero-art" aria-hidden="true">
                   <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
                 </div>
@@ -109,12 +109,14 @@ export default function Home() {
                   <div><dt><LandingIcon name="calendar" />Competition starts</dt><dd>{competition.startDate}</dd></div>
                   <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{competition.rounds} weeks</dd></div>
                   <div><dt><LandingIcon name="photo" />Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
-                  <div><dt><LandingIcon name="prize" />Weekly winners</dt><dd>Results posted here</dd></div>
+                  <div><dt><LandingIcon name="prize" />Weekly shortlist</dt><dd>Qualify for final judging</dd></div>
                 </dl>
                 <RegisterLink />
               </div>
             </div>
           </section>
+
+          <SponsorSection />
 
           <div className="band">
             <div className="shell about-grid">
@@ -122,7 +124,7 @@ export default function Home() {
                 <div className="prose">
                   <p className="eyebrow">About the Competition</p>
                   <h2 id="about-heading">Celebrating the Art of Margazhi</h2>
-                  <p>Margazhi is a season that celebrates tradition, creativity and the beautiful art of Kolam. RIO Children&apos;s Hospital invites women to showcase their artistic talent through original handmade Kolam designs.</p>
+                  <p>Margazhi is a season that celebrates tradition, creativity and the beautiful art of Kolam. {competition.organizer} invites women to showcase their artistic talent through original handmade Kolam designs.</p>
                   <p>Through this three-week competition, participants can share their creativity and receive recognition for their artistic work.</p>
                 </div>
                 <figure className="about-photo"><CampaignImage photo={images.about} /></figure>
@@ -181,22 +183,36 @@ export default function Home() {
                   <h2 id="schedule-heading">Three Weeks of Creativity</h2>
                   <p>Participate every week and stand a chance to be recognized for your creativity.</p>
                   <ol className="schedule">{weeks.map((week) => <li key={week}>{week}</li>)}</ol>
-                  <p>Starts {competition.startDate}. Weekly results will be published after review. Prize distribution is planned for Saturdays.</p>
+                  <p>Starts {competition.startDate}. Weekly shortlists qualify for combined final judging. Final winners will be announced at the end of the competition. Prize distribution is planned for Saturdays.</p>
                   <p className="schedule-note">{competition.scheduleNote}</p>
                 </section>
                 <section className="rules-section" id="rules" aria-labelledby="rules-heading">
                   <h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
                   <p className="rules-note">Detailed terms and prize collection instructions will be shared once available.</p>
-                  <ul className="rules-list" role="list">{rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+                  <ul className="rules-list" role="list">
+                    {rules.map((rule) => <li key={rule}>{rule}</li>)}
+                    <li><span>Participants must follow <a className="text-button" href={instagram}>RIO&apos;s official Instagram page</a>.</span></li>
+                  </ul>
                 </section>
               </div>
             </div>
           </div>
 
+          <section className="band" aria-labelledby="judging-heading">
+            <div className="shell">
+              <h2 id="judging-heading">Judging Criteria</h2>
+              <ul className="rules-list" role="list">
+                {judgingCriteria.map(([label, description]) => <li key={label}>
+                  <span><strong>{label}.</strong> {description}</span>
+                </li>)}
+              </ul>
+            </div>
+          </section>
+
           <section className="band prize-section" aria-labelledby="prizes-heading">
             <div className="shell">
                 <h2 id="prizes-heading">Your Creativity Deserves Recognition</h2>
-                <p>Weekly winners will receive recognition. Prize details will be shared once confirmed.</p>
+                <p>Final winners will receive recognition. Prize details will be shared once confirmed.</p>
                 <ol className="prizes">
                   {prizes.map(({ label, photo, description }, index) => (
                     <li key={label}>
@@ -217,7 +233,6 @@ export default function Home() {
           </div>
 
           <PreviousGallery photos={previousGallery} />
-          <SponsorSection sponsor={approvedSponsor} />
 
           <section className="band faq-band" aria-labelledby="faq-heading">
             <div className="shell faq-grid">
@@ -234,12 +249,12 @@ export default function Home() {
               <div className="closing-grid">
                 <div className="closing-story prose">
                   <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
-                  <p>Celebrate tradition, share your talent and become part of the RIO {campaignName}.</p>
+                  <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
                   <ul className="closing-highlights" role="list">
                     <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
                     <li><LandingIcon name="photo" />Up to {competition.weeklyEntries} Kolams per participant each week</li>
                     <li><LandingIcon name="calendar" />{competition.rounds} weeks of competition</li>
-                    <li><LandingIcon name="prize" />Weekly winner recognition</li>
+                    <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
                 </div>
                 <div className="closing-form"><Registration id="registration" /><ParticipantUpdates /></div>

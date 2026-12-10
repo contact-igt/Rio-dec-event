@@ -7,7 +7,7 @@ import { campaignName, competition, images } from "./content";
 
 export const metadata: Metadata = {
   title: `${campaignName} | ${competition.organizer}`,
-  description: "Celebrate the tradition of Margazhi with RIO Children's Hospital's three-week handmade Kolam competition.",
+  description: `Celebrate the tradition of Margazhi with the three-week handmade Kolam competition presented by ${competition.organizer}.`,
   icons: { icon: images.logo },
   robots: { index: false, follow: false },
 };

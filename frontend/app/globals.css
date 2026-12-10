@@ -37,6 +37,13 @@ h2 + p { margin-top: 12px; }
   background: var(--canvas);
 }
 .landing .band { padding-block: var(--landing-space); }
+.landing .sponsors-section { padding-block: clamp(12px, 2vw, 24px); text-align: center; }
+.sponsor-strip { overflow: hidden; margin-top: 12px; }
+.sponsor-track { display: flex; width: max-content; animation: sponsor-scroll 46s linear infinite; }
+.sponsor-strip:hover .sponsor-track { animation-play-state: paused; }
+.sponsor-group { display: flex; gap: 12px; padding-inline-end: 12px; }
+.sponsor-group span { width: clamp(128px, 16vw, 192px); height: 52px; border: 1px solid var(--warm-line); border-radius: var(--radius); }
+@keyframes sponsor-scroll { to { transform: translateX(-50%); } }
 .demo-notice { padding-block: 8px; }
 .soft { background: var(--blue-soft); }
 .prose > * + * { margin-top: 12px; }
@@ -438,5 +445,6 @@ h2 + p { margin-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  .sponsor-track { animation: none; }
   *, *::before, *::after { transition-duration: 0s !important; }
 }

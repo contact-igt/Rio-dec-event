@@ -1,7 +1,7 @@
 export const competition = {
-  title: "Margazhi Kolam Competition",
-  year: 2026,
-  organizer: "RIO Children's Hospital",
+  title: "Mangaiyarum",
+  titleAccent: "Margaliyum",
+  organizer: "RIO Hospital for Women and Children",
   startDate: "December 16, 2026",
   rounds: 3,
   weeklyEntries: 2,
@@ -10,12 +10,12 @@ export const competition = {
   site: "https://www.riochildrenshospital.com/",
   scheduleNote: "Detailed weekly schedule will be announced soon.",
   prizeNote: "Prize details will be announced soon.",
-  winnerNote: "Our weekly winners will be announced here. Stay tuned!",
+  winnerNote: "No results have been published for this week.",
   notice: "Only original handmade Kolams are accepted. AI-generated Kolam images are not permitted.",
 };
 
 export const weeks = Array.from({ length: competition.rounds }, (_, index) => `Week ${index + 1}`);
-export const campaignName = `${competition.title} ${competition.year}`;
+export const campaignName = `${competition.title} ${competition.titleAccent}`;
 
 export type CampaignAsset = { src: string; alt: string };
 export type CampaignPhoto = CampaignAsset & { width: number; height: number };
@@ -59,7 +59,7 @@ export const steps = [
   ["Register", "Complete the registration form with your personal details."],
   ["Create Your Kolam", "Create an original handmade Kolam using your own creativity."],
   ["Upload Your Photographs", "Submit the two required photographs of your Kolam."],
-  ["Await the Results", "The judges will review the weekly entries and select the winners."],
+  ["Await the Results", "Judges will shortlist entries each week for combined final judging."],
 ];
 
 export const rules = [
@@ -67,18 +67,28 @@ export const rules = [
   `Each participant may enter up to ${competition.weeklyEntries} Kolams per week, with two clear photographs per entry.`,
   "All Kolams must be original, handmade and creative.",
   "AI-generated Kolam images and other people's Kolams are not accepted.",
-  "Religious deity designs are not accepted.",
+  "Choose decorative themes and avoid depictions of sacred figures.",
+  "Only one Kolam per participant can be shortlisted each week.",
+  "Each participant can win only one final prize.",
   "Social awareness and healthcare-related themes are encouraged.",
   "The judges' decision will be final.",
   "Collect prizes in person at an approved RIO hospital unit. Prize payments through GPay or NEFT are unavailable.",
 ];
+
+export const judgingCriteria = [
+  ["Creativity & Originality", "Original ideas and creative use of traditional Kolam techniques."],
+  ["Precision & Neatness", "Clean lines and careful finishing."],
+  ["Symmetry & Balance", "Balanced arrangement and consistent patterns."],
+  ["Overall Visual Appeal", "The overall harmony and impact of the design."],
+  ["Complexity", "The intricacy of the pattern and the skill needed to create it."],
+] as const;
 
 export const faqs = [
   ["Who can participate in the competition?", "The competition is open to women aged 18 to 60, inclusive."],
   ["How many Kolams can I submit each week?", "Each participant can submit a maximum of two Kolam entries per week."],
   ["How many photographs are required?", "Two photographs are required for each entry: one showing your Kolam and another showing you alongside the same Kolam."],
   ["Can I submit an AI-generated Kolam image?", "No. Only original handmade Kolams are accepted."],
-  ["When will the winners be announced?", "Weekly winners will appear on this website after results are approved."],
+  ["When will the winners be announced?", "Shortlisted entries qualify for combined final judging. Final winners will be announced at the end of the competition."],
   ["How can I collect my prize?", "Prizes must be collected in person at an approved RIO hospital unit. The organizers will provide the final collection instructions."],
 ];
 
@@ -89,17 +99,15 @@ export const branches = [
   ["Thanjavur", "21/3082, 1st St, VOC Nagar, Parisutham Nagar, Thanjavur 613007"],
 ];
 
+export const instagram = "https://instagram.com/riochildrenhospitals";
 export const socials = [
-  ["Instagram", "https://instagram.com/riochildrenhospitals"],
+  ["Instagram", instagram],
   ["YouTube", "https://youtube.com/@riochildrenshospital"],
 ];
 
 export const legalLinks: { terms?: string; privacy?: string } = {};
 
 export const previousGallery: readonly CampaignAsset[] = [];
-
-export type Sponsor = { name: string; logo: string };
-export const approvedSponsor: Sponsor | undefined = undefined;
 
 export const images = {
   logo: "/images/rio-hospital-logo.png",
@@ -133,7 +141,7 @@ export const photoExamples: readonly CampaignPhoto[] = [
 
 export const pendingConfirmations = [
   "Round deadlines and announcement times", "Prize details, photographs and collection ID",
-  "Pothys sponsorship and official logo", "Chairman-approved theme and creative assets",
+  "Approved sponsor logos", "Chairman-approved theme and creative assets",
   "Previous competition photographs and winners",
   "Dedicated contact number and WhatsApp", "Terms, applicable privacy policy and final language",
   "Social media rules and upload restrictions", "Certificate templates and eligibility", "Returning verification method",

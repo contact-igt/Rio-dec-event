@@ -39,7 +39,7 @@ export function WeeklyWinners() {
   return (
     <section className="winners-section" id="winners" aria-labelledby="winners-heading">
       <div>
-        <h2 id="winners-heading">Meet Our Weekly Winners</h2>
+        <h2 id="winners-heading">Published Competition Results</h2>
         <div className="tabs" role="tablist" aria-label="Competition weeks">
           {weeks.map((week, index) => (
             <button key={week} type="button" role="tab" id={`week-tab-${index}`} aria-selected={active === index}
