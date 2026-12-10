@@ -1,5 +1,8 @@
 "use client";
 
+import { ClientWorkflowView } from "../../../components/client-workflow";
+import { useWorkspaceProfile } from "../../../components/shell";
+
 import { CalendarDays } from "lucide-react";
 import { useState } from "react";
 import { DataState, useAdminData } from "../../../components/live";
@@ -13,6 +16,10 @@ function roundState(round: Round, now: number) {
 }
 
 export default function Rounds() {
+  return useWorkspaceProfile()?.clientWorkflow ? <ClientWorkflowView view="schedule" /> : <LegacyRounds />;
+}
+
+function LegacyRounds() {
   const rounds = useAdminData<{ rows: Round[] }>("/rounds");
   const [now, setNow] = useState(Date.now);
   return <>

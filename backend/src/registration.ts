@@ -14,6 +14,7 @@ type SyntheticFixtureCheck = (fields: {
 type PrivateRegistrationPolicy = {
   requireActiveWindow: RequestHandler;
   allowFixture: SyntheticFixtureCheck;
+  clientWorkflow?: boolean;
 };
 
 const textFields = {
@@ -22,7 +23,7 @@ const textFields = {
   locality: ["Locality", 120],
   address: ["Full address", 500],
 } as const;
-const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible"]);
+const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible", "instagramConfirmed", "photoUsageConsent"]);
 
 export function normalizeWhatsApp(value: unknown) {
   if (typeof value !== "string" || value.length > 40) return null;
@@ -106,6 +107,8 @@ export function registrationRouter(
     }
     if (input.accepted !== true) fields.accepted = "Accept the competition rules and consent to saving these details.";
     if (input.eligible !== true) fields.eligible = "Confirm you meet the women-only eligibility requirement.";
+    if (privatePolicy?.clientWorkflow && input.instagramConfirmed !== true) fields.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
+    if (input.photoUsageConsent !== undefined && typeof input.photoUsageConsent !== "boolean") fields.photoUsageConsent = "Select a valid photo consent choice.";
 
     if (Object.keys(fields).length || !validAge || !whatsapp) {
       response.status(422).json({ code: "INVALID_FIELDS", message: "Check your registration details.", fields });
@@ -120,8 +123,11 @@ export function registrationRouter(
 
     if (participants) {
       try {
+        const now = new Date();
         const { publicId } = await participants.create({
-          data: { ...details, email: email || null, consentAt: new Date() },
+          data: { ...details, email: email || null, consentAt: now, ...(privatePolicy?.clientWorkflow ? {
+            instagramConfirmedAt: now, photoUsageConsent: input.photoUsageConsent === true, photoUsageRecordedAt: now,
+          } : {}) },
           select: { publicId: true },
         });
         response.status(201).json({ publicId });

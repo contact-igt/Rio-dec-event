@@ -99,7 +99,7 @@ export default function Home() {
             <div className="shell hero-grid">
               <div className="hero-story">
                 <h1 id="hero-heading">{competition.title} <span>{competition.titleAccent}</span></h1>
-                <p className="eyebrow">Presented by {competition.organizer}</p>
+                <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the three-week competition for a chance to be shortlisted for combined final judging.</p>
                 <div className="hero-art" aria-hidden="true">

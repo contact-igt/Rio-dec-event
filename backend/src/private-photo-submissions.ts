@@ -25,7 +25,7 @@ export class PrivatePhotoError extends Error {
 }
 
 export function createPrivatePhotoSubmissions({
-  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled,
+  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled, clientWorkflow = false,
 }: {
   prisma: PrismaClient;
   storage: PrivatePhotoStorage;
@@ -34,6 +34,7 @@ export function createPrivatePhotoSubmissions({
   now?: () => number;
   scheduled?: boolean;
   comparePhotos?: boolean;
+  clientWorkflow?: boolean;
 }) {
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
     const select = { id: true, publicId: true, name: true, relationName: true, age: true, whatsapp: true,
@@ -65,6 +66,7 @@ export function createPrivatePhotoSubmissions({
   }
 
   async function requireOpenRound(db: Prisma.TransactionClient) {
+    if (clientWorkflow) await db.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended('rio-client-workflow',0))::text`;
     const at = new Date(now()).toISOString();
     const round = await db.$queryRaw<{ id: string }[]>`
       SELECT current_round.id FROM public.rounds AS current_round

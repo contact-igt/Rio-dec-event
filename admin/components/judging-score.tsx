@@ -5,14 +5,16 @@ import { AdminError, adminRequest } from "../lib/api";
 import { displayJudgingPoints, formatJudgingScore, judgingScale, judgingTenths } from "../lib/judging-scale";
 import { DataState, useAdminData } from "./live";
 
-type Criterion = { key: string; label: string; weight: number };
-type Score = { judgeId: string; version: number; legacy: boolean; marks: Record<string, number | null>; comments: string; total: number; finalizedAt: string | null };
+export type Criterion = { key: string; label: string; weight: number };
+export type Score = { judgeId: string; version: number; legacy: boolean; marks: Record<string, number | null>; comments: string; total: number; finalizedAt: string | null };
 type Judging = { scale?: string; rubric: Criterion[]; mine?: Score | null; summary?: { completed: number; pending: number; average: number | null; status: string };
   judges?: { name: string; score: Score | null }[]; canEditFinalized?: boolean; legacyConflict?: boolean;
   corrections?: { id: string; judgeId: string; reason: string; total: number; proposedBy: string; approvedBy: string | null;
     marks: Record<string, number> }[] };
 
-function ScoreForm({ path, rubric, initial, allowRevision }: { path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean }) {
+export function ScoreForm({ path, rubric, initial, allowRevision, final = false }: {
+  path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean; final?: boolean;
+}) {
   const [score, setScore] = useState(initial);
   const [marks, setMarks] = useState<Record<string, string>>(Object.fromEntries(Object.entries(initial?.marks ?? {}).map(([key, value]) => [
     key, value === null || (!initial?.finalizedAt && judgingTenths(String(value)) === undefined) ? "" : String(value),
@@ -47,6 +49,7 @@ function ScoreForm({ path, rubric, initial, allowRevision }: { path: string; rub
     try {
       const saved = await adminRequest<Score>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         scale: judgingScale, marks: Object.fromEntries(entries.map(({ key, tenths }) => [key, tenths])), comments, finalize, version: score?.version ?? 0,
+        ...(final ? { action: "score" } : {}),
         ...(editing ? { reason } : {}),
       }) });
       setScore(saved); setEditing(false); setReason(""); setMessage(finalize ? "Review finalized." : "Draft saved.");

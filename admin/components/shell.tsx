@@ -35,7 +35,10 @@ export function Shell({ children, profile, demo }: { children: ReactNode; profil
   const { email, role, displayName } = profile;
   const adminLabel = displayName ?? email;
   const judge = role === "JUDGE";
-  const links = judge ? judgesNavigation : profile.judging ? [...navigation.slice(0, -1), { href: "/judges", name: "Judges", icon: Users }, navigation.at(-1)!] : navigation;
+  const links = judge ? (profile.clientWorkflow ? judgesNavigation.map((link) =>
+    link.href === "/gallery" ? { ...link, name: "Weekly Shortlisting" } :
+      link.href === "/scoring" ? { ...link, name: "Final Judging" } : link) : judgesNavigation)
+    : profile.judging ? [...navigation.slice(0, -1), { href: "/judges", name: "Judges", icon: Users }, navigation.at(-1)!] : navigation;
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);

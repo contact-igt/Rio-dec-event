@@ -8,12 +8,13 @@ const require = createRequire(import.meta.url);
 const fonts = ["latin", "latin-ext", "tamil"] as const;
 export const prizeLabels = ["First Prize", "Second Prize", "Third Prize"] as const;
 
-export async function winnerCertificate(name: string, participantId: string, week: number, place: number, demo = false) {
+export async function winnerCertificate(name: string, participantId: string, week: number | "FINAL", place: number, demo = false) {
   const prize = prizeLabels[place - 1] ?? `Place ${place}`;
-  const certificateId = `RIO-${demo ? "DEMO-" : ""}2026-W${week}-P${place}-${participantId}`;
+  const certificateId = `RIO-${demo ? "DEMO-" : ""}2026-${week === "FINAL" ? "FINAL" : `W${week}`}-P${place}-${participantId}`;
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  pdf.setTitle("RIO Margazhi Kolam Competition 2026 – Winner Certificate");
+  const competition = week === "FINAL" ? "Mangaiyarum Margaliyum" : "RIO Margazhi Kolam Competition 2026";
+  pdf.setTitle(`${competition} – Winner Certificate`);
   const [logo, bold, regular, ...nameFonts] = await Promise.all([
     readFile(new URL("../assets/rio-hospital-logo.png", import.meta.url)).then((data) => pdf.embedPng(data)),
     pdf.embedFont(StandardFonts.HelveticaBold),
@@ -40,7 +41,7 @@ export async function winnerCertificate(name: string, participantId: string, wee
   const center = (text: string, y: number, size: number, font = regular) => {
     page.drawText(text, { x: (720 - font.widthOfTextAtSize(text, size)) / 2, y, size, font, color: navy });
   };
-  center("RIO Margazhi Kolam Competition 2026", 355, 25, bold);
+  center(competition, 355, 25, bold);
   center("Winner Certificate", 314, 21);
   const width = runs.reduce((sum, { font, text }) => sum + font.widthOfTextAtSize(text, 1), 0);
   const nameSize = Math.min(30, 570 / Math.max(1, width));
@@ -49,7 +50,7 @@ export async function winnerCertificate(name: string, participantId: string, wee
     page.drawText(text, { x, y: 251, size: nameSize, font, color: navy });
     x += font.widthOfTextAtSize(text, nameSize);
   }
-  center(`${prize} | Week ${week}`, 204, 18, bold);
+  center(`${prize} | ${week === "FINAL" ? "Final results" : `Week ${week}`}`, 204, 18, bold);
   center(`Registration ID: ${participantId}`, 172, 12);
   center(`Certificate ID: ${certificateId}`, 148, 12);
   center("Signature and sponsor acknowledgments pending approval", 86, 11);

@@ -31,7 +31,7 @@ export function compareFinalized(a: Pick<Ranked, "sum" | "criteria">, b: Pick<Ra
   return 0;
 }
 
-function criterionUnits(marks: Prisma.JsonValue) {
+export function criterionUnits(marks: Prisma.JsonValue) {
   if (!marks || typeof marks !== "object" || Array.isArray(marks)) return;
   const weighted = marks.scale === scale;
   const criteria = weighted ? marks.criteria : marks;

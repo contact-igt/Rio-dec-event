@@ -1,0 +1,331 @@
+import { Router, json } from "express";
+import type { StaffIdentity } from "./admin-auth.js";
+import { checkedSelection, criterionUnits, rankFinalized } from "./event-results.js";
+import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
+import { rubric, scoreInput } from "./judging.js";
+import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
+import { winnerCertificate } from "./winner-certificate.js";
+
+type Db = Prisma.TransactionClient;
+type Entry = { id: string; roundId: string; participantId: string; registrationId: string; week: number; slot: number };
+type PublishedEntry = { participantId: string; submissionId: string };
+type Result = { version: number; state: string; winners: PublishedEntry[]; resolution: string };
+type Schedule = { startsAt: Date; endsAt: Date; finalOpensAt: Date; finalClosesAt: Date; resultsAt: Date; prizes: unknown; sponsors: unknown };
+type Week = { id: string; week: number; opensAt: Date; closesAt: Date; publishAfter: Date; limit: number; total: number; pending: number;
+  shortlisted: number; publishedAt: Date | null; entries: PublishedEntry[] | null };
+type Score = { version: number; marks: Prisma.JsonValue; total: Prisma.Decimal; finalized: boolean; comments: string; reason: string | null; recordedAt: Date };
+
+async function schedule(db: Db) {
+  const [event] = await db.$queryRaw<Schedule[]>`SELECT starts_at AS "startsAt",ends_at AS "endsAt",final_opens_at AS "finalOpensAt",
+    final_closes_at AS "finalClosesAt",results_at AS "resultsAt",prizes,sponsors FROM public.competition_workflow WHERE id`;
+  const weeks = await db.$queryRaw<Week[]>`SELECT r.id,r.number AS week,r.opens_at AS "opensAt",r.closes_at AS "closesAt",
+    c.publish_after AS "publishAfter",c.shortlist_limit AS "limit",p.published_at AS "publishedAt",p.entries,
+    count(s.id)::int AS total,count(s.id) FILTER (WHERE v.submission_id IS NULL)::int AS pending,
+    count(s.id) FILTER (WHERE v.shortlisted)::int AS shortlisted
+    FROM public.competition_workflow_rounds c JOIN public.rounds r ON r.id=c.round_id
+    LEFT JOIN public.shortlist_publications p ON p.round_id=r.id
+    LEFT JOIN public.submissions s ON s.round_id=r.id AND s.status='SUBMITTED'
+    LEFT JOIN public.shortlist_reviews v ON v.submission_id=s.id
+    GROUP BY r.id,c.round_id,p.round_id ORDER BY r.number`;
+  return { event, weeks };
+}
+
+async function publishedFinal(db: Db) {
+  return (await db.$queryRaw<Result[]>`SELECT version,state,winners,resolution FROM public.final_result_versions
+    WHERE state='PUBLISHED' ORDER BY version DESC LIMIT 1`)[0];
+}
+
+export async function publicClientResults(db: Db) {
+  const { event, weeks } = await schedule(db);
+  const final = await publishedFinal(db);
+  return { demo: true, active: Boolean(event), prizes: event?.prizes ?? [], sponsors: event?.sponsors ?? [],
+    weeks: weeks.map(({ week, publishedAt, entries }) => ({ week, publishedAt, entries: entries ?? [] })),
+    winners: final?.winners ?? [] };
+}
+
+async function entryFor(db: Db, reference: string) {
+  const lookup = submissionLookup(reference);
+  if (!lookup) return;
+  const record = await db.submission.findFirst({ where: { ...lookup, status: "SUBMITTED" },
+    select: { id: true, roundId: true, participantId: true, slot: true, round: { select: { number: true } },
+      participant: { select: { publicId: true } } } });
+  if (!record) return;
+  return { id: record.id, roundId: record.roundId, participantId: record.participantId, registrationId: record.participant.publicId,
+    week: record.round.number, slot: record.slot };
+}
+
+function reference(entry: Entry) {
+  return shortSubmissionId(entry.registrationId, entry.week, entry.slot);
+}
+
+async function latestScore(db: Db, id: string, judge: string) {
+  return (await db.$queryRaw<Score[]>`SELECT version,marks,total,finalized,comments,reason,recorded_at AS "recordedAt"
+    FROM public.final_judge_scores WHERE submission_id=${id}::uuid AND judge_id=${judge}::uuid ORDER BY version DESC LIMIT 1`)[0];
+}
+
+function scoreForDisplay(score?: Score) {
+  if (!score) return;
+  const criteria = (score.marks as { criteria: Record<string, number | null> }).criteria;
+  return { ...score, legacy: false, finalizedAt: score.finalized ? score.recordedAt : null,
+    total: score.total.div(10).toNumber(), marks: Object.fromEntries(Object.entries(criteria)
+    .map(([key, mark]) => [key, mark === null ? null : mark / 10])) };
+}
+
+function contestError(status: number, code: string): never {
+  throw Object.assign(new Error(code), { status, publicCode: code });
+}
+
+async function lock(db: Db) {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-client-workflow', 0))::text`;
+}
+
+async function pool(db: Db) {
+  const { event, weeks } = await schedule(db);
+  const complete = Boolean(weeks.length && weeks.every((week) => week.publishedAt));
+  return { event, weeks, complete, entries: complete ? weeks.flatMap((week) => week.entries ?? []) : [] };
+}
+
+async function finalRanking(db: Db) {
+  const state = await pool(db);
+  const ids = state.entries.map(({ submissionId }) => submissionId);
+  const entries = ids.length ? await db.submission.findMany({ where: { status: "SUBMITTED", OR: ids.flatMap((id) => submissionLookup(id) ?? []) },
+    select: { id: true, slot: true, round: { select: { number: true } }, participant: { select: { publicId: true } } } }) : [];
+  const rows = entries.length ? await db.$queryRaw<(Score & { submissionId: string })[]>`
+    SELECT s0.id AS "submissionId",v.version,v.marks,v.total,v.finalized,v.comments,v.reason,v.recorded_at AS "recordedAt"
+    FROM public.submissions s0
+    JOIN public.judging_assignments a ON a.round_id=s0.round_id
+    JOIN public.judges j ON j.id=a.judge_id AND j.active
+    JOIN LATERAL (SELECT * FROM public.final_judge_scores f WHERE f.submission_id=s0.id AND f.judge_id=a.judge_id ORDER BY f.version DESC LIMIT 1) v ON v.finalized
+    WHERE s0.id=ANY(${entries.map(({ id }) => id)}::uuid[])
+      AND ((SELECT count(*) FROM public.judging_assignments aa JOIN public.judges jj ON jj.id=aa.judge_id AND jj.active WHERE aa.round_id=s0.round_id)=1)` : [];
+  const byId = new Map(rows.map((score) => [score.submissionId, score]));
+  const finalized = entries.flatMap((entry) => {
+    const score = byId.get(entry.id);
+    const criteria = score && criterionUnits(score.marks);
+    const entryId = shortSubmissionId(entry.participant.publicId, entry.round.number, entry.slot);
+    return criteria && score && entryId ? [{ participantId: entry.participant.publicId, entryId, criteria, sum: score.total.mul(100).toNumber() }] : [];
+  });
+  return { ...state, finalized: finalized.map(({ entryId }) => entryId), pending: ids.length - finalized.length, ranking: rankFinalized(finalized, 1) };
+}
+
+export function workflowSchedule(input: unknown) {
+  if (!input || typeof input !== "object") return;
+  const value = input as Record<string, unknown>;
+  function instant(time: unknown) {
+    return typeof time === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(time) && Number.isFinite(Date.parse(time))
+      ? new Date(time) : null;
+  }
+  const startsAt = instant(value.startsAt), endsAt = instant(value.endsAt), finalOpensAt = instant(value.finalOpensAt),
+    finalClosesAt = instant(value.finalClosesAt), resultsAt = instant(value.resultsAt);
+  if (!startsAt || !endsAt || !finalOpensAt || !finalClosesAt || !resultsAt ||
+      !(startsAt < finalOpensAt && finalOpensAt < finalClosesAt && finalClosesAt <= resultsAt && resultsAt <= endsAt) ||
+      !Array.isArray(value.weeks) || !value.weeks.length || value.weeks.length > 52) return;
+  const weeks = [];
+  let previousClose = startsAt;
+  for (const [index, week] of value.weeks.entries()) {
+    const opensAt = instant(week?.opensAt), closesAt = instant(week?.closesAt), publishAfter = instant(week?.publishAfter);
+    if (week?.week !== index + 1 || !opensAt || !closesAt || !publishAfter || opensAt < previousClose ||
+        opensAt >= closesAt || closesAt > publishAfter || publishAfter > finalOpensAt ||
+        !Number.isInteger(week.limit) || week.limit < 1 || week.limit > 10000) return;
+    weeks.push({ week: week.week as number, opensAt, closesAt, publishAfter, limit: week.limit as number });
+    previousClose = closesAt;
+  }
+  function httpUrl(value: unknown) {
+    if (typeof value !== "string" || value.length >= 500) return false;
+    try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; }
+    catch { return false; }
+  }
+  const text = (entry: unknown, length: number) => typeof entry === "string" && entry.trim().length > 0 && entry.length <= length && !entry.includes("\0");
+  const prizes = value.prizes ?? [];
+  const sponsors = value.sponsors ?? [];
+  if (!Array.isArray(prizes) || prizes.length > 3 || prizes.some((prize) => !text(prize, 240)) ||
+      !Array.isArray(sponsors) || sponsors.length > 30 || sponsors.some((entry) =>
+        !entry || !text(entry.name, 100) || !httpUrl(entry.logo) || (entry.link !== undefined && !httpUrl(entry.link)))) return;
+  return { startsAt, endsAt, finalOpensAt, finalClosesAt, resultsAt, weeks, prizes,
+    sponsors: sponsors.map(({ name, logo, link }) => ({ name, logo, ...(link ? { link } : {}) })) };
+}
+
+export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadline?: number,
+  policy?: { publish: boolean; certificates: string }) {
+  const router = Router();
+  const body = json({ limit: "8kb", inflate: false });
+  const staff = (response: import("express").Response) => response.locals.staff as StaffIdentity;
+  const active = () => deadline === undefined || now() < deadline;
+  router.post("/workflow/schedule", body, async (request, response) => {
+    if (staff(response).role !== "ADMIN" || !active()) return response.sendStatus(403);
+    const input = workflowSchedule(request.body);
+    if (!input || deadline !== undefined && +input.endsAt > deadline) return response.status(422).json({ code: "INVALID_SCHEDULE" });
+    await db.$transaction(async (tx) => {
+      await lock(tx);
+      const current = await schedule(tx);
+      if (current.weeks.some(({ publishedAt, pending, total }) => publishedAt || pending !== total)) contestError(409, "SCHEDULE_LOCKED");
+      const rounds = await tx.round.findMany({ where: { number: { in: input.weeks.map(({ week }) => week) } },
+        select: { id: true, number: true, status: true } });
+      if (rounds.length !== input.weeks.length || current.weeks.some(({ week }) => week > input.weeks.length)) contestError(409, "ROUNDS_SETUP_REQUIRED");
+      if (await tx.submission.count({ where: { status: "RESERVED" } })) contestError(409, "UPLOAD_IN_PROGRESS");
+      await tx.$executeRaw`INSERT INTO public.competition_workflow(id,starts_at,ends_at,final_opens_at,final_closes_at,results_at,prizes,sponsors)
+        VALUES(true,${input.startsAt},${input.endsAt},${input.finalOpensAt},${input.finalClosesAt},${input.resultsAt},${JSON.stringify(input.prizes)}::jsonb,${JSON.stringify(input.sponsors)}::jsonb)
+        ON CONFLICT(id) DO UPDATE SET starts_at=excluded.starts_at,ends_at=excluded.ends_at,final_opens_at=excluded.final_opens_at,
+        final_closes_at=excluded.final_closes_at,results_at=excluded.results_at,prizes=excluded.prizes,sponsors=excluded.sponsors`;
+      for (const week of input.weeks) {
+        const round = rounds.find(({ number }) => number === week.week)!;
+        await tx.$executeRaw`UPDATE public.rounds SET opens_at=${week.opensAt},closes_at=${week.closesAt},status=CASE
+          WHEN closes_at <= now() AND status='CLOSED' AND ${week.closesAt} > now() THEN 'PLANNED'::"RoundStatus" ELSE status END
+          WHERE id=${round.id}::uuid`;
+        await tx.$executeRaw`INSERT INTO public.competition_workflow_rounds(round_id,shortlist_limit,publish_after)
+          VALUES(${round.id}::uuid,${week.limit},${week.publishAfter})
+          ON CONFLICT(round_id) DO UPDATE SET shortlist_limit=excluded.shortlist_limit,publish_after=excluded.publish_after`;
+      }
+    });
+    return response.json({ ok: true });
+  });
+  router.get("/workflow", async (_request, response) => {
+    const data = await db.$transaction(finalRanking, { isolationLevel: "RepeatableRead" });
+    const actor = staff(response);
+    const assigned = actor.role === "JUDGE" ? await db.judgingAssignment.findMany({ where: { judgeId: actor.id }, select: { roundId: true } }) : undefined;
+    const weeks = assigned ? data.weeks.filter((week) => assigned.some(({ roundId }) => roundId === week.id)) : data.weeks;
+    const publication = actor.role === "ADMIN" ? (await db.$queryRaw<Result[]>`SELECT version,state,winners,resolution FROM public.final_result_versions ORDER BY version DESC LIMIT 1`)[0] : undefined;
+    const finalPool = actor.role === "JUDGE" ? weeks.flatMap((week) => data.complete ? week.entries ?? [] : []) : data.entries;
+    const finalized = new Set(data.finalized);
+    response.json({ event: data.event, weeks, finalPool,
+      pendingFinal: finalPool.filter(({ submissionId }) => !finalized.has(submissionId)).length,
+      ranking: actor.role === "ADMIN" ? data.ranking : [], publication,
+      published: actor.role === "ADMIN" ? (await publishedFinal(db))?.winners ?? [] : undefined });
+  });
+  router.get("/workflow/entry/:reference", async (request, response) => {
+    const actor = staff(response);
+    const entry = await entryFor(db, request.params.reference);
+    if (!entry || actor.role === "JUDGE" && !await db.judgingAssignment.findUnique({
+      where: { roundId_judgeId: { roundId: entry.roundId, judgeId: actor.id } }, select: { roundId: true },
+    })) return response.sendStatus(404);
+    const { event, weeks, complete, entries } = await pool(db);
+    const week = weeks.find(({ id }) => id === entry.roundId);
+    const [review] = await db.$queryRaw<{ shortlisted: boolean }[]>`SELECT shortlisted FROM public.shortlist_reviews WHERE submission_id=${entry.id}::uuid`;
+    const eligible = complete && entries.some(({ submissionId }) => submissionId === reference(entry));
+    const mine = actor.role === "JUDGE" && eligible ? await latestScore(db, entry.id, actor.id) : undefined;
+    const scores = actor.role === "ADMIN" && eligible ? await db.$queryRaw<(Score & { judgeId: string })[]>`
+      SELECT DISTINCT ON (judge_id) judge_id AS "judgeId",version,marks,total,finalized,comments,reason,recorded_at AS "recordedAt"
+      FROM public.final_judge_scores WHERE submission_id=${entry.id}::uuid ORDER BY judge_id,version DESC` : [];
+    const history = eligible ? await db.$queryRaw<{ version: number; total: Prisma.Decimal; reason: string | null; recordedAt: Date }[]>`
+      SELECT version,total,reason,recorded_at AS "recordedAt" FROM public.final_judge_scores
+      WHERE submission_id=${entry.id}::uuid AND finalized AND (${actor.role === "ADMIN"} OR judge_id::text=${actor.role === "JUDGE" ? actor.id : ""})
+      ORDER BY recorded_at DESC,version DESC LIMIT 30` : [];
+    response.json({ rubric, status: !review ? "Pending Review" : review.shortlisted ? "Shortlisted" : "Not Shortlisted",
+      shortlisted: week?.shortlisted ?? 0, limit: week?.limit, eligible,
+      canShortlist: active() && actor.role === "JUDGE" && Boolean(week && event && !week.publishedAt && now() >= +week.opensAt && now() < +event.finalClosesAt),
+      canScore: active() && actor.role === "JUDGE" && eligible && Boolean(event && now() >= +event.finalOpensAt &&
+        (now() < +event.finalClosesAt || mine?.finalized && now() < +event.endsAt)),
+      score: scoreForDisplay(mine),
+      scores: scores.map(scoreForDisplay), history: history.map((item) => ({ ...item, total: item.total.div(10).toNumber() })) });
+  });
+  router.post("/workflow/entry/:reference", body, async (request, response) => {
+    const actor = staff(response);
+    if (actor.role !== "JUDGE" || !active()) return response.sendStatus(403);
+    const saved = await db.$transaction(async (tx) => {
+      await lock(tx);
+      const entry = await entryFor(tx, request.params.reference);
+      if (!entry) contestError(404, "NOT_FOUND");
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-judging-week:${entry.roundId}`},0))::text`;
+      if (!await tx.judgingAssignment.findUnique({ where: { roundId_judgeId: { roundId: entry.roundId, judgeId: actor.id } }, select: { roundId: true } })) {
+        contestError(404,"NOT_FOUND");
+      }
+      const judge = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM public.judges WHERE id=${actor.id}::uuid AND active AND session_version=${actor.version} FOR UPDATE`;
+      if (!judge.length) contestError(401, "AUTH_REQUIRED");
+      const { event, weeks, complete, entries } = await pool(tx);
+      const week = weeks.find(({ id }) => id === entry.roundId);
+      if (!event || !week) contestError(409, "WORKFLOW_NOT_CONFIGURED");
+      const action = request.body?.action;
+      if (action === "shortlist" || action === "remove") {
+        if (week.publishedAt || now() < +week.opensAt || now() >= +event.finalClosesAt) contestError(409, "SHORTLIST_CLOSED");
+        const flag = action === "shortlist";
+        const existing = await tx.$queryRaw<{ submissionId: string }[]>`SELECT submission_id AS "submissionId" FROM public.shortlist_reviews
+          WHERE round_id=${entry.roundId}::uuid AND participant_id=${entry.participantId}::uuid AND shortlisted`;
+        if (flag && !existing.length && week.shortlisted >= week.limit) contestError(409, "SHORTLIST_LIMIT");
+        if (flag) await tx.$executeRaw`UPDATE public.shortlist_reviews SET shortlisted=false,reviewed_by=${actor.id}::uuid,reviewed_at=now()
+          WHERE round_id=${entry.roundId}::uuid AND participant_id=${entry.participantId}::uuid AND shortlisted AND submission_id<>${entry.id}::uuid`;
+        await tx.$executeRaw`INSERT INTO public.shortlist_reviews(submission_id,round_id,participant_id,shortlisted,reviewed_by)
+          VALUES(${entry.id}::uuid,${entry.roundId}::uuid,${entry.participantId}::uuid,${flag},${actor.id}::uuid)
+          ON CONFLICT(submission_id) DO UPDATE SET shortlisted=excluded.shortlisted,reviewed_by=excluded.reviewed_by,reviewed_at=now()`;
+        await tx.judgingWeek.updateMany({ where: { roundId: entry.roundId, lockedAt: null }, data: { lockedAt: new Date(now()) } });
+        return;
+      }
+      const current = await latestScore(tx, entry.id, actor.id);
+      if (action !== "score" || !complete || now() < +event.finalOpensAt ||
+          now() >= +event.finalClosesAt && (!current?.finalized || now() >= +event.endsAt) ||
+          !entries.some(({ submissionId }) => submissionId === reference(entry))) contestError(409, "FINAL_JUDGING_CLOSED");
+      const input = scoreInput(request.body);
+      if (!input) contestError(422,"INVALID_SCORE");
+      if ((current?.version ?? 0) !== input.version) contestError(409,"SCORE_CHANGED");
+      const reason = typeof request.body.reason === "string" ? request.body.reason.trim() : "";
+      if (current?.finalized && (!input.finalize || reason.length < 10 || reason.length > 1000 || reason.includes("\0"))) contestError(422,"REVISION_REASON_REQUIRED");
+      await tx.$executeRaw`INSERT INTO public.final_judge_scores(submission_id,judge_id,version,marks,total,comments,finalized,reason)
+        VALUES(${entry.id}::uuid,${actor.id}::uuid,${input.version + 1},${JSON.stringify(input.marks)}::jsonb,${input.total},${input.comments},${input.finalize},${reason || null})`;
+      const [result] = await tx.$queryRaw<Result[]>`SELECT version,state,winners,resolution FROM public.final_result_versions ORDER BY version DESC LIMIT 1`;
+      if (result) await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
+        VALUES(${result.version + 1},'DRAFT','[]','',${actor.id})`;
+      return scoreForDisplay(await latestScore(tx, entry.id, actor.id));
+    });
+    response.json(saved ?? { ok: true });
+  });
+  router.post("/workflow/shortlist/:week/publish", async (request, response) => {
+    const actor = staff(response);
+    if (actor.role !== "ADMIN" || !active() || !policy?.publish) return response.sendStatus(403);
+    await db.$transaction(async (tx) => {
+      await lock(tx);
+      const { event, weeks } = await schedule(tx);
+      const week = weeks.find((item) => String(item.week) === request.params.week);
+      if (!event || !week) contestError(404,"NOT_FOUND");
+      if (week.publishedAt) return;
+      if (week.pending || week.shortlisted > week.limit || now() < Math.max(+week.publishAfter,+week.closesAt) || now() >= +event.finalClosesAt) contestError(409,"SHORTLIST_NOT_READY");
+      const selected = await tx.$queryRaw<{ participantId: string; slot: number }[]>`SELECT p.public_id AS "participantId",s.slot
+        FROM public.shortlist_reviews v JOIN public.submissions s ON s.id=v.submission_id JOIN public.participants p ON p.id=v.participant_id
+        WHERE v.round_id=${week.id}::uuid AND v.shortlisted AND s.status='SUBMITTED' ORDER BY p.public_id`;
+      const entries = selected.map(({ participantId, slot }) => ({ participantId, submissionId: shortSubmissionId(participantId,week.week,slot) }));
+      if (entries.some(({ submissionId }) => !submissionId)) contestError(409,"INVALID_SHORTLIST");
+      await tx.$executeRaw`INSERT INTO public.shortlist_publications(round_id,entries,published_by)
+        VALUES(${week.id}::uuid,${JSON.stringify(entries)}::jsonb,${actor.email})`;
+    });
+    response.json({ ok: true });
+  });
+  router.post("/workflow/final", body, async (request, response) => {
+    const actor = staff(response);
+    if (actor.role !== "ADMIN" || !active()) return response.sendStatus(403);
+    const { action, version, entryIds, resolution } = request.body ?? {};
+    if (!["save","approve","publish"].includes(action) || !Number.isSafeInteger(version) || version < 0) return response.sendStatus(422);
+    await db.$transaction(async (tx) => {
+      await lock(tx);
+      const [current] = await tx.$queryRaw<Result[]>`SELECT version,state,winners,resolution FROM public.final_result_versions ORDER BY version DESC LIMIT 1`;
+      if (action === "publish" && current?.state === "PUBLISHED" && version === current.version - 1) return;
+      if ((current?.version ?? 0) !== version || current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
+      const final = await finalRanking(tx);
+      if (!final.event || !final.complete || final.pending || final.ranking.length < 3 || now() < +final.event.finalClosesAt) contestError(409,"RESULT_NOT_READY");
+      const note = action === "save" ? resolution : current?.resolution;
+      if (typeof note !== "string" || note.length > 1000 || note.includes("\0")) contestError(422,"INVALID_REVIEW");
+      if (action === "approve" && current?.state !== "DRAFT" || action === "publish" &&
+          (!policy?.publish || current?.state !== "APPROVED" || now() < +final.event.resultsAt || now() >= +final.event.endsAt)) contestError(409,"RESULT_NOT_READY");
+      const winners = checkedSelection(action === "save" ? entryIds : current?.winners.map(({ submissionId }) => submissionId), final.ranking, 3, note);
+      const state = action === "save" ? "DRAFT" : action === "approve" ? "APPROVED" : "PUBLISHED";
+      await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
+        VALUES(${version + 1},${state},${JSON.stringify(winners)}::jsonb,${note.trim()},${actor.email})`;
+    });
+    response.json({ ok: true });
+  });
+  router.get("/workflow/final/certificate/:place", async (request, response) => {
+    if (staff(response).role !== "ADMIN" || !active() || policy?.certificates !== "winners") return response.sendStatus(403);
+    if (!/^[1-3]$/.test(request.params.place)) return response.sendStatus(404);
+    const place = Number(request.params.place);
+    const entry = (await publishedFinal(db))?.winners[place - 1];
+    if (!entry) return response.sendStatus(404);
+    const person = await db.participant.findUnique({ where: { publicId: entry.participantId }, select: { name: true } });
+    if (!person) return response.sendStatus(404);
+    const { certificateId, bytes } = await winnerCertificate(person.name, entry.participantId, "FINAL", place, true);
+    return response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
+  });
+  router.use(((error, _request, response, next) => {
+    if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
+      return response.status(error.status).json({ code: error.publicCode ?? error.code ?? "INVALID_REQUEST" });
+    }
+    next(error);
+  }) satisfies import("express").ErrorRequestHandler);
+  return router;
+}

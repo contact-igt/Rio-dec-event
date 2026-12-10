@@ -4,6 +4,9 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { competition, prizes, weeks } from "./content";
 
 type PublishedWeek = { week: number; demo?: boolean; winners: { participantId: string; place: number }[] };
+type PublishedEntry = { participantId: string; submissionId: string };
+type WorkflowResults = { active: boolean; demo: boolean; weeks: { week: number; publishedAt: string | null; entries: PublishedEntry[] }[];
+  winners: PublishedEntry[]; prizes: string[] };
 
 export function WeeklyWinners() {
   const [active, setActive] = useState(0);
@@ -11,9 +14,14 @@ export function WeeklyWinners() {
   const [loading, setLoading] = useState(process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true");
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [workflow, setWorkflow] = useState<WorkflowResults>();
+  const [selectedWeek, setSelectedWeek] = useState<number>();
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
     const controller = new AbortController();
+    void fetch("/api/event/winners?workflow=1", { signal: controller.signal }).then(async (response) => {
+      if (response.ok) { const result = await response.json() as WorkflowResults; if (result.active) setWorkflow(result); }
+    }).catch(() => {});
     void fetch("/api/event/winners", { signal: controller.signal }).then(async (response) => {
       if (!response.ok) throw new Error("Results unavailable");
       setResults(await response.json());
@@ -39,7 +47,26 @@ export function WeeklyWinners() {
   return (
     <section className="winners-section" id="winners" aria-labelledby="winners-heading">
       <div>
-        <h2 id="winners-heading">Published Competition Results</h2>
+        {workflow && <>
+          <h2 id="winners-heading">Week-wise Shortlisted Entries</h2>
+          <p>Demo results</p>
+          <div className="tabs" role="group" aria-label="Shortlist weeks">{workflow.weeks.map(({ week }) =>
+            <button key={week} type="button" aria-pressed={(selectedWeek ?? workflow.weeks[0]?.week) === week}
+              onClick={() => setSelectedWeek(week)}>Week {week}</button>)}</div>
+          {workflow.weeks.filter(({ week }) => (selectedWeek ?? workflow.weeks[0]?.week) === week).map(({ week, publishedAt, entries }) =>
+            <div className="winner-panel" key={week}><h3>Week {week} shortlist</h3>
+              {!publishedAt ? <p>Shortlist pending publication.</p> : entries.length ?
+                <ul className="detail-list">{entries.map(({ submissionId }) => <li key={submissionId}>{submissionId}</li>)}</ul>
+                : <p>No entries were shortlisted.</p>}
+            </div>)}
+          <section className="band" aria-labelledby="final-winners-heading">
+            <h2 id="final-winners-heading">Final Winners</h2>
+            {workflow.winners.length ? <ol className="winner-grid">{workflow.winners.map(({ participantId, submissionId }, i) =>
+              <li className="winner-card" key={participantId}><h3>{prizes[i]?.label}</h3><p>{submissionId}</p>
+                {workflow.prizes[i] && <p>{workflow.prizes[i]}</p>}</li>)}</ol> : <p>Final winners are pending publication.</p>}
+          </section>
+        </>}
+        {workflow ? <h2>Historical Published Results</h2> : <h2 id="winners-heading">Published Competition Results</h2>}
         <div className="tabs" role="tablist" aria-label="Competition weeks">
           {weeks.map((week, index) => (
             <button key={week} type="button" role="tab" id={`week-tab-${index}`} aria-selected={active === index}

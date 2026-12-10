@@ -33,10 +33,10 @@ function parameters(request: Request, withRound = false, judge = false) {
   return { page: Number(page), limit: Number(limit), q: q.trim(), round: round && round !== "all" ? Number(round) : undefined, sort, review };
 }
 
-function scope(response: Response) {
+function scope(response: Response, clientWorkflow = false) {
   const judge = response.locals.judgeScope as { rounds: string[]; finalized: string[] } | undefined;
   const submissions = { ...completed, ...(judge ? { roundId: { in: judge.rounds } } : {}) };
-  const rounds = { ...competitionWeeks, ...(judge ? { id: { in: judge.rounds } } : {}) };
+  const rounds = { ...(clientWorkflow ? { number: { gte: 1 } } : competitionWeeks), ...(judge ? { id: { in: judge.rounds } } : {}) };
   const person = judge ? { ...personSelect, age: false, whatsapp: false, email: false, locality: false,
     _count: { select: { submissions: { where: submissions } } } } as const : personSelect;
   return { judge, submissions, rounds, person };
@@ -85,7 +85,7 @@ async function readPhotoReview(db: PrismaClient, submissionId: string, allowedRo
   }) };
 }
 
-export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, scheduleClock?: () => number, reviewPhotos = false) {
+export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, scheduleClock?: () => number, reviewPhotos = false, clientWorkflow = false) {
   const router = Router();
   function timing<T extends Prisma.RoundGetPayload<{ select: typeof roundSelect }>>(rounds: T[]) {
     if (!scheduleClock) return rounds;
@@ -112,7 +112,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const options = parameters(request);
     if (!options) return invalid(response);
     const { q, page, limit } = options;
-    const access = scope(response);
+    const access = scope(response, clientWorkflow);
     const phone = q.replace(/[\s()+-]/g, "");
     const where: Prisma.ParticipantWhereInput = {
       ...(access.judge ? { submissions: { some: access.submissions } } : {}),
@@ -133,11 +133,13 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     if (!options) return invalid(response);
     if (!isParticipantId(id)) return missing(response);
     const { page, limit } = options;
-    const access = scope(response);
+    const access = scope(response, clientWorkflow);
     const person = await db.participant.findUnique({
       where: { publicId: id, ...(access.judge ? { submissions: { some: access.submissions } } : {}) },
       select: {
         ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge,
+        instagramConfirmedAt: clientWorkflow && !access.judge, photoUsageConsent: clientWorkflow && !access.judge,
+        photoUsageRecordedAt: clientWorkflow && !access.judge,
         submissions: {
           where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
           take: limit, skip: (page - 1) * limit, select: entrySelect,
@@ -163,7 +165,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
 
   router.get("/rounds", async (_request, response) => {
     const rows = await db.round.findMany({
-      where: scope(response).rounds, orderBy: { number: "asc" },
+      where: scope(response, clientWorkflow).rounds, orderBy: { number: "asc" },
       select: { ...roundSelect, _count: { select: { submissions: { where: completed } } } },
     });
     const scheduled = timing(rows);
@@ -171,7 +173,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
   });
 
   router.get("/submissions", async (request, response) => {
-    const access = scope(response);
+    const access = scope(response, clientWorkflow);
     const options = parameters(request, true, Boolean(access.judge));
     if (!options) return invalid(response);
     const { page, limit, sort } = options;
@@ -183,15 +185,19 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
     const finalized = new Set(access.judge?.finalized);
+    const shortlist = clientWorkflow && rows.length ? await db.$queryRaw<{ id: string; shortlisted: boolean }[]>`
+      SELECT submission_id AS id,shortlisted FROM public.shortlist_reviews WHERE submission_id=ANY(${rows.map(({ id }) => id)}::uuid[])` : [];
+    const decisions = new Map(shortlist.map(({ id, shortlisted }) => [id, shortlisted]));
     return response.json({ total, rows: rows.map(({ id, ...entry }) => ({ ...withSubmissionId(entry),
-      ...(access.judge ? { reviewStatus: finalized.has(id) ? "Reviewed" : "Pending" } : {}) })), page, limit });
+      ...(clientWorkflow ? { reviewStatus: !decisions.has(id) ? "Pending Review" : decisions.get(id) ? "Shortlisted" : "Not Shortlisted" }
+        : access.judge ? { reviewStatus: finalized.has(id) ? "Reviewed" : "Pending" } : {}) })), page, limit });
   });
 
   router.get("/submissions/:id", async (request, response) => {
     const id = request.params.id;
     const lookup = submissionLookup(id);
     if (!lookup) return missing(response);
-    const access = scope(response);
+    const access = scope(response, clientWorkflow);
     const entry = await db.submission.findFirst({
       where: { ...lookup, ...access.submissions },
       select: { ...entrySelect, id: true, roundId: true, participant: { select: { ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge } } },
@@ -229,7 +235,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     if (!lookup || (kind !== "MAIN" && kind !== "VERIFICATION")) return missing(response);
     if (!signImage) return response.status(503).json({ code: "IMAGE_STORAGE_UNAVAILABLE" });
     const image = await db.submissionImage.findFirst({
-      where: { kind, submission: { ...scope(response).submissions, ...lookup } },
+      where: { kind, submission: { ...scope(response, clientWorkflow).submissions, ...lookup } },
       select: { objectKey: true, kind: true, contentType: true, submission: { select: { id: true, roundId: true } } },
     });
     if (!image) return missing(response);

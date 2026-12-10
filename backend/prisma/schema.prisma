@@ -36,6 +36,9 @@ model Participant {
   locality       String
   address        String
   consentAt      DateTime     @map("consent_at") @db.Timestamptz(3)
+  instagramConfirmedAt DateTime? @map("instagram_confirmed_at") @db.Timestamptz(3)
+  photoUsageConsent Boolean? @map("photo_usage_consent")
+  photoUsageRecordedAt DateTime? @map("photo_usage_recorded_at") @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   submissions    Submission[]

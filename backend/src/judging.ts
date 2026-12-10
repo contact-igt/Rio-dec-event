@@ -37,7 +37,7 @@ export function judgeAuthentication(db: PrismaClient) {
   };
 }
 
-export function judgeReadScope(db: PrismaClient): RequestHandler {
+export function judgeReadScope(db: PrismaClient, clientWorkflow = false): RequestHandler {
   return async (request, response, next) => {
     const staff = staffFrom(response);
     if (staff.role === "JUDGE") {
@@ -46,7 +46,9 @@ export function judgeReadScope(db: PrismaClient): RequestHandler {
       }
       const [assignments, finalized] = await Promise.all([
         db.judgingAssignment.findMany({ where: { judgeId: staff.id }, select: { roundId: true } }),
-        request.path.startsWith("/submissions") ? db.judgeScore.findMany({ where: { judgeId: staff.id, finalizedAt: { not: null } }, select: { submissionId: true } }) : [],
+        request.path.startsWith("/submissions") ? clientWorkflow
+          ? db.$queryRaw<{ submissionId: string }[]>`SELECT submission_id AS "submissionId" FROM public.shortlist_reviews WHERE reviewed_by=${staff.id}::uuid`
+          : db.judgeScore.findMany({ where: { judgeId: staff.id, finalizedAt: { not: null } }, select: { submissionId: true } }) : [],
       ]);
       response.locals.judgeScope = { rounds: assignments.map(({ roundId }) => roundId), finalized: finalized.map(({ submissionId }) => submissionId) };
     }
@@ -58,7 +60,7 @@ async function lockWeek(db: Prisma.TransactionClient, roundId: string) {
   await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-judging-week:${roundId}`}, 0))::text AS locked`;
 }
 
-function scoreInput(input: unknown) {
+export function scoreInput(input: unknown) {
   if (!input || typeof input !== "object") return undefined;
   const { scale: inputScale, marks, comments, finalize, version } = input as Record<string, unknown>;
   if (inputScale !== scale || !marks || typeof marks !== "object" || Array.isArray(marks) || Object.keys(marks).length !== rubric.length ||
@@ -107,10 +109,11 @@ async function hasLegacyScoreOverride(tx: Prisma.TransactionClient, submissionId
   return match.present;
 }
 
-export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string, corrections = false, reviewSafeguards = false) {
+export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string, corrections = false, reviewSafeguards = false, clientWorkflow = false) {
   const router = Router();
   const admin: RequestHandler = (_request, response, next) => staffFrom(response).role === "ADMIN" ? next() : problem(response, 403, "FORBIDDEN");
   const body = json({ limit: "8kb", inflate: false });
+  if (clientWorkflow) router.post("/judging/entries/:reference", (_request, response) => problem(response, 403, "FINAL_WORKFLOW_REQUIRED"));
   router.get("/judges", admin, async (_request, response) => response.json({
     rows: await db.judge.findMany({ select: judgeSelect, orderBy: [{ name: "asc" }, { id: "asc" }] }),
   }));
@@ -140,7 +143,8 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
   });
 
   function weekFor(number: string | string[]) {
-    return typeof number === "string" && /^[1-3]$/.test(number) ? db.round.findUnique({ where: { number: Number(number) }, select: { id: true } }) : null;
+    return typeof number === "string" && (clientWorkflow ? /^[1-9]\d{0,3}$/ : /^[1-3]$/).test(number)
+      ? db.round.findUnique({ where: { number: Number(number) }, select: { id: true } }) : null;
   }
   router.post("/judging/weeks/:week", admin, body, async (request, response) => {
     const round = await weekFor(request.params.week);
@@ -176,7 +180,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
       });
       return response.status(204).end();
     }
-    if (!Array.isArray(judgeIds) || judgeIds.length === 0 || judgeIds.length > 50 || new Set(judgeIds).size !== judgeIds.length ||
+    if (!Array.isArray(judgeIds) || judgeIds.length === 0 || judgeIds.length > (clientWorkflow ? 1 : 50) || new Set(judgeIds).size !== judgeIds.length ||
         judgeIds.some((id) => typeof id !== "string" || !judgeId.test(id))) return problem(response, 422, "INVALID_ROSTER");
     await db.$transaction(async (tx) => {
       await lockWeek(tx, round.id);

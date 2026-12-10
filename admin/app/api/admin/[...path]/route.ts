@@ -6,11 +6,16 @@ import { demoRead } from "../../../../lib/demo-data";
 
 type Context = { params: Promise<{ path: string[] }> };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
-const adminId = /^RIO(?:-(?:DEMO-)?[a-f0-9-]{36}|\d{3,19}-W[1-3]-0[12])$/i;
+const adminId = /^RIO(?:-(?:DEMO-)?[a-f0-9-]{36}|\d{3,19}-W[1-9]\d{0,3}-0[12])$/i;
 const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36})$/;
 
 function allowed(path: string[], method: string) {
   const [group, id, images, kind] = path;
+  if (group === "workflow") return (path.length === 1 && method === "GET") ||
+    (path.length === 3 && id === "entry" && adminId.test(images)) ||
+    (path.length === 2 && method === "POST" && ["final","schedule"].includes(id)) ||
+    (path.length === 4 && ((method === "POST" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images) && kind === "publish") ||
+      (method === "GET" && id === "final" && images === "certificate" && /^[1-3]$/.test(kind))));
   if (group === "recovery") return (method === "GET" && path.length === 1) ||
     (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
   if (group === "judges") return path.length === 1 || (method === "POST" && path.length === 2 && /^[a-f0-9-]{36}$/.test(id));
@@ -31,7 +36,7 @@ async function proxy(request: NextRequest, context: Context) {
   if (!allowed(path, request.method)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
   try {
     if (process.env.RIO_ADMIN_DEPLOYMENT === "demo") {
-      if (["judges", "judging", "results"].includes(path[0]) || path[1] === "judge-login") return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
+      if (["judges", "judging", "results", "workflow"].includes(path[0]) || path[1] === "judge-login") return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
       if (request.method === "POST") return await demoAuthentication(request, path[1]);
       const account = demoAccount(request.cookies.get(demoCookie)?.value);
       if (!account) return Response.json({ code: "AUTH_REQUIRED" }, { status: 401, headers });
@@ -63,7 +68,7 @@ async function proxy(request: NextRequest, context: Context) {
     const type = response.headers.get("content-type");
     if (type) outgoing.set("content-type", type);
     const disposition = response.headers.get("content-disposition");
-    if (path[0] === "results" && path[2] === "certificate" && disposition) outgoing.set("content-disposition", disposition);
+    if (["results","workflow"].includes(path[0]) && path[2] === "certificate" && disposition) outgoing.set("content-disposition", disposition);
     for (const cookie of response.headers.getSetCookie()) outgoing.append("set-cookie", cookie);
     const retry = response.headers.get("retry-after");
     if (retry) outgoing.set("retry-after", retry);

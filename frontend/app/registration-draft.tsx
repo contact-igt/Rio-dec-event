@@ -11,6 +11,8 @@ type Draft = {
   values: Partial<Record<FieldName, string>>;
   photos: [PhotoSelection?, PhotoSelection?];
   accepted: boolean;
+  instagramConfirmed?: boolean;
+  photoUsageConsent?: boolean;
 };
 
 type SharedRegistration = {

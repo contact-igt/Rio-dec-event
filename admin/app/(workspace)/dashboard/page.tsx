@@ -2,12 +2,15 @@
 
 import { ArrowRight, CalendarDays, CheckCircle2, Clock3, Images, Users } from "lucide-react";
 import Link from "next/link";
+import { ClientWorkflowView } from "../../../components/client-workflow";
+import { useWorkspaceProfile } from "../../../components/shell";
 import { ReturningCodeRequests } from "../../../components/returning-code-requests";
 import { DataState, useAdminData } from "../../../components/live";
 import { EmptyState, PageHeading, Status } from "../../../components/ui";
 import { dateTime, shortDate, type Dashboard } from "../../../lib/api";
 
 export default function DashboardPage() {
+  const clientWorkflow = useWorkspaceProfile()?.clientWorkflow;
   const { data, error, refresh } = useAdminData<Dashboard>("/dashboard");
   const current = data?.rounds.find((round) => round.number === data.currentRound);
   const totals = [
@@ -27,6 +30,7 @@ export default function DashboardPage() {
         <div className={`stat-icon stat-icon--${tone}`}><Icon size={21} aria-hidden /></div>
         <div><h2>{label}</h2>{count === undefined ? <p className="muted small">Unavailable</p> : <strong>{count}</strong>}</div>
       </section>)}</div>
+      {clientWorkflow && <ClientWorkflowView view="dashboard" />}
       <div className="dashboard-split">
         <section className="panel inset"><h2>Weekly submissions</h2>
           {data.rounds.length ? <div className="chart" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(70px,1fr))" }} aria-label="Weekly submission totals">

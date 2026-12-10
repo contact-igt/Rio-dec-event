@@ -1,5 +1,5 @@
 export type ImageKind = "MAIN" | "VERIFICATION";
-export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; displayName?: string; judging?: boolean };
+export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; displayName?: string; judging?: boolean; clientWorkflow?: boolean };
 export type Round = {
   number: number; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
   _count: { submissions: number };
@@ -8,10 +8,11 @@ export type Person = {
   publicId: string; name: string; age: number; whatsapp: string; email: string | null; locality: string; createdAt: string;
   _count: { submissions: number };
 };
-export type PersonDetail = Person & { relationName: string; address: string; consentAt: string };
+export type PersonDetail = Person & { relationName: string; address: string; consentAt: string; instagramConfirmedAt?: string | null;
+  photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null };
 export type Entry = {
   publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number }; slot: number;
-  submittedAt: string; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending"; images: { kind: ImageKind }[];
+  submittedAt: string; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
 };
 export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
 export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDetail; previous: string | null; next: string | null;

@@ -1,15 +1,30 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import Image from "next/image";
 
 type CardFocus = { index: number; offset: number; interaction: "hover" | "tap" | "keyboard" };
+type Sponsor = { name: string; logo: string; link?: string };
 
 export function SponsorCards() {
   const strip = useRef<HTMLDivElement>(null);
   const pointer = useRef("");
   const [focused, setFocused] = useState<CardFocus | null>(null);
+  const [sponsors, setSponsors] = useState<Sponsor[]>([]);
+  const count = Math.max(8, sponsors.length);
 
-  function focusCard(card: HTMLButtonElement, index: number, interaction: CardFocus["interaction"]) {
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
+    const controller = new AbortController();
+    void fetch("/api/event/winners?workflow=1", { signal: controller.signal }).then(async (response) => {
+      if (!response.ok) return;
+      const state = await response.json();
+      if (!controller.signal.aborted && state?.active && Array.isArray(state.sponsors)) setSponsors(state.sponsors);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  function focusCard(card: HTMLElement, index: number, interaction: CardFocus["interaction"]) {
     if (!strip.current) return;
     const viewport = strip.current.getBoundingClientRect();
     const { left, width } = card.getBoundingClientRect();
@@ -43,10 +58,13 @@ export function SponsorCards() {
     <div className="sponsor-strip" ref={strip}>
       <div className="sponsor-track" data-focused={focused ? "" : undefined}>
         {[0, 1].map((group) => <div className="sponsor-group" key={group}>
-          {Array.from({ length: 8 }, (_, slot) => {
-            const index = group * 8 + slot;
+          {Array.from({ length: count }, (_, slot) => {
+            const index = group * count + slot;
             const active = focused?.index === index ? focused : null;
-            return <button type="button" className="sponsor-slot" key={slot} tabIndex={group === 0 ? 0 : -1}
+            const sponsor = sponsors[slot];
+            const Card = sponsor?.link ? "a" : "button";
+            return <Card type={sponsor?.link ? undefined : "button"} href={sponsor?.link} target={sponsor?.link ? "_blank" : undefined}
+              rel={sponsor?.link ? "noopener noreferrer" : undefined} className="sponsor-slot" key={slot} tabIndex={group === 0 ? 0 : -1}
               data-focused={active ? "" : undefined}
               style={active ? { "--sponsor-focus-offset": `${active.offset}px` } as CSSProperties : undefined}
               onPointerEnter={(event) => {
@@ -56,6 +74,8 @@ export function SponsorCards() {
               onPointerDown={(event) => { pointer.current = event.pointerType; }}
               onClick={(event) => {
                 if (event.detail && ["touch", "pen"].includes(pointer.current)) {
+                  if (active?.interaction === "tap") return;
+                  event.preventDefault();
                   focusCard(event.currentTarget, index, "tap");
                 }
               }}
@@ -67,10 +87,11 @@ export function SponsorCards() {
                 if (event.key === "Escape") setFocused(null);
               }}>
               <span className="sponsor-card">
-                <span className="sponsor-logo" aria-hidden="true">Logo</span>
-                <span>Sponsor name</span>
+                <span className="sponsor-logo" aria-hidden="true">{sponsor
+                  ? <Image src={sponsor.logo} width={88} height={66} alt="" unoptimized referrerPolicy="no-referrer" /> : "Logo"}</span>
+                <span>{sponsor?.name ?? "Sponsor name"}</span>
               </span>
-            </button>;
+            </Card>;
           })}
         </div>)}
       </div>

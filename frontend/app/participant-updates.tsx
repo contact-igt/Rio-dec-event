@@ -3,7 +3,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { prizes } from "./content";
 
-type Updates = { registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[] };
+type Updates = { registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
+  shortlisted?: { week: number; published: boolean; entries: string[] }[];
+  final?: { published: boolean; place: number; certificate: boolean } };
 
 export function ParticipantUpdates() {
   const form = useRef<HTMLFormElement>(null);
@@ -12,7 +14,7 @@ export function ParticipantUpdates() {
   const [busy, setBusy] = useState(false);
   if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return null;
 
-  async function request(week?: number) {
+  async function request(week?: number | "FINAL") {
     if (!form.current || busy || !form.current.reportValidity()) return;
     const input = new FormData(form.current);
     setBusy(true);
@@ -37,7 +39,7 @@ export function ParticipantUpdates() {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      const filename = /^attachment; filename="(RIO-(?:DEMO-)?2026-W[1-3]-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)"$/i
+      const filename = /^attachment; filename="(RIO-(?:DEMO-)?2026-(?:W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)"$/i
         .exec(response.headers.get("content-disposition") ?? "")?.[1];
       link.download = filename ?? `RIO-certificate-week-${week}.pdf`;
       link.click();
@@ -65,10 +67,16 @@ export function ParticipantUpdates() {
     {error && <p className="form-status" role="alert">{error}</p>}
     {updates && <div className="form-status" role="status">
       <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
+      {updates.shortlisted && <ul>{updates.shortlisted.map(({ week, published, entries }) => <li key={week}>Week {week}: {
+        !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
+      }</li>)}</ul>}
+      {updates.final && <p>{
+        !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${prizes[updates.final.place - 1]?.label}.` : "Final results published."
+      } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}>Download final certificate</button>}</p>}
       {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
         Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}
         {certificate && <> Certificate available. <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download certificate</button></>}
-      </li>)}</ul> : <p>Weekly results and certificates will appear here when available.</p>}
+      </li>)}</ul> : !updates.final && <p>Weekly results and certificates will appear here when available.</p>}
     </div>}
   </details>;
 }

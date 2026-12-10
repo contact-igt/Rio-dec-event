@@ -10,7 +10,8 @@ import { entryReference, shortDate, type Entry, type Page, type Round } from "..
 import { useWorkspaceProfile } from "./shell";
 
 export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
-  const judge = useWorkspaceProfile()?.role === "JUDGE";
+  const profile = useWorkspaceProfile();
+  const judge = profile?.role === "JUDGE";
   const params = useSearchParams();
   const initialWeek = params.get("round");
   const [selectedWeek, setSelectedWeek] = useState<number | null | undefined>(
@@ -30,7 +31,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
   if (judge && review) entryQuery.set("review", review);
   if (scoring) entryQuery.set("from", "scoring");
   return <>
-    <PageHeading title={scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); reviewed.refresh(); pending.refresh(); }}>Refresh gallery</button>}>
+    <PageHeading title={judge && profile.clientWorkflow ? "Weekly Shortlisting" : scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); reviewed.refresh(); pending.refresh(); }}>Refresh gallery</button>}>
       Browse completed entries and open the two uploaded photographs.
     </PageHeading>
     {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <div className="week-row">

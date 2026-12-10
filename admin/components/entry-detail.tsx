@@ -8,6 +8,7 @@ import { PageHeading, Status } from "./ui";
 import { dateTime, type EntryDetail as Entry, type ImageKind } from "../lib/api";
 import { useWorkspaceProfile } from "./shell";
 import { JudgingScore } from "./judging-score";
+import { ClientEntryReview } from "./client-workflow";
 
 const photoKinds: ImageKind[] = ["MAIN", "VERIFICATION"];
 
@@ -21,7 +22,8 @@ export function EntryDetail({ id }: { id: string }) {
     if (value) query.set(key, value);
   }
   const suffix = query.size ? `?${query}` : "";
-  const from = params.get("from") === "scoring" ? "/scoring" : "/gallery";
+  const final = params.get("from") === "final";
+  const from = final ? (judge ? "/scoring" : "/rankings") : params.get("from") === "scoring" ? "/scoring" : "/gallery";
   const returnLink = from + suffix;
   const detailLink = (reference: string) => `/gallery/${reference}${suffix}${from === "/scoring" ? (suffix ? "&" : "?") + "from=scoring" : ""}`;
   const { data: entry, error, refresh } = useAdminData<Entry>(`/submissions/${id}${suffix}`);
@@ -60,10 +62,12 @@ export function EntryDetail({ id }: { id: string }) {
           {!judge && <><div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>
           <div><dt>Locality</dt><dd>{person.locality}</dd></div></>}
         </dl></section>
-        {profile?.judging ? <JudgingScore id={id} judge={judge} /> : <section className="panel inset"><h2>Judge scores</h2><p className="muted small">Scoring is unavailable.</p></section>}
+        {profile?.clientWorkflow ? <ClientEntryReview id={id} judge={judge} final={final} />
+          : profile?.judging ? <JudgingScore id={id} judge={judge} />
+            : <section className="panel inset"><h2>Judge scores</h2><p className="muted small">Scoring is unavailable.</p></section>}
       </div>
     </div>}
-    {entry && <div className="entry-navigation">
+    {entry && !final && <div className="entry-navigation">
       {entry.previous && <Link className="button button--secondary" href={detailLink(entry.previous)}><ArrowLeft size={16} /> Previous entry</Link>}
       {entry.next && <Link className="button button--secondary" href={detailLink(entry.next)}>Next entry <ArrowRight size={16} /></Link>}
     </div>}

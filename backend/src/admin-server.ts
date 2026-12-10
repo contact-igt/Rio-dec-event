@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
+import { clientWorkflowRoutes, publicClientResults } from "./client-workflow.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
@@ -67,6 +68,7 @@ export function createAdminApp(options: {
   corrections?: boolean;
   reviewSafeguards?: boolean;
   reviewPhotos?: boolean;
+  clientWorkflow?: boolean;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -75,20 +77,35 @@ export function createAdminApp(options: {
     next();
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
-  if (options.judging) app.get("/api/event/winners", async (_request, response) => {
+  if (options.judging) app.get("/api/event/winners", async (request, response) => {
     const demoDeadline = options.demoDeadline;
     const demo = demoDeadline !== undefined;
+    if (request.query.workflow === "1") {
+      if (!options.clientWorkflow || !demo || (options.now ?? Date.now)() >= demoDeadline) return response.json({ active: false });
+      return response.json(await publicClientResults(options.db));
+    }
     const results = demo && (options.now ?? Date.now)() >= demoDeadline ? [] : await publishedResults(options.db);
     response.json(results.map(({ week, winners }) => ({ week, ...(demo ? { demo: true } : {}),
       winners: winners.map(({ participantId }, index) => ({ participantId, place: index + 1 })) })));
   });
-  app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate));
+  app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate,
+    options.clientWorkflow));
   if (options.corrections && options.judging) app.use("/api/admin", recoveryAdmin(options.judging, options.db,
     options.candidate ? [options.account, options.candidate] : [options.account]));
-  if (options.judging) app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true),
-    judgingApi(options.judging, options.account.email, options.candidate?.email, options.corrections, options.reviewSafeguards), judgeReadScope(options.judging));
+  if (options.judging) {
+    if (options.clientWorkflow) {
+      app.use("/api/admin", clientWorkflowRoutes(options.judging, options.now ?? Date.now, options.demoDeadline, options.resultsPolicy));
+      app.use("/api/admin/results", (request, response, next) => {
+        if (request.method === "GET" && /^\/[1-3]\/certificate\/[1-9]\d?$/.test(request.path)) return next();
+        return response.sendStatus(404);
+      });
+      app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true));
+    } else app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true));
+    app.use("/api/admin", judgingApi(options.judging, options.account.email, options.candidate?.email, options.corrections,
+      options.reviewSafeguards, options.clientWorkflow), judgeReadScope(options.judging, options.clientWorkflow));
+  }
   app.use("/api/admin", adminReadApi(options.db, options.signImage,
-    options.demoDeadline !== undefined ? options.now ?? Date.now : undefined, options.reviewPhotos ?? options.reviewSafeguards));
+    options.demoDeadline !== undefined ? options.now ?? Date.now : undefined, options.reviewPhotos ?? options.reviewSafeguards, options.clientWorkflow));
   app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     const status = [400, 413, 415].includes(error.status) ? error.status : 503;
@@ -100,6 +117,8 @@ export function createAdminApp(options: {
 
 async function start(environment: NodeJS.ProcessEnv) {
   const demoDeadline = isolatedDemoDeadline(environment);
+  const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
+  if (clientWorkflow && demoDeadline === undefined && environment.RIO_ADMIN_DB_MODE !== "local") throw new Error("Client workflow requires an isolated demo");
   if (environment.RIO_RDS_STAGE === "client-demo" && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
     throw new Error("Hosted demo requires the authenticated read-only admin profile");
   }
@@ -129,7 +148,7 @@ async function start(environment: NodeJS.ProcessEnv) {
     throw error;
   }
   const corrections = demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment),
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow,
     demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos: true });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });

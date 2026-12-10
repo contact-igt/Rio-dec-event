@@ -127,12 +127,13 @@ function privateUploadGrant(token: string, expiresAt: number, now: () => number)
 
 export function privatePhotoRoutes(
   submissions: ReturnType<typeof createPrivatePhotoSubmissions> | undefined,
-  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false, personDetector = detectPerson }: {
+  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false, personDetector = detectPerson, profileDb }: {
     token: string; roundId?: string; expiresAt: number; origin: string; now: () => number;
     openRound?: () => Promise<{ id: string; number: number; closesAtMs?: number; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
     indianMobiles?: boolean;
     privateMemberLookup?: boolean;
     personDetector?: typeof detectPerson;
+    profileDb?: import("./generated/prisma/client.js").PrismaClient;
   },
 ) {
   const router = express.Router();
@@ -147,7 +148,7 @@ export function privatePhotoRoutes(
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
     next();
   });
-  if (openRound) router.post("/member-status", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+  if (openRound) router.post("/member-status", express.json({ limit: "4kb", inflate: false }), async (request, response) => {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
     const reference: unknown = request.body?.publicId;
     if (!phone || (reference !== undefined && !isParticipantId(reference))) {
@@ -156,7 +157,35 @@ export function privatePhotoRoutes(
     const round = await current();
     if (privateMemberLookup && reference === undefined) return response.json({ week: round.number, registered: false, remaining: 2 });
     const status = await round.service.memberStatus(phone, reference);
-    return response.json({ ...status, week: round.number });
+    let missingProfile: { address: boolean; instagram: boolean; consent: boolean } | undefined;
+    if (profileDb && reference && status.registered) {
+      const where = { whatsapp: phone, OR: [{ publicId: reference }, { legacyPublicId: reference }] };
+      const person = await profileDb.participant.findFirst({ where, select: {
+        address: true, instagramConfirmedAt: true, photoUsageRecordedAt: true,
+      } });
+      if (!person) throw new PrivatePhotoError(401, "UNAUTHORIZED");
+      missingProfile = { address: !person.address.trim(), instagram: !person.instagramConfirmedAt, consent: !person.photoUsageRecordedAt };
+      const patch = request.body?.profile;
+      if (patch !== undefined) {
+        const address = typeof patch?.address === "string" ? patch.address.trim().normalize("NFC") : "";
+        if (!patch || typeof patch !== "object" || Array.isArray(patch) ||
+            missingProfile.address && (!address || address.length > 500 || address.includes("\0")) ||
+            missingProfile.instagram && patch.instagramConfirmed !== true ||
+            typeof patch.photoUsageConsent !== "boolean") return response.status(422).json({ code: "PROFILE_REQUIRED" });
+        const recordedAt = new Date(now());
+        await profileDb.$transaction(async (tx) => {
+          if (now() >= expiresAt || (round.closesAtMs !== undefined && now() >= round.closesAtMs)) {
+            throw new PrivatePhotoError(409, "ROUND_CLOSED");
+          }
+          if (missingProfile?.address) await tx.participant.updateMany({ where: { ...where, address: person.address }, data: { address } });
+          if (missingProfile?.instagram) await tx.participant.updateMany({ where: { ...where, instagramConfirmedAt: null }, data: { instagramConfirmedAt: recordedAt } });
+          if (missingProfile?.consent) await tx.participant.updateMany({ where: { ...where, photoUsageRecordedAt: null },
+            data: { photoUsageConsent: patch.photoUsageConsent, photoUsageRecordedAt: recordedAt } });
+        });
+        missingProfile = { address: false, instagram: false, consent: false };
+      }
+    }
+    return response.json({ ...status, week: round.number, ...(missingProfile ? { missingProfile } : {}) });
   });
   router.post("/grants", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
     const publicId: unknown = request.body?.publicId;
@@ -166,6 +195,13 @@ export function privatePhotoRoutes(
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
     const round = await current();
     await round.service.checkParticipant(publicId);
+    if (profileDb) {
+      const person = await profileDb.participant.findFirst({
+        where: { OR: [{ publicId }, { legacyPublicId: publicId }] },
+        select: { address: true, instagramConfirmedAt: true, photoUsageRecordedAt: true },
+      });
+      if (!person?.address.trim() || !person.instagramConfirmedAt || !person.photoUsageRecordedAt) throw new PrivatePhotoError(422, "PROFILE_REQUIRED");
+    }
     if (now() >= expiresAt) throw new PrivatePhotoError(401, "UNAUTHORIZED");
     response.json({ uploadGrant: grant.issue(publicId, round.id, round.closesAtMs) });
   });

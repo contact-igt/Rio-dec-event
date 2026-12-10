@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { readFile, readdir } from "node:fs/promises";
+import express from "express";
+import pg from "pg";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../src/generated/prisma/client.ts";
+import { clientWorkflowRoutes, publicClientResults } from "../src/client-workflow.ts";
+import { participantResults } from "../src/participant-results.ts";
+import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
+import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
+import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
+
+export async function exerciseClientWorkflow(t, bootstrap, target) {
+  const database = "rio_kolam_client_demo";
+  await bootstrap.query(`CREATE DATABASE ${database}`);
+  const owner = new pg.Client({ ...target, database, user: "rio_test_owner" });
+  await owner.connect();
+  t.after(() => owner.end());
+  const migrations = new URL("../prisma/migrations/", import.meta.url);
+  for (const { name } of (await readdir(migrations, { withFileTypes: true })).filter((entry) => entry.isDirectory()).sort((a,b) => a.name.localeCompare(b.name))) {
+    await owner.query(await readFile(new URL(name + "/migration.sql", migrations), "utf8"));
+  }
+  await owner.query(`CREATE ROLE rio_admin_live_reader; CREATE ROLE rio_demo_photo_writer LOGIN PASSWORD '${target.password}';
+    GRANT SELECT (id, public_id) ON participants TO rio_admin_live_reader;
+    GRANT SELECT (id,public_id,whatsapp,legacy_public_id,address) ON participants TO rio_demo_photo_writer;
+    GRANT INSERT (id, name,relation_name,age,whatsapp,email,locality,address,consent_at,created_at,updated_at)
+      ON participants TO rio_demo_photo_writer;
+    GRANT SELECT (id,number,opens_at,closes_at,status) ON rounds TO rio_demo_photo_writer;
+    GRANT SELECT (id,participant_id,round_id,status) ON submissions TO rio_demo_photo_writer;
+    GRANT SELECT (name,relation_name,age,email,locality) ON participants TO rio_demo_photo_writer;
+    GRANT USAGE ON SEQUENCE participant_registration_id_seq TO rio_demo_photo_writer`);
+  for (const name of ["judging-grants.sql", "client-workflow-grants.sql"]) {
+    const sql = await readFile(new URL("../deploy/" + name, import.meta.url), "utf8");
+    await owner.query(sql.replace("CONNECT ON DATABASE rio_kolam TO", "CONNECT ON DATABASE rio_kolam_client_demo TO"));
+  }
+  const writer = new PrismaClient({ adapter: new PrismaPg({ ...target, database, user: "rio_judging_writer" }) });
+  const reader = new PrismaClient({ adapter: new PrismaPg({ ...target, database, user: "rio_test_owner" }) });
+  const photoWriter = new PrismaClient({ adapter: new PrismaPg({ ...target, database, user: "rio_demo_photo_writer" }) });
+  t.after(() => Promise.all([writer.$disconnect(), reader.$disconnect(), photoWriter.$disconnect()]));
+  const judgeId = randomUUID();
+  await owner.query(`INSERT INTO judges (id,name,email,salt,password_hash,active,updated_at)
+    VALUES ($1,'Synthetic Judge','judge-test@example.invalid',$2,$3,true,now())`, [judgeId, "0".repeat(32), "0".repeat(128)]);
+  const roundIds = [];
+  for (const week of [1, 2, 3]) {
+    const id = randomUUID();
+    roundIds.push(id);
+    await owner.query(`INSERT INTO rounds (id,number,opens_at,closes_at,status,updated_at)
+      VALUES($1,$2,'2030-01-01','2030-01-02','PLANNED',now())`, [id, week]);
+    await owner.query("INSERT INTO judging_weeks(round_id) VALUES($1)", [id]);
+    await owner.query("INSERT INTO judging_assignments(round_id,judge_id) VALUES($1,$2)", [id, judgeId]);
+  }
+  for (const [person, week, slot] of [[1,1,1],[1,1,2],[2,1,1],[1,2,1],[2,2,1],[3,3,1]]) {
+    const id = randomUUID();
+    const participantId = "RIO00" + person;
+    await owner.query(`INSERT INTO participants(id,public_id,whatsapp,name,relation_name,age,locality,address,consent_at,updated_at)
+      VALUES($1,$2,$3,'Synthetic Participant','Synthetic Contact',30,'Fixture','Fixture address',now(),now()) ON CONFLICT(public_id) DO NOTHING`,
+    [id, participantId, "+1202555010" + person]);
+    await owner.query(`INSERT INTO submissions(id,public_id,participant_id,round_id,slot,status,submitted_at,updated_at)
+      SELECT $1,$2,id,$3,$4,'SUBMITTED',now(),now() FROM participants WHERE public_id=$5`, [randomUUID(), "RIO-DEMO-" + randomUUID(), roundIds[week-1], slot, participantId]);
+  }
+  let at = Date.parse("2030-01-01T00:00:00Z");
+  const app = express();
+  const token = randomBytes(32).toString("base64url");
+  const phone = "+12025550106";
+  const now = () => at;
+  const expiresAt = Date.parse("2030-01-08T01:00:00Z");
+  const openRound = privateCompetitionRound(photoWriter, roundIds, (roundId) => createPrivatePhotoSubmissions({
+    prisma: photoWriter, roundId, now, allowParticipant: () => true,
+  }), now, true, true);
+  const uploads = privatePhotoRoutes(undefined, {
+    token, expiresAt, origin: "http://127.0.0.1:4401", now, openRound, privateMemberLookup: true, profileDb: photoWriter,
+  });
+  app.use("/private", createPrivateRegistrationApp(photoWriter.participant, {
+    token, expiresAt, clientWorkflow: true, flexibleSynthetic: true, fixtures: new Set([phone]),
+  }, now, uploads, undefined, undefined, openRound));
+  app.use("/participant", participantResults(reader, false, { certificates: "winners" }, true, true));
+  app.get("/public", async (_request,response) => response.json(await publicClientResults(reader)));
+  app.use((request,response,next) => {
+    response.locals.staff = request.get("X-Fixture-Role") === "judge"
+      ? { role: "JUDGE", email: "judge-test@example.invalid", id: judgeId, version: 1 }
+      : { role: "ADMIN", email: "admin-test@example.invalid" };
+    next();
+  });
+  app.use(clientWorkflowRoutes(writer, () => at, undefined, { publish: true, certificates: "winners" }));
+  app.use((error, _req,res,_next) => res.status(500).json({ reason: error.message }));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server,"listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (path, input, role = "admin", status = 200) => {
+    const response = await fetch(base+path, input === undefined ? { headers: { "X-Fixture-Role": role } } : {
+      method: "POST", headers: { "X-Fixture-Role": role, "Content-Type": "application/json" }, body: JSON.stringify(input),
+    });
+    if (response.status !== status) assert.fail(`${path}: expected ${status}, got ${response.status} ${await response.text()}`);
+    return response;
+  };
+  const day = (date,hour = 0) => `2030-01-${String(date).padStart(2,"0")}T${String(hour).padStart(2,"0")}:00:00Z`;
+  const schedule = { startsAt: day(1), endsAt: day(8), finalOpensAt: day(5), finalClosesAt: day(6), resultsAt: day(7),
+    weeks: [1,2,3].map((week) => ({ week, opensAt: day(week), closesAt: day(week,12), publishAfter: day(week,13), limit: week === 1 ? 1 : 2 })) };
+  await call("/workflow/schedule",schedule,"judge",403);
+  await call("/workflow/schedule",schedule);
+  await owner.query("SELECT setval('public.participant_registration_id_seq', 3)");
+  const register = (input) => fetch(base + "/private/api/registrations", { method: "POST", headers: {
+    Authorization: "Bearer " + token, Origin: "http://127.0.0.1:4401", "Content-Type": "application/json",
+  }, body: JSON.stringify({ fullName: "Synthetic Participant", relation: "Synthetic Relative", age: 30, whatsapp: phone,
+    locality: "Fixture locality", address: "Line one\nLine two", accepted: true, eligible: true, ...input }) });
+  assert.equal((await register({})).status,422);
+  assert.equal((await register({ instagramConfirmed: true, photoUsageConsent: false })).status,201);
+  const saved = (await owner.query("SELECT address,instagram_confirmed_at,photo_usage_consent,photo_usage_recorded_at FROM participants WHERE whatsapp=$1",[phone])).rows[0];
+  assert.equal(saved.address,"Line one\nLine two");
+  assert.ok(saved.instagram_confirmed_at && saved.photo_usage_recorded_at);
+  assert.equal(saved.photo_usage_consent,false);
+  const member = (input, authorized = true) => fetch(base + "/private/api/private-photo-submissions/member-status", {
+    method: "POST", headers: { ...(authorized ? { Authorization: "Bearer " + token } : {}),
+      Origin: "http://127.0.0.1:4401", "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+  const existing = { whatsapp: "+12025550101", publicId: "RIO001" };
+  assert.equal((await member(existing,false)).status,401);
+  assert.equal((await member({...existing,whatsapp:phone})).status,401);
+  assert.deepEqual((await (await member(existing)).json()).missingProfile,{address:false,instagram:true,consent:true});
+  assert.equal((await member({...existing,profile:{instagramConfirmed:false,photoUsageConsent:false}})).status,422);
+  assert.deepEqual((await (await member({...existing,profile:{instagramConfirmed:true,photoUsageConsent:true,address:"Do not overwrite"}})).json())
+    .missingProfile,{address:false,instagram:false,consent:false});
+  const updated = (await owner.query("SELECT address,photo_usage_consent FROM participants WHERE public_id='RIO001'")).rows[0];
+  assert.deepEqual(updated,{address:"Fixture address",photo_usage_consent:true});
+  const shortlist = (entry, action="shortlist", status=200) => call("/workflow/entry/"+entry,{ action },"judge",status);
+  await shortlist("RIO001-W2-01","shortlist",409);
+  await shortlist("RIO001-W1-01");
+  await call("/workflow/shortlist/1/publish",{},"admin",409);
+  at = Date.parse(day(1,14));
+  assert.equal((await register({ instagramConfirmed: true })).status,409);
+  await Promise.all([shortlist("RIO001-W1-01"),shortlist("RIO001-W1-02")]);
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM shortlist_reviews WHERE round_id=$1 AND shortlisted",[roundIds[0]])).rows[0].count,1);
+  await shortlist("RIO002-W1-01","shortlist",409);
+  await shortlist("RIO001-W1-02");
+  await shortlist("RIO002-W1-01","remove");
+  assert.deepEqual((await (await call("/public")).json()).weeks[0].entries,[]);
+  await call("/workflow/shortlist/1/publish",{});
+  await shortlist("RIO001-W1-01","shortlist",409);
+  for (const [week, entries] of [[2,["RIO001-W2-01","RIO002-W2-01"]],[3,["RIO003-W3-01"]]]) {
+    at = Date.parse(day(week,14));
+    await Promise.all(entries.map((id) => shortlist(id)));
+    await call(`/workflow/shortlist/${week}/publish`,{});
+  }
+  const update = (entry, mark, version = 0, role = "judge", status = 200, finalize = true) => call("/workflow/entry/"+entry,{
+    action: "score", scale: "weighted-tenths-v1", marks: Object.fromEntries(["creativity","precision","symmetry","skill","appeal"].map(key=>[key,mark])),
+    version, finalize, comments: "", reason: "Correct fixture marks",
+  },role,status);
+  await update("RIO001-W1-02",82,0,"judge",409);
+  at = Date.parse(day(5,1));
+  await update("RIO001-W1-02",82,0,"admin",403);
+  await update("RIO001-W1-01",99,0,"judge",409);
+  await update("RIO001-W1-02",82);
+  await update("RIO001-W2-01",94,0,"judge",200,false);
+  await update("RIO001-W2-01",95,1);
+  await update("RIO001-W2-01",95,1,"judge",409);
+  await update("RIO002-W2-01",78);
+  await update("RIO003-W3-01",50);
+  const overview = await (await call("/workflow")).json();
+  assert.deepEqual(overview.ranking.map(row=>[row.participantId,row.entryIds,row.average]),[
+    ["RIO001",["RIO001-W2-01"],9.5],["RIO002",["RIO002-W2-01"],7.8],["RIO003",["RIO003-W3-01"],5],
+  ]);
+  const selections = overview.ranking.map(row=>row.entryIds[0]);
+  at=Date.parse(day(6,1));
+  await call("/workflow/final",{action:"save",version:0,entryIds:[selections[0],selections[0],selections[2]],resolution:""},"admin",422);
+  await call("/workflow/final",{action:"save",version:0,entryIds:selections,resolution:""});
+  await call("/workflow/final",{action:"approve",version:1});
+  await call("/workflow/final",{action:"publish",version:2},"admin",409);
+  at=Date.parse(day(7,1));
+  await call("/workflow/final",{action:"publish",version:2});
+  await update("RIO001-W2-01",50,2);
+  const published=await (await call("/public")).json();
+  assert.deepEqual(published.winners.map(item=>item.submissionId),selections);
+  await call("/participant/certificate",{whatsapp:"+12025550102",publicId:"RIO001",week:"FINAL"},"admin",401);
+  const pdf = await call("/participant/certificate",{whatsapp:"+12025550101",publicId:"RIO001",week:"FINAL"});
+  assert.match(pdf.headers.get("content-disposition"),/DEMO-2026-FINAL-P1-RIO001/);
+  const revised = await (await call("/workflow")).json();
+  assert.equal(revised.publication.state,"DRAFT");
+  assert.equal(revised.ranking[0].entryIds[0],"RIO001-W1-02");
+  const version = revised.publication.version;
+  await call("/workflow/final",{action:"save",version,entryIds:revised.ranking.map(row=>row.entryIds[0]),resolution:""});
+  await call("/workflow/final",{action:"approve",version:version+1});
+  await call("/workflow/final",{action:"publish",version:version+2});
+  await call("/workflow/final",{action:"publish",version:version+2});
+  assert.equal((await (await call("/public")).json()).winners[0].submissionId,"RIO001-W1-02");
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM final_result_versions WHERE state='PUBLISHED'")).rows[0].count,2);
+  assert.equal((await owner.query("SELECT count(*)::int AS count FROM judge_scores")).rows[0].count,0);
+}

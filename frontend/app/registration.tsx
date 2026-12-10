@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { competition, legalLinks, photoGuidelines, registrationFields } from "./content";
+import { competition, instagram, legalLinks, photoGuidelines, registrationFields } from "./content";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 
 const maximumPhotoBytes = 5 * 1024 * 1024;
@@ -41,12 +41,15 @@ function ReturningCodeRecovery({ mobile }: { mobile: string }) {
 const profileFields = ["fullName", "relation", "locality", "address"] as const;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const weeklyLimitMessage = "Weekly limit reached. You can submit again when the next week opens.";
-type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "returning-code" | "photo-1" | "photo-2", string>>;
+type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "instagramConfirmed" | "returning-code" | "photo-1" | "photo-2", string>>;
+type MissingProfile = { address: boolean; instagram: boolean; consent: boolean };
 
 type RegistrationProfile = {
   values: Partial<Record<FieldName, string>>;
   accepted: boolean;
   eligible: boolean;
+  instagramConfirmed: boolean;
+  photoUsageConsent: boolean;
   invalidEmail?: boolean;
 };
 
@@ -58,6 +61,8 @@ function readRegistrationProfile(form: HTMLFormElement): RegistrationProfile {
     values,
     accepted: data.has("accepted"),
     eligible: data.has("eligible"),
+    instagramConfirmed: data.has("instagramConfirmed"),
+    photoUsageConsent: data.has("photoUsageConsent"),
     invalidEmail: email instanceof HTMLInputElement && email.validity.typeMismatch,
   };
 }
@@ -282,7 +287,8 @@ export function Registration({ id }: { id: "registration" }) {
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [returningCode, setReturningCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
-  const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string }>();
+  const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string; missingProfile?: MissingProfile }>();
+  const [clientWorkflow, setClientWorkflow] = useState(false);
   const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean }>();
   const [lookupError, setLookupError] = useState<{ mobile: string; code: string; message: string; reason?: string }>();
   const [eligible, setEligible] = useState(false);
@@ -316,7 +322,8 @@ export function Registration({ id }: { id: "registration" }) {
   const verifiedMember = currentMember?.code === lookupCode ? currentMember : undefined;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
   const checkingMobile = workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
-  const fields = isReturning ? (["whatsapp"] as const) : Object.keys(registrationFields) as FieldName[];
+  const missing = !registeredParticipantId && isReturning ? verifiedMember?.missingProfile : undefined;
+  const fields: FieldName[] = isReturning ? ["whatsapp", ...(missing?.address ? ["address" as const] : [])] : Object.keys(registrationFields) as FieldName[];
   const headingId = `${id}-heading`;
   const previewId = `${id}-preview`;
   const local = Boolean(registrationUrl && !returning);
@@ -357,6 +364,7 @@ export function Registration({ id }: { id: "registration" }) {
           setWorkflow((payload as { participantWorkflow?: unknown }).participantWorkflow === true);
           setIndianMobiles((payload as { indianMobiles?: unknown }).indianMobiles === true);
           setRecoveryEnabled((payload as { recoveryEnabled?: unknown }).recoveryEnabled === true);
+          setClientWorkflow((payload as { clientWorkflow?: unknown }).clientWorkflow === true);
         }
       })
       .catch(() => {});
@@ -385,7 +393,7 @@ export function Registration({ id }: { id: "registration" }) {
   function showBackendIssues(value: object) {
     const fields = value as Record<string, unknown>;
     const issues: FormIssues = {};
-    for (const field of [...Object.keys(registrationFields) as FieldName[], "accepted", "eligible"] as const) {
+    for (const field of [...Object.keys(registrationFields) as FieldName[], "accepted", "eligible", "instagramConfirmed"] as const) {
       if (typeof fields[field] === "string") issues[field] = fields[field];
     }
     if (Object.keys(issues).length) showIssues(issues);
@@ -415,7 +423,10 @@ export function Registration({ id }: { id: "registration" }) {
         }
         const publicId = typeof result.publicId === "string" && participantIdPattern.test(result.publicId) ? result.publicId : undefined;
         setLookupError(undefined);
-        setMember({ mobile, code: lookupCode, week: result.week, remaining: result.remaining, registered: result.registered, publicId });
+        const requirements = result.missingProfile as Partial<MissingProfile> | undefined;
+        const missingProfile = requirements ? { address: requirements.address === true, instagram: requirements.instagram === true,
+          consent: requirements.consent === true } : undefined;
+        setMember({ mobile, code: lookupCode, week: result.week, remaining: result.remaining, registered: result.registered, publicId, missingProfile });
       } catch {
         report("The private registration service is unavailable. Try again shortly.");
       }
@@ -477,6 +488,13 @@ export function Registration({ id }: { id: "registration" }) {
     try {
       if (!registeredParticipantRef.current) {
         if (workflow && isReturning && verifiedMember?.publicId) {
+          if (clientWorkflow && (missing?.address || missing?.instagram || missing?.consent)) {
+            const updated = await fetch("/api/private-test/member-status", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ whatsapp: verifiedMember.mobile, returningCode: returningCode.trim(), profile: {
+                address: values.address, instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent,
+              } }), signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+            if (!updated?.ok) { setError("Could not save your additional registration details. Check them and try again."); return; }
+          }
           registeredParticipantRef.current = verifiedMember.publicId;
           setRegisteredParticipantId(verifiedMember.publicId);
           participantProof.current = { mobile: verifiedMember.mobile, code: returningCode.trim() };
@@ -487,7 +505,9 @@ export function Registration({ id }: { id: "registration" }) {
             regResponse = await fetch("/api/private-test/registrations", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...values, age: Number(values.age), accepted, eligible }),
+              body: JSON.stringify({ ...values, age: Number(values.age), accepted, eligible, ...(clientWorkflow ? {
+                instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent,
+              } : {}) }),
               signal: AbortSignal.timeout(12_000),
             });
           } catch {
@@ -611,6 +631,12 @@ export function Registration({ id }: { id: "registration" }) {
     const form = event.currentTarget;
     const profile = readRegistrationProfile(form);
     const issues = needsProfile ? profileIssues(profile) : {};
+    if (clientWorkflow && (needsProfile || missing?.instagram) && !profile.instagramConfirmed) {
+      issues.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
+    }
+    if (missing?.address && (!profile.values.address?.trim() || profile.values.address.length > 500 || profile.values.address.includes("\0"))) {
+      issues.address = "Enter your full address (up to 500 characters).";
+    }
     if (!registeredParticipantId) {
       const actualMobile = normalizePhone(profile.values.whatsapp);
       if (!mobilePattern.test(actualMobile) || (profile.values.whatsapp?.length ?? 0) > 40) issues.whatsapp = mobileMessage;
@@ -771,6 +797,22 @@ export function Registration({ id }: { id: "registration" }) {
             </p>}
           </div>
         )}
+        {clientWorkflow && (needsProfile || missing?.instagram) && <div className="field full">
+          <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
+          <label className="terms">
+            <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
+              checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
+              aria-describedby={formIssues.instagramConfirmed ? `${id}-instagramConfirmed-error` : undefined}
+              onChange={(event) => setDraft((current) => ({ ...current, instagramConfirmed: event.target.checked }))} />
+            <span>I confirm that I follow RIO Hospital on Instagram.</span>
+          </label>
+          <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
+        </div>}
+        {clientWorkflow && (needsProfile || missing?.consent) && <label className="terms">
+          <input type="checkbox" name="photoUsageConsent" checked={draft.photoUsageConsent ?? false}
+            onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />
+          <span>I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages.</span>
+        </label>}
         <div className="upload-list">
           <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
           <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />

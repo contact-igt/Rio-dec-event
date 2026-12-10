@@ -1,5 +1,8 @@
 "use client";
 
+import { ClientWorkflowView } from "../../../components/client-workflow";
+import { useWorkspaceProfile } from "../../../components/shell";
+
 import { useState } from "react";
 import Link from "next/link";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
@@ -14,6 +17,10 @@ export type ResultWeek = { rows: { participantId: string; name?: string; entryId
   publication: { state: string; version: number; winners: { participantId: string; submissionId: string }[]; resolution: string } | null };
 
 export default function Rankings() {
+  return useWorkspaceProfile()?.clientWorkflow ? <ClientWorkflowView view="ranking" /> : <LegacyRankings />;
+}
+
+function LegacyRankings() {
   const [selected, setSelected] = useState<number>();
   const [page, setPage] = useState(1);
   const rounds = useAdminData<{ rows: Round[] }>("/rounds");

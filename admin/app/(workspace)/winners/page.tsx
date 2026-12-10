@@ -1,5 +1,8 @@
 "use client";
 
+import { ClientWorkflowView } from "../../../components/client-workflow";
+import { useWorkspaceProfile } from "../../../components/shell";
+
 import { useState, type FormEvent } from "react";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
 import { EmptyState, PageHeading } from "../../../components/ui";
@@ -65,6 +68,10 @@ function WinnerSelection({ week, data, refresh }: { week: number; data: ResultWe
 }
 
 export default function Winners() {
+  return useWorkspaceProfile()?.clientWorkflow ? <ClientWorkflowView view="winners" /> : <LegacyWinners />;
+}
+
+function LegacyWinners() {
   const [selected, setSelected] = useState<number>();
   const rounds = useAdminData<{ rows: Round[] }>("/rounds");
   const week = selected ?? rounds.data?.rows[0]?.number;

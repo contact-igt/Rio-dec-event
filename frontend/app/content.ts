@@ -99,7 +99,7 @@ export const branches = [
   ["Thanjavur", "21/3082, 1st St, VOC Nagar, Parisutham Nagar, Thanjavur 613007"],
 ];
 
-export const instagram = "https://instagram.com/riochildrenhospitals";
+export const instagram = "https://www.instagram.com/riochildrenhospitals";
 export const socials = [
   ["Instagram", instagram],
   ["YouTube", "https://youtube.com/@riochildrenshospital"],

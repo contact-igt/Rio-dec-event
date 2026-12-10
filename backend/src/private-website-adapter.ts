@@ -18,7 +18,7 @@ const maximumMultipartBytes = 11 * 1024 * 1024;
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
-  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible",
+  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible", "instagramConfirmed", "photoUsageConsent",
 ]);
 
 class AdapterError extends Error {
@@ -37,6 +37,7 @@ export type PrivateWebsiteAdapterConfig = {
   staticDir: string;
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
+  clientWorkflow?: boolean;
   hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean };
 };
 
@@ -152,6 +153,8 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   }
   if (!hosted && demoDeadline !== undefined) throw new Error("Isolated demo requires the hosted adapter");
   if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
+  const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
+  if (clientWorkflow && demoDeadline === undefined) throw new Error("Client workflow requires the isolated demo");
 
   return {
     host: "127.0.0.1",
@@ -163,6 +166,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     staticDir,
     participantWorkflow: workflow,
     indianMobiles,
+    clientWorkflow,
     hosted,
   };
 }
@@ -400,7 +404,9 @@ export function createPrivateWebsiteAdapterApp(
         headers: { Authorization: `Bearer ${config.operatorToken}` },
         redirect: "error", signal: AbortSignal.timeout(3000),
       });
-      return response.ok && (await readJsonSafe(response))?.expiresAt === demoDeadline && Date.now() < demoDeadline;
+      const state = await readJsonSafe(response);
+      return response.ok && state?.expiresAt === demoDeadline &&
+        (state.clientWorkflow === true) === (config.clientWorkflow === true) && Date.now() < demoDeadline;
     } catch {
       return false;
     }
@@ -430,10 +436,11 @@ export function createPrivateWebsiteAdapterApp(
     ? "Enter a valid 10-digit Indian mobile number, with or without +91."
     : "Use a fictional test mobile number in the +1 202 555 0100–0199 range.";
   const normalizeMobile = (value: unknown) => normalizePrivateDemoMobile(value, config.indianMobiles === true);
-  async function memberStatus(phone: string, reference?: string) {
+  async function memberStatus(phone: string, reference?: string, profile?: unknown) {
     return fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/member-status`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-      body: JSON.stringify({ whatsapp: phone, publicId: reference }), redirect: "error", signal: AbortSignal.timeout(8_000),
+      body: JSON.stringify({ whatsapp: phone, publicId: reference, ...(config.clientWorkflow && reference ? { profile } : {}) }),
+      redirect: "error", signal: AbortSignal.timeout(8_000),
     });
   }
   function expectedRequestOrigin(request: Request) {
@@ -515,7 +522,7 @@ export function createPrivateWebsiteAdapterApp(
   });
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
-    response.json({ enabled: true, ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+    response.json({ enabled: true, ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, demoDeadline ?? Infinity)) } : {}),
       ...(demoDeadline !== undefined ? { demoDeadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
@@ -528,7 +535,7 @@ export function createPrivateWebsiteAdapterApp(
     });
 
   if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
-    express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+    express.json({ limit: "4kb", inflate: false }), async (request, response) => {
       const phone = normalizeMobile(request.body?.whatsapp);
       if (!phone) {
         return response.status(422).json({ code: "INVALID_PARTICIPANT_INPUT", message: mobileInputMessage });
@@ -537,11 +544,13 @@ export function createPrivateWebsiteAdapterApp(
       const reference = code === undefined ? undefined : await authorizedReference(code, phone);
       if (code !== undefined && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
       try {
-        const upstream = await memberStatus(phone, reference);
+        if (request.body?.profile !== undefined && (!config.clientWorkflow || !reference)) return response.sendStatus(401);
+        const upstream = await memberStatus(phone, reference, request.body?.profile);
         const payload = await readJsonSafe(upstream);
         if (upstream.ok && payload) return response.json(payload);
         if (upstream.status === 409) return response.status(409).json(mapSubmissionError(409, payload?.code));
         if (upstream.status === 401) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+        if (upstream.status === 422 && payload?.code === "PROFILE_REQUIRED") return response.status(422).json(payload);
       } catch { /* The upstream may be stopped while the private site is open. */ }
       return response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Could not check the current competition week. Try again shortly." });
     });
@@ -560,7 +569,7 @@ export function createPrivateWebsiteAdapterApp(
         if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
         if (operation === "certificate") {
           const disposition = upstream.headers.get("content-disposition") ?? "";
-          if (!/^attachment; filename="RIO-(?:DEMO-)?2026-W[1-3]-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf"$/i.test(disposition)) return response.sendStatus(503);
+          if (!/^attachment; filename="RIO-(?:DEMO-)?2026-(?:W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf"$/i.test(disposition)) return response.sendStatus(503);
           return response.type("application/pdf").set("Content-Disposition", disposition).send(Buffer.from(await upstream.arrayBuffer()));
         }
         return response.json(await readJsonSafe(upstream));
