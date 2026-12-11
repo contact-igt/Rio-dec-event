@@ -35,6 +35,38 @@ function LandingIcon({ name }: { name: keyof typeof iconPaths }) {
   </svg>;
 }
 
+const eligibilityArtwork = {
+  person: <>
+    <path fill="#493b79" d="M6 8a6 6 0 0 1 12 0v5H6z" />
+    <path fill="#bb6094" d="M3 22v-3a7 7 0 0 1 7-6h4a7 7 0 0 1 7 6v3z" />
+    <path fill="#f4bd92" d="M8 8c2 0 4-1 6-3 0 1 1 2 2 3v2a4 4 0 0 1-8 0z" />
+    <path fill="#f7d8ad" d="m10 13 2 2 2-2 1 1-3 4-3-4z" />
+  </>,
+  week: <>
+    <rect x="3" y="4" width="18" height="17" rx="3" fill="#ddd3f4" />
+    <path fill="#6250a2" d="M3 9V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v2z" />
+    <path stroke="#55438d" strokeWidth="1.6" strokeLinecap="round" d="M8 2v4m8-4v4" />
+    <path fill="#b76591" d="M7 12h4v3H7zm6 0h4v3h-4z" />
+    <path fill="#5d806c" d="M7 16h4v3H7zm6 0h4v3h-4z" />
+  </>,
+  kolam: <>
+    <path fill="#699a83" d="M5 5c5-1 6 2 7 7C7 11 4 10 5 5zm14 0c1 5-2 6-7 7 1-5 2-8 7-7zm0 14c-5 1-6-2-7-7 5 1 8 2 7 7zM5 19c-1-5 2-6 7-7-1 5-2 8-7 7z" />
+    <path fill="#b76591" d="M12 2c5 3 5 7 0 10-5-3-5-7 0-10zm10 10c-3 5-7 5-10 0 3-5 7-5 10 0zM12 22c-5-3-5-7 0-10 5 3 5 7 0 10zM2 12c3-5 7-5 10 0-3 5-7 5-10 0z" />
+    <circle cx="12" cy="12" r="2.7" fill="#f4c676" stroke="#fff6e3" />
+  </>,
+  photos: <>
+    <rect x="7" y="2" width="15" height="16" rx="2.5" fill="#b491d1" />
+    <rect x="2" y="6" width="17" height="16" rx="2.5" fill="#5d52a0" />
+    <rect x="4" y="8" width="13" height="12" rx="1.4" fill="#dbe9ed" />
+    <circle cx="13.5" cy="11.5" r="1.5" fill="#bc6c91" />
+    <path fill="#5d8c76" d="m4 17 4.5-4.5 3.5 3.2 2-2 3 3.1V20H4z" />
+  </>,
+};
+
+function EligibilityIcon({ name }: { name: keyof typeof eligibilityArtwork }) {
+  return <svg className="eligibility-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{eligibilityArtwork[name]}</svg>;
+}
+
 const stepArtwork = ["register", "kolam", "upload", "results"] as const;
 const aboutKolam = { src: "/images/kolam-about.webp", alt: "Pink and green floral Kolam with a lamp design at the centre", width: 1199, height: 1096 };
 const scheduleKolam = { src: "/images/kolam-schedule.webp", alt: "", width: 960, height: 960 };
@@ -140,10 +172,10 @@ export default function Home() {
               <section className="eligibility" aria-labelledby="eligibility-heading">
                 <h2 id="eligibility-heading">Who Can Participate?</h2>
                 <ul className="eligibility-cards" role="list">
-                  <li><LandingIcon name="person" /><p>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</p></li>
-                  <li><LandingIcon name="calendar" /><p>Enter up to {competition.weeklyEntries} Kolams per participant each week.</p></li>
-                  <li><LandingIcon name="kolam" /><p>Make each Kolam by hand using your own original design.</p></li>
-                  <li><LandingIcon name="photo" /><p>Include two clear photographs with each entry.</p></li>
+                  <li><EligibilityIcon name="person" /><p>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</p></li>
+                  <li><EligibilityIcon name="week" /><p>Enter up to {competition.weeklyEntries} Kolams per participant each week.</p></li>
+                  <li><EligibilityIcon name="kolam" /><p>Make each Kolam by hand using your own original design.</p></li>
+                  <li><EligibilityIcon name="photos" /><p>Include two clear photographs with each entry.</p></li>
                 </ul>
               </section>
             </div>
@@ -199,8 +231,15 @@ export default function Home() {
                     <ol className="schedule">{weeks.map((week) => <li key={week}><LandingIcon name="calendar" /><span>{week}</span><Lotus /></li>)}</ol>
                     <div className="schedule-information">
                       <LandingIcon name="calendar" />
-                      <div><p><strong>Starts {competition.startDate}.</strong> Weekly shortlists qualify for combined final judging. Final winners will be announced at the end of the competition. Prize distribution is planned for Saturdays.</p>
-                        <p className="schedule-note">{competition.scheduleNote}</p></div>
+                      <div>
+                        <p><strong>Starts {competition.startDate}.</strong></p>
+                        <ul className="detail-list schedule-points">
+                          <li>Top-scoring entries will be shortlisted each week.</li>
+                          <li>Final winners will be announced at the end of the competition.</li>
+                          <li>After the final announcement, shortlisted participants will receive hampers and winners will receive prizes.</li>
+                        </ul>
+                        <p className="schedule-note">{competition.scheduleNote}</p>
+                      </div>
                     </div>
                   </div>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
