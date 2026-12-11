@@ -7,6 +7,7 @@ import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { clientWorkflowRoutes, publicClientResults } from "../src/client-workflow.ts";
+import { demoAccessDeadline } from "../src/demo-schedule.ts";
 import { participantResults } from "../src/participant-results.ts";
 import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
@@ -73,7 +74,8 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     token, expiresAt, origin: "http://127.0.0.1:4401", now, openRound, privateMemberLookup: true, profileDb: photoWriter,
   });
   app.use("/private", createPrivateRegistrationApp(photoWriter.participant, {
-    token, expiresAt, clientWorkflow: true, flexibleSynthetic: true, fixtures: new Set([phone]),
+    token, expiresAt, demoDeadline: expiresAt, readDeadline: () => demoAccessDeadline(photoWriter, expiresAt),
+    clientWorkflow: true, flexibleSynthetic: true, fixtures: new Set([phone]),
   }, now, uploads, undefined, undefined, openRound));
   app.use("/participant", participantResults(reader, false, { certificates: "winners" }, true, true));
   app.use("/scored-participant", participantResults(photoWriter, false, { certificates: "winners" }, true, true, true));
@@ -85,7 +87,7 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
       : { role: "ADMIN", email: "admin-test@example.invalid" };
     next();
   });
-  app.use(clientWorkflowRoutes(writer, () => at, undefined, { publish: true, certificates: "winners" }));
+  app.use(clientWorkflowRoutes(writer, () => at, expiresAt, { publish: true, certificates: "winners" }));
   app.use("/scored",clientWorkflowRoutes(writer, () => at, undefined, { publish: true, certificates: "winners" },true));
   app.use((error, _req,res,_next) => res.status(500).json({ reason: error.message }));
   const server = app.listen(0, "127.0.0.1");
@@ -104,6 +106,30 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     weeks: [1,2,3].map((week) => ({ week, opensAt: day(week), closesAt: day(week,12), publishAfter: day(week,13), limit: week === 1 ? 1 : 2 })) };
   await call("/workflow/schedule",schedule,"judge",403);
   await call("/workflow/schedule",schedule);
+  const overDeadline = await call("/workflow/schedule",{ ...schedule, endsAt: day(9) },"admin",422);
+  assert.match((await overDeadline.json()).fields.endsAt,/deadline/i);
+  const extendedDemoSchedule = { ...schedule, endsAt: day(9), accessUntil: day(10), winnerCount: 2,
+    weeks: schedule.weeks.map((week) => week.week === 2
+      ? { ...week, opensAt: day(1,12), publishAfter: day(2,14), limit: 4 } : week) };
+  const overlap = { ...extendedDemoSchedule, weeks: extendedDemoSchedule.weeks.map((week) => week.week === 2 ? { ...week, opensAt: day(1,11) } : week) };
+  const invalid = await call("/workflow/schedule",overlap,"admin",422);
+  assert.match((await invalid.json()).fields["opens-2"],/overlap/i);
+  await call("/workflow/schedule",extendedDemoSchedule,"judge",403);
+  await call("/workflow/schedule",extendedDemoSchedule);
+  const persisted = await (await call("/workflow")).json();
+  assert.equal(persisted.winnerCount,2);
+  assert.equal(Date.parse(persisted.deadline),Date.parse(day(10)));
+  assert.equal(persisted.weeks[1].limit,4);
+  assert.equal(Date.parse(persisted.weeks[1].publishAfter),Date.parse(day(2,14)));
+  const independentReader = new PrismaClient({ adapter: new PrismaPg({ ...target,database,user:"rio_demo_photo_writer" }) });
+  try {
+    assert.equal(await demoAccessDeadline(independentReader,expiresAt),Date.parse(day(10)));
+  } finally {
+    await independentReader.$disconnect();
+  }
+  const probe = () => fetch(base+"/private/api/client-demo",{headers:{Authorization:"Bearer "+token}});
+  assert.equal((await (await probe()).json()).expiresAt,Date.parse(day(10)));
+  await call("/workflow/schedule",{ ...schedule,accessUntil:new Date(expiresAt).toISOString(),winnerCount:3 });
   await owner.query("SELECT setval('public.participant_registration_id_seq', 3)");
   const register = (input) => fetch(base + "/private/api/registrations", { method: "POST", headers: {
     Authorization: "Bearer " + token, Origin: "http://127.0.0.1:4401", "Content-Type": "application/json",

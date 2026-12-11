@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { clientWorkflowRoutes, publicClientResults } from "./client-workflow.js";
+import { demoAccessDeadline } from "./demo-schedule.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
@@ -79,7 +80,8 @@ export function createAdminApp(options: {
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
   if (options.judging) app.get("/api/event/winners", async (request, response) => {
-    const demoDeadline = options.demoDeadline;
+    const demoDeadline = options.clientWorkflow && options.demoDeadline !== undefined
+      ? await demoAccessDeadline(options.db, options.demoDeadline) : options.demoDeadline;
     const demo = demoDeadline !== undefined;
     if (request.query.workflow === "1") {
       if (!options.clientWorkflow || !demo || (options.now ?? Date.now)() >= demoDeadline) return response.json({ active: false });
@@ -100,7 +102,8 @@ export function createAdminApp(options: {
         if (request.method === "GET" && /^\/[1-3]\/certificate\/[1-9]\d?$/.test(request.path)) return next();
         return response.sendStatus(404);
       });
-      app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true));
+      app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true,
+        () => demoAccessDeadline(options.db, options.demoDeadline!)));
     } else app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true));
     app.use("/api/admin", judgingApi(options.judging, options.account.email, options.candidate?.email, options.corrections,
       options.reviewSafeguards, options.clientWorkflow), judgeReadScope(options.judging, options.clientWorkflow,options.weeklyScoring));

@@ -119,10 +119,11 @@ export function prizeSlots(limit: number | null, eligible: number, flexible: boo
   return limit === null ? null : flexible ? Math.min(limit, eligible) : limit;
 }
 
-export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy = eventPolicy(), now = Date.now, demoDeadline?: number, amendments = false) {
+export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy = eventPolicy(), now = Date.now, demoDeadline?: number, amendments = false,
+  readDemoDeadline?: () => Promise<number>) {
   const router = Router();
   const demo = demoDeadline !== undefined;
-  const demoActive = () => demoDeadline === undefined || now() < demoDeadline;
+  const demoActive = async () => demoDeadline === undefined || now() < (readDemoDeadline ? await readDemoDeadline() : demoDeadline);
   const prizeCount = (eligible: number) => prizeSlots(policy.count, eligible, demo);
   router.use("/results", (_request, response, next) => {
     if ((response.locals.staff as StaffIdentity).role !== "ADMIN") return response.sendStatus(403);
@@ -159,8 +160,9 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
     const people = await reader.participant.findMany({ where: { publicId: { in: visible.map(({ participantId }) => participantId) } },
       select: { publicId: true, name: true } });
     const names = new Map(people.map(({ publicId, name }) => [publicId, name]));
+    const active = await demoActive();
     response.json({ ...status, publication, total: rows.length, page, limit, winnerCount: count, rulesReady: policy.repeatWinners !== null,
-      canPublish: policy.publish && demoActive(), certificatesEnabled: policy.certificates === "winners" && demoActive(),
+      canPublish: policy.publish && active, certificatesEnabled: policy.certificates === "winners" && active,
       rows: visible.map(({ sum: _sum, criteria: _criteria, ...entry }) => ({
       ...entry, eligible: !excluded.has(entry.participantId), name: names.get(entry.participantId),
       tied: entry.entryIds.length > 1 || (rankCounts.get(entry.rank) ?? 0) > 1,
@@ -168,7 +170,7 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
   });
   router.get("/results/:week/certificate/:place", async (request, response) => {
     if (!/^[1-3]$/.test(request.params.week) || !/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place) ||
-        policy.certificates !== "winners" || !demoActive()) {
+        policy.certificates !== "winners" || !await demoActive()) {
       throw new EventConflict(404, "CERTIFICATE_UNAVAILABLE");
     }
     const week = Number(request.params.week);
@@ -181,7 +183,7 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
     response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
   });
   router.post("/results/:week", json({ limit: "8kb", inflate: false }), async (request, response) => {
-    if (!demoActive()) throw new EventConflict(403, "DEMO_ENDED");
+    if (!await demoActive()) throw new EventConflict(403, "DEMO_ENDED");
     if (!/^[1-3]$/.test(request.params.week)) throw new EventConflict(404, "ROUND_NOT_FOUND");
     const { action, version, entryIds, resolution } = request.body ?? {};
     const actor = (response.locals.staff as StaffIdentity).email;
@@ -214,7 +216,7 @@ export function eventAdminRoutes(db: PrismaClient, reader: PrismaClient, policy 
       }
       if (!current || current.state !== (action === "approve" ? "DRAFT" : "APPROVED")) throw new EventConflict(409, "INVALID_RESULT_STATE");
       checkedSelection((current.winners as Selection[]).map(({ submissionId }) => submissionId), eligible, count, current.resolution);
-      if (action === "publish" && (!policy.publish || !demoActive())) throw new EventConflict(403, "PUBLICATION_DISABLED");
+      if (action === "publish" && (!policy.publish || !await demoActive())) throw new EventConflict(403, "PUBLICATION_DISABLED");
       if (revised) {
         const state = action === "approve" ? "APPROVED" : "PUBLISHED";
         await writeAmendment(tx, roundId, { ...revised, state, version: version + 1,

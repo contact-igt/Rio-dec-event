@@ -9,6 +9,7 @@ import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-pho
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
 import { participantResults } from "./participant-results.js";
 import { privateReturningCodes } from "./returning-code-recovery.js";
+import { demoAccessDeadline } from "./demo-schedule.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -110,9 +111,10 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
 
 export function createPrivateRegistrationApp(
   participants: Participants,
-  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false }: {
+  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false, readDeadline }: {
     token: string; fixtures: ReadonlySet<string>; expiresAt: number; demoDeadline?: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
     clientWorkflow?: boolean;
+    readDeadline?: () => Promise<number>;
   },
   now = Date.now,
   uploads?: Router,
@@ -124,8 +126,8 @@ export function createPrivateRegistrationApp(
   app.disable("x-powered-by");
   app.disable("etag");
   const expected = Buffer.from(`Bearer ${token}`);
-  const requireActiveWindow: RequestHandler = (_request, response, next) => {
-    if (now() >= expiresAt) {
+  const requireActiveWindow: RequestHandler = async (_request, response, next) => {
+    if (now() >= (readDeadline ? await readDeadline() : expiresAt)) {
       response.set("WWW-Authenticate", "Bearer").status(401).json({ code: "UNAUTHORIZED" });
       return;
     }
@@ -146,7 +148,7 @@ export function createPrivateRegistrationApp(
       if (clientWorkflow && registrationOpen) {
         try { await registrationOpen(); } catch { response.status(409).json({ code: "ROUND_CLOSED" }); return; }
       }
-      requireActiveWindow(request, response, next);
+      await requireActiveWindow(request, response, next);
     }, clientWorkflow,
     allowFixture: (details) => allowDemoParticipant(fixtures, flexibleSynthetic, indianMobiles, details),
   }));
@@ -154,8 +156,9 @@ export function createPrivateRegistrationApp(
   if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
   if (recovery) app.use("/api/returning-codes", authenticate, requireActiveWindow, recovery);
   if (demoDeadline !== undefined) {
-    app.get("/api/client-demo", authenticate, requireActiveWindow, (_request, response) => {
-      response.json({ expiresAt: demoDeadline, ...(clientWorkflow ? { clientWorkflow: true } : {}) });
+    app.get("/api/client-demo", authenticate, ...(readDeadline ? [] : [requireActiveWindow]), async (_request, response) => {
+      response.json({ expiresAt: readDeadline ? await readDeadline() : demoDeadline, ...(clientWorkflow ? { clientWorkflow: true } : {}),
+        ...(readDeadline ? { dynamicSchedule: true } : {}) });
     });
   }
   return app;
@@ -198,6 +201,9 @@ function start() {
     adapter: new PrismaPg({ ...config.database, options: "-c search_path=public -c timezone=UTC",
       connectionTimeoutMillis: 2000, query_timeout: 2000, max: 2 }),
   });
+  const fallbackDeadline = config.demoDeadline;
+  const readDeadline = clientWorkflow && fallbackDeadline !== undefined
+    ? () => demoAccessDeadline(prisma, fallbackDeadline) : undefined;
   const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner, undefined, config.uploads.storage);
   const serviceFor = (roundId: string) => createPrivatePhotoSubmissions({
     prisma,
@@ -206,13 +212,20 @@ function start() {
     scheduled: config.demoDeadline !== undefined,
     comparePhotos: true,
     clientWorkflow,
+    demoFallbackDeadline: clientWorkflow ? config.demoDeadline : undefined,
     allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, config.indianMobiles, details),
   });
   const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
   const demoWeeks = { gte: 1, lte: clientWorkflow ? 9999 : 3 };
-  const openRound = config.dynamicRounds ? privateCompetitionRound(prisma, config.demoRoundIds, serviceFor, Date.now, config.demoDeadline !== undefined, clientWorkflow) : undefined;
+  const resolveRound = privateCompetitionRound(prisma, config.demoRoundIds, serviceFor, Date.now, config.demoDeadline !== undefined, clientWorkflow);
+  const openRound = config.dynamicRounds ? async () => {
+    const round = await resolveRound();
+    const deadline = readDeadline ? await readDeadline() : config.expiresAt;
+    if (Date.now() >= deadline) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    return { ...round, closesAtMs: Math.min(round.closesAtMs, deadline) };
+  } : undefined;
   const routes = config.uploads && privatePhotoRoutes(submissions, {
-    token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
+    token: config.token, roundId: config.uploads.roundId, expiresAt: readDeadline ? Infinity : config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
     indianMobiles: config.indianMobiles,
     privateMemberLookup: config.demoDeadline !== undefined,
     profileDb: clientWorkflow ? prisma : undefined,
@@ -220,7 +233,7 @@ function start() {
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
     ? participantResults(prisma, config.indianMobiles, undefined, true, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true") : undefined;
   const recovery = config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true" ? privateReturningCodes(prisma) : undefined;
-  const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow }, Date.now, routes, results, recovery, openRound);
+  const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline }, Date.now, routes, results, recovery, openRound);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });

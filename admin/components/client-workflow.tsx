@@ -32,15 +32,17 @@ function useWorkflowAction(refresh: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [fields, setFields] = useState<Record<string,string>>({});
   async function act(path: string, data: unknown = {}) {
     if (busy) return;
-    setBusy(true); setError(""); setSuccess("");
+    setBusy(true); setError(""); setSuccess(""); setFields({});
     try {
       await adminRequest(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       refresh();
       setSuccess(path.endsWith("/publish") || (data as { action?: string }).action === "publish" ? "Published successfully." : "Changes saved.");
       return true;
     } catch (failure) {
+      if (failure instanceof AdminError && failure.fields) setFields(failure.fields);
       const messages: Record<string,string> = { SHORTLIST_NOT_READY: "Wait until submissions close, publication opens and all entries are scored.",
         SHORTLIST_APPROVAL_REQUIRED: "Select the recommended entries again before publishing.",
         INVALID_SHORTLIST: "Choose only the currently recommended entries within the weekly limit.",
@@ -50,13 +52,13 @@ function useWorkflowAction(refresh: () => void) {
         UPLOAD_IN_PROGRESS: "An upload is still processing. Retry once it finishes.",
         ROUNDS_SETUP_REQUIRED: "The schedule must include all current rounds.",
         INVALID_SELECTION: "Select distinct participants in ranking order.", TIE_REQUIRES_REVIEW: "Record the reason for resolving the tied scores." };
-      setError((failure instanceof AdminError && failure.code ? messages[failure.code] : undefined) ??
+      setError((failure instanceof AdminError && (failure.fields ? Object.values(failure.fields)[0] : failure.code ? messages[failure.code] : undefined)) ||
         "Could not save. Check permissions and the latest status, then retry.");
       return false;
     }
     finally { setBusy(false); }
   }
-  return { act, busy, error, setError, success };
+  return { act, busy, error, setError, success, fields, setFields };
 }
 
 export function ClientEntryReview({ id, judge, final, scored }: { id: string; judge: boolean; final: boolean; scored?: boolean }) {
@@ -186,21 +188,37 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
     ["finalClosesAt", data?.scored ? "Final award review period ends" : "Final judging closes"], ["resultsAt", "Final announcement opens"],
   ] as const;
   function ist(value?: string) {
-    return value ? new Date(Date.parse(value) + 330 * 60_000).toISOString().slice(0, -1) : "";
+    return value ? new Date(Date.parse(value) + 330 * 60_000).toISOString().slice(0, 16) : "";
+  }
+  function scheduleInput(name: string, label: string, current?: string | number, numeric = false) {
+    const fieldError = action.fields[name];
+    return <label key={name}>{label}{numeric ? "" : " (IST)"}
+      <input name={name} type={numeric ? "number" : "datetime-local"} defaultValue={numeric ? current : ist(String(current ?? ""))}
+        required aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? `schedule-error-${name}` : undefined} />
+      {fieldError && <span className="field-error" id={`schedule-error-${name}`}>{fieldError}</span>}
+    </label>;
   }
   function saveSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const stamp = (name: string) => String(form.get(name)) + "+05:30";
+    const stamp = (name: string, saved?: string) => {
+      const value = String(form.get(name) ?? "");
+      return saved && value === ist(saved) ? saved : value ? value + "+05:30" : "";
+    };
     try {
       void action.act("/workflow/schedule", {
-        ...Object.fromEntries(scheduleFields.map(([key]) => [key, stamp(key)])),
-        weeks: scheduleWeeks.map(({ week }) => ({ week, opensAt: stamp(`opens-${week}`), closesAt: stamp(`closes-${week}`),
-          publishAfter: stamp(`publishes-${week}`), limit: Number(form.get(`limit-${week}`)) })),
+        ...Object.fromEntries(scheduleFields.map(([key]) => [key, stamp(key,data?.event?.[key])])),
+        ...(data?.deadline ? { accessUntil:stamp("accessUntil",data.deadline) } : {}),
+        winnerCount: Number(form.get("winnerCount")),
+        weeks: scheduleWeeks.map(({ week,opensAt,closesAt,publishAfter }) => ({ week, opensAt: stamp(`opens-${week}`,opensAt), closesAt: stamp(`closes-${week}`,closesAt),
+          publishAfter: stamp(`publishes-${week}`,publishAfter), limit: Number(form.get(`limit-${week}`)) })),
         prizes: String(form.get("prizes") ?? "").split("\n").map((line) => line.trim()).filter(Boolean),
         sponsors: JSON.parse(String(form.get("sponsors") || "[]")),
       }).then((saved) => { if (saved) setEditing(false); });
-    } catch { action.setError("Enter approved sponsors as a valid JSON list."); }
+    } catch {
+      action.setFields({ sponsors:"Enter approved sponsors as a valid JSON list." });
+      action.setError("Enter approved sponsors as a valid JSON list.");
+    }
   }
   function selectWinners(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -252,26 +270,32 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
             onClick={() => setSelectedWeek(week)}>Week {week}</button>)}</div>
         <ScoredShortlist key={activeWeek} week={activeWeek} />
       </>}
-      {view === "schedule" && (editing || !data.event) && <form className="panel inset form-stack" onSubmit={saveSchedule}>
+      {view === "schedule" && (editing || !data.event) && <form className="panel inset form-stack schedule-editor" noValidate onSubmit={saveSchedule}>
         <h2>Configure demo schedule</h2>
-        <fieldset className="form-grid"><legend>Competition settings</legend>{scheduleFields.slice(0,2).map(([key, label]) =>
-          <label key={key}>{label} (IST)<input type="datetime-local" step="0.001" name={key} required defaultValue={ist(data.event?.[key])} /></label>)}</fieldset>
+        <fieldset className="form-grid"><legend>Competition settings</legend>{scheduleFields.slice(0,2).map(([key, label]) => scheduleInput(key,label,data.event?.[key]))}
+          {data.deadline && scheduleInput("accessUntil","Demo access deadline",data.deadline)}
+          {scheduleInput("winnerCount","Number of final prizes",winnerLimit,true)}
+        </fieldset>
         {data.scored && <p>Judges can review assigned entries after submissions close, until demo access ends.</p>}
         {scheduleWeeks.map(({ week, opensAt, closesAt, publishAfter, limit }) => <fieldset className="form-grid" key={week}>
           <legend>Week {week}</legend>
-          <label>Submissions open (IST)<input type="datetime-local" step="0.001" name={`opens-${week}`} required defaultValue={ist(opensAt)} /></label>
-          <label>Submissions close (IST)<input type="datetime-local" step="0.001" name={`closes-${week}`} required defaultValue={ist(closesAt)} /></label>
-          <label>Shortlist publication (IST)<input type="datetime-local" step="0.001" name={`publishes-${week}`} required defaultValue={ist(publishAfter)} /></label>
-          <label>Shortlist limit<input type="number" min={1} max={10000} name={`limit-${week}`} required defaultValue={limit} /></label>
+          {scheduleInput(`opens-${week}`,"Submissions open",opensAt)}
+          {scheduleInput(`closes-${week}`,"Submissions close",closesAt)}
+          {scheduleInput(`publishes-${week}`,"Shortlist publication",publishAfter)}
+          {scheduleInput(`limit-${week}`,"Shortlist limit",limit,true)}
         </fieldset>)}
         <fieldset className="form-grid"><legend>Final ranking and publication</legend>{scheduleFields.slice(2).map(([key, label]) =>
-          <label key={key}>{label} (IST)<input type="datetime-local" step="0.001" name={key} required defaultValue={ist(data.event?.[key])} /></label>)}</fieldset>
+          scheduleInput(key,label,data.event?.[key]))}</fieldset>
+        <fieldset className="form-grid"><legend>Prizes and sponsors</legend>
         <label>Approved prize or gift hamper details (one line per place)
-          <textarea name="prizes" rows={3} defaultValue={data.event?.prizes.join("\n")} /></label>
+          <textarea name="prizes" rows={3} aria-invalid={Boolean(action.fields.prizes)} defaultValue={data.event?.prizes.join("\n")} />
+          {action.fields.prizes && <span className="field-error">{action.fields.prizes}</span>}</label>
         <label>Approved sponsors (JSON list of name, logo and optional link)
-          <textarea name="sponsors" rows={3} spellCheck={false} defaultValue={JSON.stringify(data.event?.sponsors ?? [])} /></label>
+          <textarea name="sponsors" rows={3} aria-invalid={Boolean(action.fields.sponsors)} spellCheck={false} defaultValue={JSON.stringify(data.event?.sponsors ?? [])} />
+          {action.fields.sponsors && <span className="field-error">{action.fields.sponsors}</span>}</label>
+        </fieldset>
         <div className="form-actions">
-          <button type="submit" className="button button--primary" disabled={action.busy || !scheduleWeeks.length}>Save changes</button>
+          <button type="submit" className="button button--primary" disabled={action.busy || !scheduleWeeks.length}>{action.busy ? "Saving…" : "Save changes"}</button>
           {data.event && <button type="button" className="button button--secondary" onClick={() => setEditing(false)}>Cancel</button>}
         </div>
       </form>}

@@ -396,19 +396,20 @@ export function createPrivateWebsiteAdapterApp(
   const demoDeadline = hosted?.demoDeadline;
   const codeSecret = createHmac("sha256", hosted?.returningKey ?? config.operatorToken)
     .update(demoDeadline === undefined ? "RIO fictional participant returning proof" : "RIO isolated client demo returning proof").digest();
-  async function requireDemoUpstream() {
-    if (demoDeadline === undefined) return true;
-    if (Date.now() >= demoDeadline) return false;
+  async function currentDemoDeadline() {
+    if (demoDeadline === undefined) return Infinity;
+    if (!config.clientWorkflow && Date.now() >= demoDeadline) return demoDeadline;
     try {
       const response = await fetchImpl(`${config.upstreamBaseUrl}/api/client-demo`, {
         headers: { Authorization: `Bearer ${config.operatorToken}` },
         redirect: "error", signal: AbortSignal.timeout(3000),
       });
       const state = await readJsonSafe(response);
-      return response.ok && state?.expiresAt === demoDeadline &&
-        (state.clientWorkflow === true) === (config.clientWorkflow === true) && Date.now() < demoDeadline;
+      if (response.ok && state && Number.isSafeInteger(state.expiresAt) &&
+          (state.clientWorkflow === true) === (config.clientWorkflow === true) &&
+          (state.expiresAt === demoDeadline || config.clientWorkflow && state.dynamicSchedule === true)) return state.expiresAt as number;
     } catch {
-      return false;
+      return undefined;
     }
   }
   function codeFor(publicId: string, phone: string) {
@@ -456,10 +457,6 @@ export function createPrivateWebsiteAdapterApp(
       response.status(401).json({ code: "TEST_ACCESS_REQUIRED" });
       return;
     }
-    if (demoDeadline !== undefined && request.path === "/api/private-test/status" && Date.now() >= demoDeadline) {
-      response.status(403).json({ code: "DEMO_ENDED", demoDeadline });
-      return;
-    }
     if (request.method === "POST" && ((request.get("X-RIO-Client-Demo") === "true") !== (demoDeadline !== undefined))) {
       response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
@@ -476,10 +473,16 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
     }
-    if (!await requireDemoUpstream()) {
+    const deadline = await currentDemoDeadline();
+    if (deadline === undefined) {
       response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
     }
+    if (Date.now() >= deadline) {
+      response.status(403).json({ code: "DEMO_ENDED", demoDeadline:deadline });
+      return;
+    }
+    response.locals.demoDeadline = deadline;
     next();
   };
 
@@ -506,7 +509,8 @@ export function createPrivateWebsiteAdapterApp(
       response.status(401).json({ code: "TEST_ACCESS_REQUIRED", message: "Demo access expired. Try again." });
       return;
     }
-    if (!await requireDemoUpstream()) {
+    const authorizedUntil = await currentDemoDeadline();
+    if (authorizedUntil === undefined || Date.now() >= authorizedUntil || deadline > authorizedUntil) {
       response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
     }
@@ -522,10 +526,11 @@ export function createPrivateWebsiteAdapterApp(
   });
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
+    const deadline = response.locals.demoDeadline as number;
     response.json({ enabled: true, ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
-      ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, demoDeadline ?? Infinity)) } : {}),
-      ...(demoDeadline !== undefined ? { demoDeadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
+      ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
+      ...(demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
   });
 
   if (hosted?.recovery) app.post("/api/private-test/recovery", requireSameOrigin,

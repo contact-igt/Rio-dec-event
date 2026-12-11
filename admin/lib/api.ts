@@ -26,14 +26,15 @@ export type Page<T> = { rows: T[]; total: number; page: number; limit: number };
 export type Dashboard = { participants: number; submissions: number; rounds: Round[]; recent: Entry[]; currentRound: number | null };
 
 export class AdminError extends Error {
-  constructor(readonly status: number, readonly code?: string) { super("Admin request failed"); }
+  constructor(readonly status: number, readonly code?: string, readonly fields?: Record<string,string>) { super("Admin request failed"); }
 }
 
 export async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch("/api/admin" + path, { cache: "no-store", ...init });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new AdminError(response.status, typeof error?.code === "string" ? error.code : undefined);
+    throw new AdminError(response.status, typeof error?.code === "string" ? error.code : undefined,
+      error?.fields && typeof error.fields === "object" ? error.fields : undefined);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
