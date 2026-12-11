@@ -4,6 +4,7 @@ import { Registration } from "./registration";
 import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
+import { FloatingContact } from "./floating-contact";
 import {
   branches, campaignName, competition, faqs, images, instagram, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
   previousGallery, prizes, rules, socials, steps, weeks, type CampaignPhoto,
@@ -27,6 +28,10 @@ const iconPaths = {
   kolam: "M12 12C2 10 6 3 12 12c2-10 9-6 0 0 10 2 6 9 0 0-2 10-9 6 0 0Z",
   upload: "M7 17H6a4 4 0 0 1-.7-7.94 6 6 0 0 1 11.5-1.5A5 5 0 0 1 18 17h-1m-5 4V11m-3 3 3-3 3 3",
   person: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9v-2a7 5 0 0 1 14 0v2Z",
+  info: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-11v6m0-10h.01",
+  checklist: "M8 5H5v16h14V5h-3M8 3h8v5H8zM8 14l3 3 5-6",
+  precision: "M4 16 16 4l4 4L8 20zM11 10l2 2m1-5 2 2m-8 4 2 2",
+  balance: "M12 4v16m-5 0h10M5 8h14M5 8l-3 7h6zm14 0-3 7h6z",
 };
 
 function LandingIcon({ name }: { name: keyof typeof iconPaths }) {
@@ -220,52 +225,63 @@ export default function Home() {
             </div>
           </section>
 
-          <div className="band schedule-band">
+          <section className="band schedule-band" aria-labelledby="schedule-heading">
             <div className="shell">
-              <div className="schedule-grid">
-                <section className="schedule-section" aria-labelledby="schedule-heading">
-                  <div className="schedule-content">
-                    <div className="schedule-ornament"><Lotus /></div>
-                    <h2 id="schedule-heading">Three Weeks of Creativity</h2>
-                    <p>Participate every week and stand a chance to be recognized for your creativity.</p>
-                    <ol className="schedule">{weeks.map((week) => <li key={week}><LandingIcon name="calendar" /><span>{week}</span><Lotus /></li>)}</ol>
-                    <div className="schedule-information">
-                      <LandingIcon name="calendar" />
-                      <div>
-                        <p><strong>Starts {competition.startDate}.</strong></p>
-                        <ul className="detail-list schedule-points">
-                          <li>Top-scoring entries will be shortlisted each week.</li>
-                          <li>Final winners will be announced at the end of the competition.</li>
-                          <li>After the final announcement, shortlisted participants will receive hampers and winners will receive prizes.</li>
-                        </ul>
-                        <p className="schedule-note">{competition.scheduleNote}</p>
-                      </div>
-                    </div>
-                  </div>
+              <div className="schedule-section">
+                <span className="section-floral schedule-floral" aria-hidden="true" />
+                <div className="schedule-heading">
+                  <div className="schedule-ornament"><Lotus /></div>
+                  <h2 id="schedule-heading">Three Weeks of Creativity</h2>
+                  <p>Participate every week and stand a chance to be recognized for your creativity.</p>
+                </div>
+                <div className="schedule-grid">
+                  <ol className="schedule">{weeks.map((week) => <li key={week}><LandingIcon name="calendar" /><span>{week}</span><Lotus /></li>)}</ol>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
-                </section>
-                <section className="rules-section" id="rules" aria-labelledby="rules-heading">
-                  <h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
-                  <p className="rules-note">Detailed terms and prize collection instructions will be shared once available.</p>
-                  <ul className="rules-list" role="list">
-                    {rules.map((rule) => <li key={rule}>{rule}</li>)}
-                    <li><span>Participants must follow <a className="text-button" href={instagram}>RIO&apos;s official Instagram page</a>.</span></li>
-                  </ul>
-                </section>
+                  <div className="schedule-information">
+                    <div className="schedule-date">
+                      <LandingIcon name="calendar" />
+                      <strong>Starts <span>{competition.startDate}.</span></strong>
+                    </div>
+                    <ul className="rules-list schedule-points" role="list">
+                      <li>Top-scoring entries will be shortlisted each week.</li>
+                      <li>Final winners will be announced at the end of the competition.</li>
+                      <li>After the final announcement, shortlisted participants will receive hampers and winners will receive prizes.</li>
+                    </ul>
+                    <p className="schedule-note"><LandingIcon name="info" />{competition.scheduleNote}</p>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-
-          <section className="band" aria-labelledby="judging-heading">
-            <div className="shell">
-              <h2 id="judging-heading">Judging Criteria</h2>
-              <ul className="rules-list" role="list">
-                {judgingCriteria.map(([label, description]) => <li key={label}>
-                  <span><strong>{label}.</strong> {description}</span>
-                </li>)}
-              </ul>
-            </div>
           </section>
+
+          <div className="band rules-and-judging">
+            <div className="shell competition-panels">
+              <section className="competition-panel rules-section" id="rules" aria-labelledby="rules-heading">
+                <span className="section-floral panel-floral" aria-hidden="true" />
+                <div className="competition-panel-heading"><LandingIcon name="checklist" />
+                  <div><h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
+                    <p className="rules-note">Detailed terms and prize collection instructions will be shared once available.</p></div>
+                </div>
+                <ul className="rules-list" role="list">
+                  {rules.map((rule) => <li key={rule}>{rule}</li>)}
+                  <li><span>Participants must follow <a className="text-button" href={instagram}>RIO&apos;s official Instagram page</a>.</span></li>
+                </ul>
+              </section>
+              <section className="competition-panel judging-section" aria-labelledby="judging-heading">
+                <span className="section-floral panel-floral" aria-hidden="true" />
+                <div className="competition-panel-heading"><LandingIcon name="prize" />
+                  <div><h2 id="judging-heading">Judging Criteria</h2><p className="rules-note">Each criterion is scored out of 10.</p></div>
+                </div>
+                <ul className="criterion-list" role="list">
+                  {judgingCriteria.map(([label, description, weight, icon]) => <li key={label}>
+                    <span className="criterion-icon"><LandingIcon name={icon} /></span>
+                    <div><h3>{label}</h3><p>{description}</p></div>
+                    <span className="criterion-weight" aria-label={`${weight}% weight`}>{weight}%</span>
+                  </li>)}
+                </ul>
+              </section>
+            </div>
+          </div>
 
           <section className="band prize-section" aria-labelledby="prizes-heading">
             <div className="shell">
@@ -321,6 +337,7 @@ export default function Home() {
         </main>
       </RegistrationDraftProvider>
       <Footer />
+      <FloatingContact />
     </>
   );
 }

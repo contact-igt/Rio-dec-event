@@ -76,11 +76,11 @@ export const rules = [
 ];
 
 export const judgingCriteria = [
-  ["Creativity & Originality", "Original ideas and creative use of traditional Kolam techniques."],
-  ["Precision & Neatness", "Clean lines and careful finishing."],
-  ["Symmetry & Balance", "Balanced arrangement and consistent patterns."],
-  ["Overall Visual Appeal", "The overall harmony and impact of the design."],
-  ["Complexity", "The intricacy of the pattern and the skill needed to create it."],
+  ["Creativity & Originality", "Original ideas and creative use of traditional Kolam techniques.", 25, "kolam"],
+  ["Precision & Neatness", "Clean lines and careful finishing.", 25, "precision"],
+  ["Symmetry & Balance", "Balanced arrangement and consistent patterns.", 20, "balance"],
+  ["Overall Visual Appeal", "The overall harmony and impact of the design.", 15, "photo"],
+  ["Complexity", "The intricacy of the pattern and the skill needed to create it.", 15, "register"],
 ] as const;
 
 export const faqs = [
@@ -103,7 +103,11 @@ export const instagram = "https://www.instagram.com/riochildrenhospitals";
 export const socials = [
   ["Instagram", instagram],
   ["YouTube", "https://youtube.com/@riochildrenshospital"],
-];
+] as const;
+export const hospitalContact = {
+  emergencyPhone: "tel:+917708318222",
+  whatsapp: "https://wa.me/917708318222",
+};
 
 export const legalLinks: { terms?: string; privacy?: string } = {};
 
