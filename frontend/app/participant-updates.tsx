@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { prizes } from "./content";
 
-type Updates = { registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
+type Updates = { competitionId?: string; registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
   entries?: { week: number; submissionId: string; underReview?: boolean; status: "PENDING" | "SHORTLISTED" | "NOT_SHORTLISTED" }[];
   shortlisted?: { week: number; published: boolean; entries: string[] }[];
-  final?: { published: boolean; place: number; certificate: boolean } };
+  final?: { published: boolean; place: number; certificate: boolean; prizeTitle?: string | null } };
 
 type Credentials = { whatsapp: string; returningCode: string };
 const benefits = [
@@ -16,10 +16,10 @@ const benefits = [
   ["Download your certificate", "Available to published final winners.", "M7 3h10v11H7zM9 14l-2 6 5-2 5 2-2-6M10 7h4m-4 3h4"],
 ] as const;
 
-function fetchUpdates(credentials: Credentials, week?: number | "FINAL", signal?: AbortSignal) {
+function fetchUpdates(credentials: Credentials, week?: number | "FINAL", signal?: AbortSignal, competitionId?: string) {
   return fetch(`/api/private-test/${week ? "certificate" : "updates"}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-    body: JSON.stringify({ ...credentials, week }), signal,
+    body: JSON.stringify({ ...credentials,week,competitionId }), signal,
   });
 }
 
@@ -53,7 +53,7 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
     try {
       const response = await fetchUpdates(credentials ?? {
         whatsapp: String(input?.get("whatsapp") ?? ""), returningCode: String(input?.get("returningCode") ?? "").trim(),
-      }, week);
+      }, week,undefined,week === "FINAL" ? updates?.competitionId : undefined);
       if (response.status === 401) {
         setUpdates(undefined);
         setError("Check your mobile number and private returning code.");
@@ -68,7 +68,7 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      const filename = /^attachment; filename="(RIO-(?:DEMO-)?2026-(?:W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)"$/i
+      const filename = /^attachment; filename="(RIO-(?:DEMO-)?(?:2026|[0-9a-f-]{36})-(?:W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)"$/i
         .exec(response.headers.get("content-disposition") ?? "")?.[1];
       link.download = filename ?? `RIO-certificate-week-${week}.pdf`;
       link.click();
@@ -114,7 +114,8 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
           !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
         }</li>)}</ul>}
         {updates.final && <p>{
-          !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."
+          !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${updates.final.prizeTitle ??
+            prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."
         } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}>Download final certificate</button>}</p>}
         {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
           Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}

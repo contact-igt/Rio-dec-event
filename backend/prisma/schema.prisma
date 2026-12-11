@@ -26,9 +26,10 @@ enum ImageKind {
 
 model Participant {
   id             String       @id @default(uuid()) @db.Uuid
+  competitionId  String?      @map("competition_id") @db.Uuid
   publicId       String       @unique @default(dbgenerated("('RIO'::text || to_char(nextval('participant_registration_id_seq'::regclass), 'FM9999999999999999000'::text))")) @map("public_id")
   legacyPublicId String?      @unique @map("legacy_public_id")
-  whatsapp       String       @unique @db.VarChar(16)
+  whatsapp       String       @db.VarChar(16)
   name           String
   relationName   String       @map("relation_name")
   age            Int
@@ -50,7 +51,8 @@ model Participant {
 
 model Round {
   id          String       @id @default(uuid()) @db.Uuid
-  number      Int          @unique
+  competitionId String?    @map("competition_id") @db.Uuid
+  number      Int
   opensAt     DateTime     @map("opens_at") @db.Timestamptz(3)
   closesAt    DateTime     @map("closes_at") @db.Timestamptz(3)
   status      RoundStatus  @default(PLANNED)
@@ -82,6 +84,7 @@ model WeeklyPublication {
 
 model Submission {
   id                   String           @id @default(uuid()) @db.Uuid
+  competitionId        String?          @map("competition_id") @db.Uuid
   publicId             String           @unique @map("public_id")
   participantId        String           @map("participant_id") @db.Uuid
   roundId              String           @map("round_id") @db.Uuid

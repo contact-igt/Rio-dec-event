@@ -2,27 +2,25 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
+import type { Sponsor } from "./public-competition";
 
 type CardFocus = { index: number; offset: number; interaction: "hover" | "tap" | "keyboard" };
-type Sponsor = { name: string; logo: string; link?: string };
-
-export function SponsorCards() {
+export function SponsorCards({ sponsors }: { sponsors?:Sponsor[] }) {
   const strip = useRef<HTMLDivElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
   const pointer = useRef("");
   const [focused, setFocused] = useState<CardFocus | null>(null);
-  const [sponsors, setSponsors] = useState<Sponsor[]>([]);
-  const count = Math.max(8, sponsors.length);
+  const count = sponsors?.length ?? 8;
+  const [overflow,setOverflow] = useState(false);
 
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
-    const controller = new AbortController();
-    void fetch("/api/event/winners?workflow=1", { signal: controller.signal }).then(async (response) => {
-      if (!response.ok) return;
-      const state = await response.json();
-      if (!controller.signal.aborted && state?.active && Array.isArray(state.sponsors)) setSponsors(state.sponsors);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, []);
+    const viewport = strip.current, group = groupRef.current;
+    if (!viewport || !group) return;
+    const measure = () => setOverflow(group.getBoundingClientRect().width>viewport.clientWidth+1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);observer.observe(group);measure();
+    return () => observer.disconnect();
+  },[count]);
 
   function focusCard(card: HTMLElement, index: number, interaction: CardFocus["interaction"]) {
     if (!strip.current) return;
@@ -56,12 +54,12 @@ export function SponsorCards() {
 
   return (
     <div className="sponsor-strip" ref={strip}>
-      <div className="sponsor-track" data-focused={focused ? "" : undefined}>
-        {[0, 1].map((group) => <div className="sponsor-group" key={group}>
+      <div className="sponsor-track" data-stationary={!overflow ? "" : undefined} data-focused={focused ? "" : undefined}>
+        {(overflow ? [0,1] : [0]).map((group) => <div className="sponsor-group" ref={group===0 ? groupRef : undefined} aria-hidden={group===1 || undefined} key={group}>
           {Array.from({ length: count }, (_, slot) => {
             const index = group * count + slot;
             const active = focused?.index === index ? focused : null;
-            const sponsor = sponsors[slot];
+            const sponsor = sponsors?.[slot];
             const Card = sponsor?.link ? "a" : "button";
             return <Card type={sponsor?.link ? undefined : "button"} href={sponsor?.link} target={sponsor?.link ? "_blank" : undefined}
               rel={sponsor?.link ? "noopener noreferrer" : undefined} className="sponsor-slot" key={slot} tabIndex={group === 0 ? 0 : -1}

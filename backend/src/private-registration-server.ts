@@ -10,6 +10,7 @@ import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant 
 import { participantResults } from "./participant-results.js";
 import { privateReturningCodes } from "./returning-code-recovery.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
+import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -111,10 +112,11 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
 
 export function createPrivateRegistrationApp(
   participants: Participants,
-  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false, readDeadline }: {
+  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false, readDeadline, competitionDb }: {
     token: string; fixtures: ReadonlySet<string>; expiresAt: number; demoDeadline?: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
     clientWorkflow?: boolean;
     readDeadline?: () => Promise<number>;
+    competitionDb?: PrismaClient;
   },
   now = Date.now,
   uploads?: Router,
@@ -149,12 +151,17 @@ export function createPrivateRegistrationApp(
         try { await registrationOpen(); } catch { response.status(409).json({ code: "ROUND_CLOSED" }); return; }
       }
       await requireActiveWindow(request, response, next);
-    }, clientWorkflow,
+    }, clientWorkflow, ...(competitionDb ? { scopedRegistration:{ db:competitionDb,now,
+      deadline:async (db) => demoDeadline!==undefined && !await hasManagedCompetition(db) ? demoAccessDeadline(db,demoDeadline) : expiresAt } } : {}),
     allowFixture: (details) => allowDemoParticipant(fixtures, flexibleSynthetic, indianMobiles, details),
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
   if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
   if (recovery) app.use("/api/returning-codes", authenticate, requireActiveWindow, recovery);
+  if (competitionDb) app.get("/api/competition-entry", authenticate, requireActiveWindow, async (_request,response) => {
+    const current = await openCompetitionEntry(competitionDb,now());
+    return response.json(current ? { competitionId:current.competitionId,roundId:current.id,week:current.number,closesAtMs:current.closesAtMs } : null);
+  });
   if (demoDeadline !== undefined) {
     app.get("/api/client-demo", authenticate, ...(readDeadline ? [] : [requireActiveWindow]), async (_request, response) => {
       response.json({ expiresAt: readDeadline ? await readDeadline() : demoDeadline, ...(clientWorkflow ? { clientWorkflow: true } : {}),
@@ -194,35 +201,40 @@ export function privateCompetitionRound(
 function start() {
   const config = resolvePrivateRegistrationConfiguration();
   const clientWorkflow = process.env.RIO_CLIENT_WORKFLOW === "true";
+  const reusable = process.env.RIO_REUSABLE_COMPETITION_ENABLED === "true";
   if (clientWorkflow && (config.demoDeadline === undefined || !config.dynamicRounds || !config.uploads)) {
     throw new Error("Client workflow requires the isolated scheduled demo");
   }
+  if (reusable && !clientWorkflow) throw new Error("Reusable competition entry requires the isolated client demo");
   const prisma = new PrismaClient({
     adapter: new PrismaPg({ ...config.database, options: "-c search_path=public -c timezone=UTC",
       connectionTimeoutMillis: 2000, query_timeout: 2000, max: 2 }),
   });
   const fallbackDeadline = config.demoDeadline;
   const readDeadline = clientWorkflow && fallbackDeadline !== undefined
-    ? () => demoAccessDeadline(prisma, fallbackDeadline) : undefined;
+    ? async () => reusable && await hasManagedCompetition(prisma) ? fallbackDeadline : demoAccessDeadline(prisma,fallbackDeadline) : undefined;
   const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner, undefined, config.uploads.storage);
-  const serviceFor = (roundId: string) => createPrivatePhotoSubmissions({
+  const serviceFor = (roundId: string, competitionId?: string) => createPrivatePhotoSubmissions({
     prisma,
     storage: storage!,
     roundId,
     scheduled: config.demoDeadline !== undefined,
     comparePhotos: true,
     clientWorkflow,
-    demoFallbackDeadline: clientWorkflow ? config.demoDeadline : undefined,
+    demoFallbackDeadline: clientWorkflow && !competitionId ? config.demoDeadline : undefined,
+    competitionId,
     allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, config.indianMobiles, details),
   });
   const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
   const demoWeeks = { gte: 1, lte: clientWorkflow ? 9999 : 3 };
   const resolveRound = privateCompetitionRound(prisma, config.demoRoundIds, serviceFor, Date.now, config.demoDeadline !== undefined, clientWorkflow);
   const openRound = config.dynamicRounds ? async () => {
-    const round = await resolveRound();
+    const round = reusable && await hasManagedCompetition(prisma) ? await openCompetitionEntry(prisma,Date.now()) : await resolveRound();
+    if (!round) throw new PrivatePhotoError(409, "ROUND_CLOSED");
     const deadline = readDeadline ? await readDeadline() : config.expiresAt;
     if (Date.now() >= deadline) throw new PrivatePhotoError(409, "ROUND_CLOSED");
-    return { ...round, closesAtMs: Math.min(round.closesAtMs, deadline) };
+    return { ...round, closesAtMs: Math.min(round.closesAtMs, deadline),
+      service:"competitionId" in round ? serviceFor(round.id,round.competitionId) : round.service };
   } : undefined;
   const routes = config.uploads && privatePhotoRoutes(submissions, {
     token: config.token, roundId: config.uploads.roundId, expiresAt: readDeadline ? Infinity : config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
@@ -231,9 +243,10 @@ function start() {
     profileDb: clientWorkflow ? prisma : undefined,
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
-    ? participantResults(prisma, config.indianMobiles, undefined, true, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true") : undefined;
-  const recovery = config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true" ? privateReturningCodes(prisma) : undefined;
-  const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline }, Date.now, routes, results, recovery, openRound);
+    ? participantResults(prisma, config.indianMobiles, undefined, true, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true",reusable) : undefined;
+  const recovery = config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true" ? privateReturningCodes(prisma,reusable) : undefined;
+  const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline,
+    competitionDb:reusable ? prisma : undefined }, Date.now, routes, results, recovery, openRound);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });
@@ -242,6 +255,13 @@ function start() {
     if (sweep || (config.demoDeadline === undefined && Date.now() >= config.expiresAt)) return;
     const reconcile = async () => {
       if (submissions) return submissions.reconcileExpired();
+      if (reusable) {
+        const rounds = await prisma.round.findMany({ where:{ submissions:{ some:{ status:"RESERVED",reservationExpiresAt:{ lte:new Date() } } } },
+          select:{ id:true,competitionId:true } });
+        let failures = 0;
+        for (const round of rounds) failures += await serviceFor(round.id,round.competitionId ?? undefined).reconcileExpired();
+        return failures;
+      }
       const rounds = await prisma.round.findMany({ where: { id: { in: config.demoRoundIds }, number: demoWeeks }, select: { id: true } });
       let failed = 0;
       for (const round of rounds) failed += await serviceFor(round.id).reconcileExpired();

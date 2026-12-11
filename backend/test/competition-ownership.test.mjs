@@ -1,0 +1,440 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { PrismaPg } from "@prisma/adapter-pg";
+import express from "express";
+import pg from "pg";
+import sharp from "sharp";
+import { openCompetitionEntry } from "../src/competition-entry.ts";
+import { competitionDraftRoutes } from "../src/competition-drafts.ts";
+import { competitionSponsorRoutes } from "../src/competition-sponsors.ts";
+import { clientWorkflowRoutes, publicOwnedCompetition } from "../src/client-workflow.ts";
+import { rubric } from "../src/judging.ts";
+import { competitionHistoryRoutes } from "../src/competition-history.ts";
+import { PrismaClient } from "../src/generated/prisma/client.ts";
+import { participantResults } from "../src/participant-results.ts";
+import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
+import { createPrivateWebsiteAdapterApp } from "../src/private-website-adapter.ts";
+import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
+import { createPrivatePhotoSubmissions, PrivatePhotoError } from "../src/private-photo-submissions.ts";
+
+const pgBin = process.env.RIO_PRIVATE_TEST_PG_BIN;
+test("competition ownership enforces same-competition references and protects historical staff reads", {
+  skip: pgBin ? false : "Set RIO_PRIVATE_TEST_PG_BIN to the PostgreSQL 17 bin directory",
+  timeout: 100_000,
+}, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "rio-competition-ownership-"));
+  const data = join(directory, "data");
+  const passwordFile = join(directory, "password");
+  const password = randomBytes(32).toString("hex");
+  const user = "rio_test_owner";
+  const run = (command, args, stdio = "pipe") => execFileSync(join(pgBin, command + (process.platform === "win32" ? ".exe" : "")),
+    args, { stdio, timeout: 25_000 });
+  const socket = createServer().listen(0,"127.0.0.1");
+  await once(socket,"listening");
+  const { port } = socket.address();
+  await new Promise((resolve) => socket.close(resolve));
+  const target = { port, host: "127.0.0.1", database: "postgres", user, password };
+  const owner = new pg.Client(target);
+  let started = false;
+  let reader, judge, photoDb, server, adapterServer, entryAdapterServer;
+  t.after(async () => {
+    try {
+      await Promise.all([server,adapterServer,entryAdapterServer].filter(Boolean).map((running) => new Promise((resolve) => running.close(resolve))));
+      await Promise.all([reader?.$disconnect(), judge?.$disconnect(), photoDb?.$disconnect(), owner.end()]);
+    } finally {
+      if (started) run("pg_ctl",["-D",data,"-m","fast","-w","stop"]);
+      assert.equal(dirname(directory),tmpdir());
+      await rm(directory,{ force:true,recursive:true });
+    }
+  });
+  await writeFile(passwordFile,password,{ mode:0o600 });
+  run("initdb",["-D",data,"-U",user,"-A","scram-sha-256","--pwfile",passwordFile,"--no-locale"]);
+  try {
+    run("pg_ctl",["-D",data,"-l",join(directory,"server.log"),"-o",`-h 127.0.0.1 -p ${port}`,"-w","start"],"ignore");
+    started = true;
+  } catch (error) {
+    try {
+      run("pg_ctl",["-D",data,"status"]);
+      started = true;
+    } catch {
+      started = false;
+    }
+    throw error;
+  }
+  await owner.connect();
+  const migrations = new URL("../prisma/migrations/",import.meta.url);
+  const legacy = { participant:randomUUID(),round:randomUUID(),submission:randomUUID() };
+  for (const item of (await readdir(migrations,{ withFileTypes:true })).filter((entry) => entry.isDirectory()).sort((a,b) => a.name.localeCompare(b.name))) {
+    if (item.name === "20261211020000_competition_record_ownership") {
+      await owner.query(`INSERT INTO participants(id,public_id,whatsapp,name,relation_name,age,locality,address,consent_at,updated_at)
+        VALUES($1,'RIO888','+12025550188','Legacy Fixture','Fixture Contact',30,'Fixture','Fixture',now(),now())`,[legacy.participant]);
+      await owner.query(`INSERT INTO rounds(id,number,opens_at,closes_at,updated_at) VALUES($1,88,'2030-01-01','2030-01-02',now())`,[legacy.round]);
+      await owner.query(`INSERT INTO submissions(id,public_id,participant_id,round_id,slot,status,submitted_at,updated_at)
+        VALUES($1,'Legacy fixture entry',$2,$3,1,'SUBMITTED','2030-01-01',now())`,[legacy.submission,legacy.participant,legacy.round]);
+    }
+    await owner.query(await readFile(new URL(item.name+"/migration.sql",migrations),"utf8"));
+  }
+  assert.deepEqual((await owner.query(`SELECT competition_id,participant_id,round_id,submitted_at::date::text AS date
+    FROM submissions WHERE id=$1`,[legacy.submission])).rows,
+  [{ competition_id:null,participant_id:legacy.participant,round_id:legacy.round,date:"2030-01-01" }]);
+  await owner.query(`CREATE ROLE rio_admin_live_reader LOGIN PASSWORD '${password}';
+    CREATE ROLE rio_judging_writer LOGIN PASSWORD '${password}';
+    CREATE ROLE rio_demo_photo_writer LOGIN PASSWORD '${password}';
+    GRANT SELECT (id,name,public_id,legacy_public_id,whatsapp,relation_name,age,email,locality,address,instagram_confirmed_at,photo_usage_recorded_at),
+      INSERT (id,whatsapp,name,relation_name,age,email,locality,address,consent_at,created_at,updated_at,instagram_confirmed_at,photo_usage_consent,photo_usage_recorded_at)
+      ON participants TO rio_demo_photo_writer;
+    GRANT USAGE ON SEQUENCE participant_registration_id_seq TO rio_demo_photo_writer;
+    GRANT SELECT ON rounds,submissions,submission_images TO rio_demo_photo_writer;
+    GRANT SELECT ON scored_shortlist_versions TO rio_demo_photo_writer;
+    GRANT INSERT ON submissions,submission_images TO rio_demo_photo_writer;
+    GRANT UPDATE (status,submitted_at,reservation_expires_at,updated_at) ON submissions TO rio_demo_photo_writer;
+    GRANT SELECT ON participants,submissions,rounds,submission_images TO rio_admin_live_reader;
+    GRANT SELECT ON judging_assignments,judging_weeks,judges,judge_scores,weekly_score_revisions,published_score_amendments,
+      scored_shortlist_versions,participants,submissions,rounds,competition_workflow,competition_workflow_rounds,shortlist_reviews,shortlist_publications TO rio_judging_writer;
+    GRANT UPDATE (locked_at) ON judging_weeks TO rio_judging_writer;
+    GRANT UPDATE (opens_at,closes_at) ON rounds TO rio_judging_writer;
+    GRANT INSERT ON judging_weeks,judging_assignments,weekly_score_revisions,scored_shortlist_versions,competition_workflow_rounds TO rio_judging_writer;
+    GRANT UPDATE ON competition_workflow_rounds TO rio_judging_writer;
+    GRANT UPDATE (active) ON judges TO rio_judging_writer;
+    GRANT SELECT ON competition_workflow_rounds,shortlist_reviews,shortlist_publications,scored_shortlist_versions TO rio_admin_live_reader;`);
+  await owner.query(await readFile(new URL("../deploy/competition-history-grants.sql",import.meta.url),"utf8"));
+  await owner.query((await readFile(new URL("../deploy/competition-entry-grants.sql",import.meta.url),"utf8"))
+    .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'"));
+  await owner.query(await readFile(new URL("../deploy/competition-draft-grants.sql",import.meta.url),"utf8"));
+  await owner.query((await readFile(new URL("../deploy/competition-operations-grants.sql",import.meta.url),"utf8"))
+    .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'"));
+  reader = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_admin_live_reader" }) });
+  judge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_judging_writer" }) });
+  photoDb = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_demo_photo_writer" }) });
+  const judgeId = randomUUID();
+  const otherJudge = randomUUID();
+  await owner.query(`INSERT INTO judges(id,name,email,salt,password_hash,active,updated_at) VALUES
+    ($1,'Fixture A','fixture-a@example.invalid',$3,$4,true,now()),
+    ($2,'Fixture B','fixture-b@example.invalid',$3,$4,true,now())`,[judgeId,otherJudge,"0".repeat(32),"0".repeat(128)]);
+  const dates = ["2030-01-01","2030-01-02","2030-01-03","2030-01-04","2030-01-05"];
+  const fixtures = [];
+  for (const number of [1,2,3]) {
+    const id = randomUUID(), round = randomUUID(), participant = randomUUID(), submission = randomUUID();
+    const status = ["ARCHIVED","COMPLETED","DRAFT"][number-1];
+    await owner.query(`INSERT INTO competitions(id,name,status,starts_at,ends_at,final_opens_at,final_closes_at,results_at,winner_count)
+      VALUES($1,'Fixture Competition',$2,$3,$4,$5,$6,$6,3)`,[id,status,dates[0],dates[4],dates[2],dates[3]]);
+    await owner.query(`INSERT INTO competition_round_settings VALUES($1,$2,$3,$4,$5,5)`,[id,number,...dates.slice(0,3)]);
+    await owner.query(`INSERT INTO rounds(id,competition_id,number,opens_at,closes_at,updated_at)
+      VALUES($1,$2,$3,$4,$5,now())`,[round,id,number,...dates.slice(0,2)]);
+    await owner.query(`INSERT INTO participants(id,competition_id,public_id,whatsapp,name,relation_name,age,locality,address,consent_at,updated_at)
+      VALUES($1,$2,$3,$4,'Fixture Participant','Fixture Contact',30,'Fixture','Fixture',now(),now())`,
+    [participant,id,"RIO00"+number,"+1202555010"+number]);
+    const reference = "RIO-DEMO-"+submission;
+    await owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,submitted_at,updated_at)
+      VALUES($1,$2,$3,$4,$5,1,'SUBMITTED',now(),now())`,[submission,id,reference,participant,round]);
+    await owner.query(`INSERT INTO submission_images(id,submission_id,kind,object_key,content_type,size_bytes,updated_at)
+      VALUES($1,$2,'MAIN',$3,'image/jpeg',32,now())`,[randomUUID(),submission,"fixture/"+submission]);
+    fixtures.push({ id,round,participant,submission,reference });
+  }
+  const [first,second,draft] = fixtures;
+  await owner.query("SELECT setval('public.participant_registration_id_seq',888)");
+  await owner.query("INSERT INTO judging_weeks(round_id) VALUES($1)",[first.round]);
+  await owner.query("INSERT INTO judging_assignments(round_id,judge_id) VALUES($1,$2)",[first.round,judgeId]);
+  const insertSubmission = (scope, participant, round) => owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,submitted_at,updated_at)
+    VALUES(gen_random_uuid(),$1,gen_random_uuid()::text,$2,$3,2,'SUBMITTED',now(),now())`,[scope,participant,round]);
+  await assert.rejects(insertSubmission(first.id,second.participant,first.round),{ code:"23503" });
+  await assert.rejects(insertSubmission(first.id,first.participant,second.round),{ code:"23503" });
+  await assert.rejects(insertSubmission(null,first.participant,first.round),{ code:"23503" });
+  await owner.query("INSERT INTO competition_final_publications(competition_id,version,published_by,competition_name) VALUES($1,1,'Fixture Admin','Fixture Competition')",[first.id]);
+  const award = (position, item) => owner.query(`INSERT INTO competition_final_awards(competition_id,publication_version,position,participant_id,submission_id,prize_title)
+    VALUES($1,1,$2,$3,$4,'Fixture Prize')`,[first.id,position,item.participant,item.submission]);
+  await assert.rejects(award(1,second),{ code:"23503" });
+  const reserved = randomUUID();
+  await owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,reservation_expires_at,updated_at)
+    VALUES($1,$2,'Reserved fixture entry',$3,$4,2,'RESERVED',now(),now())`,[reserved,first.id,first.participant,first.round]);
+  await assert.rejects(award(1,{ ...first,submission:reserved }),{ code:"23503" });
+  await owner.query("DELETE FROM submissions WHERE id=$1 AND status='RESERVED'",[reserved]);
+  await award(1,first);
+  await assert.rejects(award(2,first),{ code:"23505" });
+  const app = express();
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = Date.now() + 60_000;
+  app.use(createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt,demoDeadline:expiresAt,clientWorkflow:true },
+    Date.now,undefined,participantResults(photoDb,false,{ certificates:"winners" },true,true,true,true)));
+  let clock = Date.parse("2030-01-01T12:00:00Z");
+  const entryNow = () => clock;
+  const objects = new Map();
+  const storage = { async put(key, photo) { objects.set(key,photo.kind); },async remove(key) { objects.delete(key); } };
+  const open = async () => {
+    const round = await openCompetitionEntry(photoDb,entryNow());
+    if (!round) throw new PrivatePhotoError(409,"ROUND_CLOSED");
+    const service = createPrivatePhotoSubmissions({ prisma:photoDb,storage,roundId:round.id,competitionId:round.competitionId,
+      allowParticipant:() => true,now:entryNow,comparePhotos:false });
+    return { ...round,service };
+  };
+  const entryExpiry = Date.parse("2032-01-01T00:00:00Z");
+  const scopedUploads = privatePhotoRoutes(undefined,{ token,expiresAt:entryExpiry,origin:"http://127.0.0.1:4401",now:entryNow,openRound:open,
+    privateMemberLookup:true,personDetector:async () => "present",profileDb:photoDb });
+  app.use("/owned",createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt:entryExpiry,
+    demoDeadline:entryExpiry,clientWorkflow:true,flexibleSynthetic:true,competitionDb:photoDb },entryNow,scopedUploads,undefined,undefined,open));
+  app.use((request,response,next) => {
+    const fixture = request.get("X-Fixture-Staff");
+    if (fixture === "admin") response.locals.staff = { role:"ADMIN",email:"fixture@example.invalid" };
+    else if (fixture) response.locals.staff = { role:"JUDGE",id:fixture === "assigned" ? judgeId : otherJudge,version:1 };
+    next();
+  });
+  app.use("/competitions/:competitionId/history",competitionHistoryRoutes(reader,judge,async () => "https://example.invalid/fixture"));
+  app.use("/management/competitions/:competitionId/sponsors",competitionSponsorRoutes(judge));
+  app.use("/management",competitionDraftRoutes(judge,true,entryNow));
+  app.use("/manage-scope/:competitionId",(request,response,next) => {
+    if (!response.locals.staff) return response.sendStatus(401);
+    response.locals.competitionId = request.params.competitionId;
+    next();
+  },clientWorkflowRoutes(judge,entryNow,entryExpiry,{ publish:true,certificates:"winners" },true,true));
+  app.get("/active",async (_request,response) => response.json(await publicOwnedCompetition(reader,clock)));
+  app.use((error,_request,response,_next) => response.status(500).json({ message:error.message }));
+  server = app.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  async function get(competition,path,staff,status) {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/competitions/${competition}/history${path}`,
+      { headers:staff ? { "X-Fixture-Staff":staff } : {},redirect:"manual" });
+    assert.equal(response.status,status,response.status === status ? undefined : await response.text());
+    return response;
+  }
+  await get(first.id,"/submissions",null,401);
+  await get(draft.id,"/submissions","admin",404);
+  await get(first.id,"/submissions","unassigned",404);
+  await get(second.id,"/submissions","assigned",404);
+  const listing = await (await get(first.id,"/participants","admin",200)).json();
+  assert.deepEqual(listing.rows.map(({ publicId }) => publicId),["RIO001"]);
+  const judged = await (await get(first.id,"/participants","assigned",200)).json();
+  assert.equal(judged.rows[0].whatsapp,undefined);
+  await get(first.id,"/submissions/"+second.reference,"admin",404);
+  await get(first.id,"/submissions/"+second.reference+"/images/MAIN","assigned",404);
+  await get(first.id,"/submissions/"+first.reference+"/images/MAIN","assigned",302);
+  const awards = await (await get(first.id,"/awards","admin",200)).json();
+  assert.deepEqual(awards.rows.map(({ participantId,position }) => [participantId,position]),[["RIO001",1]]);
+  await get(first.id,"/awards","assigned",403);
+  const ranking = await (await get(first.id,"/rankings/1","admin",200)).json();
+  assert.deepEqual(ranking.rows.map(({ participantId }) => participantId),["RIO001"]);
+  await get(first.id,"/rankings/2","admin",404);
+  await get(first.id,"/rankings/1","assigned",403);
+
+  await owner.query("UPDATE competitions SET status='ACTIVE' WHERE id=$1",[second.id]);
+  await assert.rejects(owner.query("UPDATE competitions SET status='ACTIVE' WHERE id=$1",[first.id]),{ code:"23505" });
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const publicOrigin = "https://registration.example.invalid";
+  const { app: adapter } = createPrivateWebsiteAdapterApp({
+    adapterOrigin:publicOrigin, upstreamBaseUrl:`http://127.0.0.1:${server.address().port}`, upstreamOrigin:"http://127.0.0.1:4401",
+    operatorToken:token, staticDir:".", participantWorkflow:true, clientWorkflow:true,
+    hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiresAt },
+  });
+  adapterServer = adapter.listen(0,"127.0.0.1");
+  await once(adapterServer,"listening");
+  const codeKey = createHmac("sha256",returningKey).update("RIO isolated client demo returning proof").digest();
+  const codeFor = (id,phone) => id+"."+createHmac("sha256",codeKey).update(id+":"+phone).digest("base64url");
+  const certificate = (participant,phone,competitionId,code = codeFor(participant,phone)) =>
+    fetch(`http://127.0.0.1:${adapterServer.address().port}/api/private-test/certificate`,{
+      method:"POST",headers:{ Origin:publicOrigin,Authorization:"Bearer "+proxyToken,"Content-Type":"application/json","X-RIO-Client-Demo":"true" },
+      body:JSON.stringify({ whatsapp:phone,returningCode:code,competitionId,week:"FINAL" }),
+    });
+  const firstPhone = "+12025550101";
+  assert.equal((await certificate("RIO001",firstPhone,first.id,"invalid")).status,401);
+  assert.equal((await certificate("RIO001",firstPhone,second.id)).status,404);
+  assert.equal((await certificate("RIO002","+12025550102",first.id)).status,404);
+  const upstream = await fetch(`http://127.0.0.1:${server.address().port}/api/private-results/certificate`,{
+    method:"POST",headers:{ Authorization:"Bearer "+token,"Content-Type":"application/json" },
+    body:JSON.stringify({ whatsapp:firstPhone,publicId:"RIO001",competitionId:first.id,week:"FINAL" }),
+  });
+  assert.equal(upstream.status,200,upstream.ok ? undefined : await upstream.text());
+  assert.match(upstream.headers.get("content-disposition"),new RegExp(`^attachment; filename=("?)RIO-DEMO-${first.id}-FINAL-P1-RIO001\\.pdf\\1$`));
+  await upstream.body.cancel();
+  const valid = await certificate("RIO001",firstPhone,first.id);
+  assert.equal(valid.status,200);
+  assert.equal(valid.headers.get("content-disposition"),`attachment; filename="RIO-DEMO-${first.id}-FINAL-P1-RIO001.pdf"`);
+  assert.equal(Buffer.from(await valid.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
+  const status = await fetch(`http://127.0.0.1:${adapterServer.address().port}/api/private-test/updates`,{
+    method:"POST",headers:{ Origin:publicOrigin,Authorization:"Bearer "+proxyToken,"Content-Type":"application/json","X-RIO-Client-Demo":"true" },
+    body:JSON.stringify({ whatsapp:firstPhone,returningCode:codeFor("RIO001",firstPhone) }),
+  });
+  assert.equal(status.status,200,status.ok ? undefined : await status.text());
+  const archived = await status.json();
+  assert.equal(archived.competitionId,first.id);
+  assert.equal(archived.final.certificate,true);
+  assert.equal(archived.final.prizeTitle,"Fixture Prize");
+  assert.deepEqual(archived.entries.map(({ submissionId }) => submissionId),["RIO001-W1-01"]);
+
+  const upstreamBase = `http://127.0.0.1:${server.address().port}/owned`;
+  const expiredClock = Date.now()+60_000;
+  const { app:entryAdapter } = createPrivateWebsiteAdapterApp({
+    adapterOrigin:publicOrigin,upstreamBaseUrl:upstreamBase,upstreamOrigin:"http://127.0.0.1:4401",operatorToken:token,
+    staticDir:".",participantWorkflow:true,clientWorkflow:true,
+    hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiredClock },
+  },(url,options) => url.endsWith("/api/client-demo")
+    ? Promise.resolve(Response.json({ expiresAt:expiredClock,clientWorkflow:true })) : fetch(url,options));
+  entryAdapterServer = entryAdapter.listen(0,"127.0.0.1");
+  await once(entryAdapterServer,"listening");
+  const entryBase = `http://127.0.0.1:${entryAdapterServer.address().port}/api/private-test`;
+  const headers = { Origin:publicOrigin,Authorization:"Bearer "+proxyToken,"X-RIO-Client-Demo":"true","Content-Type":"application/json" };
+  const post = (path,input) => fetch(entryBase+path,{ method:"POST",headers,body:JSON.stringify(input) });
+  const member = await (await post("/member-status",{ whatsapp:firstPhone })).json();
+  assert.deepEqual(member,{ competitionId:second.id,roundId:second.round,week:2,registered:false,remaining:2 });
+  const form = { fullName:"Synthetic Participant",relation:"Synthetic Contact",age:30,whatsapp:firstPhone,locality:"Fixture",address:"Fixture address",
+    accepted:true,eligible:true,instagramConfirmed:true,photoUsageConsent:false,competitionId:second.id,roundId:second.round };
+  assert.equal((await post("/registrations",{ ...form,competitionId:first.id,roundId:first.round })).status,409);
+  const registered = await post("/registrations",form);
+  assert.equal(registered.status,201,registered.ok ? undefined : await registered.text());
+  const identity = await registered.json();
+  assert.equal((await post("/registrations",form)).status,409);
+  assert.equal((await post("/member-status",{ whatsapp:firstPhone,returningCode:codeFor("RIO001",firstPhone) })).status,401);
+  const capability = await (await fetch(entryBase+"/status",{ headers:{ Authorization:"Bearer "+proxyToken } })).json();
+  const picture = (background) => sharp({ create:{ width:48,height:48,channels:3,background } }).png().toBuffer();
+  const main = await picture("#a85900"), verification = await picture("#244287");
+  const submit = (roundId,competitionId,registration = identity,phone = firstPhone) => {
+    const photos = new FormData();
+    photos.append("publicId",registration.publicId);
+    photos.append("kolam",new Blob([main],{ type:"image/png" }),"kolam.png");
+    photos.append("verification",new Blob([verification],{ type:"image/png" }),"verification.png");
+    return fetch(entryBase+"/submissions",{ method:"POST",body:photos,headers:{
+      Origin:publicOrigin,"X-RIO-Demo-Ticket":capability.uploadTicket,"Idempotency-Key":randomUUID(),
+      "X-RIO-Participant-Code":registration.returningCode,"X-RIO-Participant-Mobile":phone,
+      "X-RIO-Competition":competitionId,"X-RIO-Round":roundId,
+    } });
+  };
+  assert.equal((await submit(first.round,first.id)).status,409);
+  for (const remaining of [1,0]) {
+    const upload = await submit(second.round,second.id);
+    assert.equal(upload.status,201,upload.ok ? undefined : await upload.text());
+    assert.equal((await upload.json()).remaining,remaining);
+  }
+  assert.equal((await submit(second.round,second.id)).status,409);
+  assert.equal(objects.size,4);
+  const persisted = await owner.query(`SELECT count(*)::int AS entries FROM submissions s JOIN participants p ON p.id=s.participant_id
+    WHERE p.whatsapp=$1 AND s.competition_id=$2 AND s.round_id=$3 AND s.status='SUBMITTED'`,[firstPhone,second.id,second.round]);
+  assert.equal(persisted.rows[0].entries,2);
+  const [matchTarget, matchPartner] = (await owner.query(`SELECT s.id FROM submissions s JOIN participants p ON p.id=s.participant_id
+    WHERE p.whatsapp=$1 AND s.competition_id=$2 AND s.status='SUBMITTED' ORDER BY s.slot`,[firstPhone,second.id])).rows;
+  await owner.query(`UPDATE submission_images SET sha256=$1 WHERE kind='MAIN' AND submission_id=ANY($2::uuid[])`,
+    ["a".repeat(64),[first.submission,matchTarget.id,matchPartner.id]]);
+  await owner.query("SELECT public.check_submission_photos($1)",[matchTarget.id]);
+  const partners = await owner.query(`SELECT other.submission_id FROM submission_images img
+    JOIN photo_matches m ON img.id IN (m.first_image_id,m.second_image_id)
+    JOIN submission_images other ON other.id=CASE WHEN img.id=m.first_image_id THEN m.second_image_id ELSE m.first_image_id END
+    WHERE img.submission_id=$1`,[matchTarget.id]);
+  assert.deepEqual(partners.rows,[{ submission_id:matchPartner.id }]);
+  await owner.query("UPDATE competitions SET status='COMPLETED' WHERE id=$1",[second.id]);
+  assert.equal((await submit(second.round,second.id)).status,409);
+  await owner.query(`INSERT INTO competition_workflow(id,starts_at,ends_at,final_opens_at,final_closes_at,results_at,prizes,sponsors)
+    VALUES(true,'2030-01-01','2031-07-01','2031-06-01','2031-06-02','2031-06-03','[]','[]')`);
+  const legacySchedule = (await owner.query("SELECT * FROM competition_workflow")).rows[0];
+
+  const managed = `http://127.0.0.1:${server.address().port}`;
+  async function command(path,input,expected=200,staff="admin") {
+    const response = await fetch(managed+path,{ method:input===undefined ? "GET" : "POST",
+      ...(input===undefined ? {} : { body:JSON.stringify(input) }),headers:{ "X-Fixture-Staff":staff,"Content-Type":"application/json" } });
+    assert.equal(response.status,expected,`${path}: ${response.status===expected ? "" : await response.text()}`);
+    return response.json().catch(() => null);
+  }
+  for (const count of [2,3,4]) {
+    const origin = Date.UTC(2031,count,1);
+    const hour = (hour) => new Date(origin+hour*3600000).toISOString();
+    const setup = { name:`Synthetic ${count}-week competition`,startsAt:hour(0),endsAt:hour(count*3+8),
+      finalOpensAt:hour(count*3+1),finalClosesAt:hour(count*3+2),resultsAt:hour(count*3+3),
+      winnerCount:count-1,giftHamper:"Fixture hamper",prizes:[{ position:1,title:"Fixture award",visible:true }],
+      weeks:Array.from({ length:count },(_,i) => ({ week:i+1,opensAt:hour(i*3),closesAt:hour(i*3+1),publishAfter:hour(i*3+2),limit:i+1 })) };
+    clock = origin;
+    const created = await command("/management/competitions",setup,201);
+    const root = "/management/competitions/"+created.id;
+    const workflow = "/manage-scope/"+created.id+"/workflow";
+    const archivedBefore = await command("/active");
+    assert.equal(archivedBefore.active,false);
+    await command(root+"/sponsors",{ action:"save",name:"Fixture sponsor",website:"javascript:alert(1)",position:1,visible:false },422);
+    await command(root+"/sponsors",{ action:"save",name:"Fixture sponsor",position:2,visible:true,logo:main.toString("base64") },201);
+    const activated = await command(root+"/lifecycle",{ action:"activate",judgeId,revision:1 });
+    assert.equal(activated.status,"ACTIVE");
+    const initial = await command("/active");
+    assert.equal(initial.weeks.length,count);
+    assert.equal(initial.sponsors.length,1);
+    assert.equal(initial.registrationOpen,true);
+    await command(root,{ ...setup,name:setup.name+" updated",revision:2 },200);
+    assert.equal((await command("/active")).name,setup.name+" updated");
+    const rivals = await command("/management/competitions",setup,201);
+    await command("/management/competitions/"+rivals.id+"/lifecycle",{ action:"activate",judgeId,revision:1 },409);
+    const entries = [];
+    for (let i=0;i<count;i++) {
+      clock = origin+(i*3+0.25)*3600000;
+      const round = await openCompetitionEntry(photoDb,clock);
+      assert.equal(round.competitionId,created.id);
+      const registration = i===0 ? await (await post("/registrations",{ ...form,competitionId:created.id,roundId:round.id })).json() : entries[0].registration;
+      assert.ok(registration.publicId);
+      const upload = await submit(round.id,round.competitionId,registration);
+      assert.equal(upload.status,201,upload.ok ? undefined : await upload.text());
+      const { submissionId } = await upload.json();
+      entries.push({ submissionId,registration });
+      const marks = Object.fromEntries(rubric.map(({ key }) => [key,80+i]));
+      await command(workflow+"/entry/"+submissionId,{ action:"score",marks,scale:"weighted-tenths-v1",comments:"",finalize:true,version:0 },403);
+      await command(workflow+"/entry/"+submissionId,{ action:"score",marks,scale:"weighted-tenths-v1",comments:"",finalize:true,version:0 },200,"assigned");
+      const selected = [submissionId];
+      if (i>0) {
+        const phone = "+120255501"+(30+i);
+        const entrant = await (await post("/registrations",{ ...form,whatsapp:phone,competitionId:created.id,roundId:round.id })).json();
+        assert.ok(entrant.publicId);
+        const reply = await submit(round.id,round.competitionId,entrant,phone);
+        assert.equal(reply.status,201,reply.ok ? undefined : await reply.text());
+        const extra = (await reply.json()).submissionId;
+        await command(workflow+"/entry/"+extra,{ action:"score",marks:Object.fromEntries(rubric.map(({ key }) => [key,70+i])),
+          scale:"weighted-tenths-v1",comments:"",finalize:true,version:0 },200,"assigned");
+        selected.push(extra);
+      }
+      clock = origin+(i*3+2)*3600000;
+      const shortlist = workflow+"/shortlist/"+(i+1);
+      assert.equal((await command(shortlist)).limit,i+1);
+      await command(shortlist+"/select",{ entryIds:selected,version:0 });
+      await command(shortlist+"/publish",{ version:1 },409);
+      await command(shortlist+"/approve",{ version:1 });
+      await command(shortlist+"/publish",{ version:2 });
+    }
+    clock = origin+(count*3+1)*3600000;
+    const ranking = await command(workflow);
+    assert.equal(ranking.winnerCount,count-1);
+    assert.deepEqual(ranking.ranking[0].entryIds,[entries.at(-1).submissionId]);
+    const awards = ranking.ranking.slice(0,count-1).map(({ entryIds }) => entryIds[0]);
+    await command(workflow+"/final",{ action:"save",version:0,entryIds:awards,resolution:"" });
+    await command(workflow+"/final",{ action:"approve",version:1 });
+    await command(workflow+"/final",{ action:"publish",version:2 },409);
+    clock = origin+(count*3+3)*3600000;
+    await command(workflow+"/final",{ action:"publish",version:2 });
+    const published = await command("/active");
+    assert.equal(published.winners.length,count-1);
+    assert.equal(published.winners[0].prizeTitle,"Fixture award");
+    assert.equal(published.weeks.filter((week) => week.publishedAt).length,count);
+    if (count===4) {
+      const correctionPath = workflow+"/entry/"+entries[0].submissionId;
+      const marks = Object.fromEntries(rubric.map(({ key }) => [key,95]));
+      await command(correctionPath,{ action:"score",marks,scale:"weighted-tenths-v1",comments:"",finalize:true,version:1,reason:"Fixture scoring correction" },200,"assigned");
+      await command(correctionPath+"/approve-correction",{ judgeId,version:1 });
+      assert.deepEqual((await command("/active")).winners,published.winners);
+      await command(workflow+"/final",{ action:"save",version:3,entryIds:awards,resolution:"" },409);
+      const shortlist = workflow+"/shortlist/1";
+      await command(shortlist+"/select",{ entryIds:[entries[0].submissionId],version:4 });
+      await command(shortlist+"/approve",{ version:5 });
+      await command(shortlist+"/publish",{ version:6 });
+      const revised = await command(workflow);
+      assert.deepEqual(revised.ranking[0].entryIds,[entries[0].submissionId]);
+      const revisedAwards = revised.ranking.slice(0,3).map(({ entryIds }) => entryIds[0]);
+      await command(workflow+"/final",{ action:"save",version:4,entryIds:revisedAwards,resolution:"" });
+      await command(workflow+"/final",{ action:"approve",version:5 });
+      await command(workflow+"/final",{ action:"publish",version:6 });
+    }
+    clock = origin+(count*3+8)*3600000;
+    await command(root+"/lifecycle",{ action:"complete",revision:3 });
+    await command(root+"/lifecycle",{ action:"archive",revision:4 });
+    assert.equal((await command("/active")).active,false);
+    const history = await (await get(created.id,"/awards","admin",200)).json();
+    assert.equal(history.rows[0].participantId,entries[0].registration.publicId);
+    assert.deepEqual((await owner.query("SELECT * FROM competition_workflow")).rows[0],legacySchedule);
+  }
+});

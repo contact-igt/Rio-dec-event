@@ -9,11 +9,13 @@ import { AdminError, adminRequest, type Round } from "../../../lib/api";
 import { formatJudgingScore, judgingScale } from "../../../lib/judging-scale";
 
 type Judge = { id: string; name: string; email: string; active: boolean };
-type Week = { scale?: string; locked: boolean; judgeIds: string[]; missingJudges?: { id: string; name: string; active: boolean; missing: number; canReplace: boolean }[]; rows: { publicId: string; submissionId?: string; participantId: string;
+type Week = { competitionId?:string; scale?: string; locked: boolean; judgeIds: string[]; missingJudges?: { id: string; name: string; active: boolean; missing: number; canReplace: boolean }[]; rows: { publicId: string; submissionId?: string; participantId: string;
   completed: number; pending: number; average: number | null; status: string; highest: boolean }[] };
 
 async function post(path: string, payload: object) {
-  return adminRequest(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const { competitionId } = payload as { competitionId?:string };
+  return adminRequest(path, { method:"POST",headers:{ "Content-Type":"application/json",...(competitionId ? { "X-RIO-Competition":competitionId } : {}) },
+    body:JSON.stringify(payload) });
 }
 
 function JudgePasswordField({ label, name }: { label: string; name: "password" | "confirmPassword" }) {
@@ -99,7 +101,7 @@ export default function Judges() {
         <form method="post" className="form-stack" key={`${week}:${assignment.data.judgeIds.join(",")}`} onSubmit={(event) => {
           event.preventDefault();
           const judgeIds = new FormData(event.currentTarget).getAll("judge");
-          void action(() => post(`/judging/weeks/${week}`, { judgeIds }), assignment.refresh, "Required judges saved.");
+          void action(() => post(`/judging/weeks/${week}`, { judgeIds,competitionId:assignment.data?.competitionId }), assignment.refresh, "Required judges saved.");
         }}><fieldset className="form-stack" disabled={pending || assignment.data.locked}>
           {(judges.data?.rows ?? []).map((judge) => <label className="check-row" key={judge.id}><input name="judge" type="checkbox" value={judge.id}
             defaultChecked={assignment.data?.judgeIds.includes(judge.id) && (judge.active || assignment.data.locked)} disabled={!judge.active} /> {judge.name}{judge.active ? "" : " (inactive)"}</label>)}
@@ -111,7 +113,7 @@ export default function Judges() {
           {judge.canReplace && <form className="form-stack" onSubmit={(event) => {
             event.preventDefault();
             const input = new FormData(event.currentTarget);
-            void action(() => post(`/judging/weeks/${week}`, { reassign: { from: judge.id, to: input.get("replacement"), reason: input.get("reason") } }),
+            void action(() => post(`/judging/weeks/${week}`, { competitionId:assignment.data?.competitionId,reassign: { from: judge.id, to: input.get("replacement"), reason: input.get("reason") } }),
               assignment.refresh, "Replacement judge assigned.");
           }}>
             <label>Replacement judge<select name="replacement" required><option value="">Select an active judge</option>

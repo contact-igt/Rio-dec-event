@@ -9,6 +9,8 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 const maximumPhotoBytes = 5 * 1024 * 1024;
 const maximumCombinedPhotoBytes = 10.5 * 1024 * 1024;
 const participantIdPattern = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[0-9a-f-]{36})$/;
+type EntryContext = { competitionId: string; roundId: string };
+const entryIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function completeReturningCode(value: string) {
   const [reference, proof, extra] = value.split(".");
@@ -295,7 +297,7 @@ function RegistrationLayout({ introduction, children, credentials, participantId
   </div>;
 }
 
-export function Registration({ id, children }: { id: "registration"; children: ReactNode }) {
+export function Registration({ id, children, competitionOpen }: { id: "registration"; children: ReactNode; competitionOpen?:boolean }) {
   const { returning, toggleMode, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
@@ -303,7 +305,8 @@ export function Registration({ id, children }: { id: "registration"; children: R
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [returningCode, setReturningCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
-  const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string; missingProfile?: MissingProfile }>();
+  const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string;
+    missingProfile?: MissingProfile; context?: EntryContext }>();
   const [clientWorkflow, setClientWorkflow] = useState(false);
   const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean }>();
   const [lookupError, setLookupError] = useState<{ mobile: string; code: string; message: string; reason?: string }>();
@@ -317,7 +320,7 @@ export function Registration({ id, children }: { id: "registration"; children: R
   const [error, setError] = useState("");
   const submissionLock = useRef<"idle" | "saving" | "saved">("idle");
   const registeredParticipantRef = useRef<string | undefined>(undefined);
-  const participantProof = useRef<{ mobile: string; code: string } | undefined>(undefined);
+  const participantProof = useRef<{ mobile: string; code: string; context?: EntryContext } | undefined>(undefined);
   const uploadIdempotencyKeyRef = useRef<string | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const confirmation = useRef<HTMLElement>(null);
@@ -442,7 +445,9 @@ export function Registration({ id, children }: { id: "registration"; children: R
         const requirements = result.missingProfile as Partial<MissingProfile> | undefined;
         const missingProfile = requirements ? { address: requirements.address === true, instagram: requirements.instagram === true,
           consent: requirements.consent === true } : undefined;
-        setMember({ mobile, code: lookupCode, week: result.week, remaining: result.remaining, registered: result.registered, publicId, missingProfile });
+        const context = typeof result.competitionId === "string" && entryIdPattern.test(result.competitionId) &&
+          typeof result.roundId === "string" && entryIdPattern.test(result.roundId) ? { competitionId:result.competitionId,roundId:result.roundId } : undefined;
+        setMember({ mobile, code:lookupCode,week:result.week,remaining:result.remaining,registered:result.registered,publicId,missingProfile,context });
       } catch {
         report("The private registration service is unavailable. Try again shortly.");
       }
@@ -506,14 +511,14 @@ export function Registration({ id, children }: { id: "registration"; children: R
         if (workflow && isReturning && verifiedMember?.publicId) {
           if (clientWorkflow && (missing?.address || missing?.instagram || missing?.consent)) {
             const updated = await fetch("/api/private-test/member-status", { method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ whatsapp: verifiedMember.mobile, returningCode: returningCode.trim(), profile: {
+              body: JSON.stringify({ whatsapp: verifiedMember.mobile, returningCode: returningCode.trim(), ...verifiedMember.context,profile: {
                 address: values.address, instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent,
               } }), signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
             if (!updated?.ok) { setError("Could not save your additional registration details. Check them and try again."); return; }
           }
           registeredParticipantRef.current = verifiedMember.publicId;
           setRegisteredParticipantId(verifiedMember.publicId);
-          participantProof.current = { mobile: verifiedMember.mobile, code: returningCode.trim() };
+          participantProof.current = { mobile:verifiedMember.mobile,code:returningCode.trim(),context:verifiedMember.context };
         } else {
           setSubmitPhase("registering");
           let regResponse: Response;
@@ -521,7 +526,7 @@ export function Registration({ id, children }: { id: "registration"; children: R
             regResponse = await fetch("/api/private-test/registrations", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...values, age: Number(values.age), accepted, eligible, ...(clientWorkflow ? {
+              body: JSON.stringify({ ...values, ...verifiedMember?.context,age:Number(values.age),accepted,eligible,...(clientWorkflow ? {
                 instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent,
               } : {}) }),
               signal: AbortSignal.timeout(12_000),
@@ -536,7 +541,7 @@ export function Registration({ id, children }: { id: "registration"; children: R
             registeredParticipantRef.current = regResult.publicId;
             setRegisteredParticipantId(regResult.publicId);
             if (typeof regResult.returningCode === "string") {
-              participantProof.current = { mobile: values.whatsapp ?? "", code: regResult.returningCode };
+              participantProof.current = { mobile:values.whatsapp ?? "",code:regResult.returningCode,context:verifiedMember?.context };
               setIssuedCode(regResult.returningCode);
             }
             uploadIdempotencyKeyRef.current ??= crypto.randomUUID();
@@ -585,6 +590,8 @@ export function Registration({ id, children }: { id: "registration"; children: R
             ...(participantProof.current ? {
               "X-RIO-Participant-Code": participantProof.current.code,
               "X-RIO-Participant-Mobile": participantProof.current.mobile,
+              ...(participantProof.current.context ? { "X-RIO-Competition":participantProof.current.context.competitionId,
+                "X-RIO-Round":participantProof.current.context.roundId } : {}),
             } : {}),
           },
           body,
@@ -635,6 +642,7 @@ export function Registration({ id, children }: { id: "registration"; children: R
     event.preventDefault();
     if (submissionLock.current !== "idle") return;
     setError("");
+    if (competitionOpen===false) { setError("Submissions are currently closed.");return; }
     if (!submissionActive) {
       setError("Registration is unavailable on this page.");
       return;

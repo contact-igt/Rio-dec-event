@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import type { AdminImageSigner } from "./admin-images.js";
 import { isParticipantId } from "./participant-id.js";
 import { shortSubmissionId, submissionLookup, withSubmissionId } from "./submission-reference.js";
@@ -36,11 +36,14 @@ function parameters(request: Request, withRound = false, judge = false) {
 
 function scope(response: Response, clientWorkflow = false) {
   const judge = response.locals.judgeScope as { rounds: string[]; finalized: string[] } | undefined;
-  const submissions = { ...completed, ...(judge ? { roundId: { in: judge.rounds } } : {}) };
-  const rounds = { ...(clientWorkflow ? { number: { gte: 1 } } : competitionWeeks), ...(judge ? { id: { in: judge.rounds } } : {}) };
+  const competitionId = response.locals.competitionId as string | null | undefined;
+  const owned = competitionId !== undefined ? { competitionId } : {};
+  const submissions = { ...completed, ...owned, ...(judge ? { roundId: { in: judge.rounds } } : {}) };
+  const rounds = { ...owned, ...(clientWorkflow || competitionId !== undefined ? {} : competitionWeeks), ...(judge ? { id: { in: judge.rounds } } : {}) };
   const person = judge ? { ...personSelect, age: false, whatsapp: false, email: false, locality: false,
-    _count: { select: { submissions: { where: submissions } } } } as const : personSelect;
-  return { judge, submissions, rounds, person };
+    _count: { select: { submissions: { where: submissions } } } } as const :
+    competitionId !== undefined ? { ...personSelect, _count: { select: { submissions: { where: submissions } } } } : personSelect;
+  return { judge, submissions, rounds, person, competitionId, owned };
 }
 
 function submissionFilters(access: ReturnType<typeof scope>, { q, round, review }: NonNullable<ReturnType<typeof parameters>>): Prisma.SubmissionWhereInput {
@@ -64,7 +67,7 @@ function activeWeek(rounds: { number: number; status: string; opensAt: Date; clo
   return open.length === 1 ? open[0].number : null;
 }
 
-async function readPhotoReview(db: PrismaClient, submissionId: string, allowedRounds?: string[]) {
+async function readPhotoReview(db: PrismaClient, submissionId: string, allowedRounds?: string[], competitionId?: string | null) {
   const [status] = await db.$queryRaw<{ state: string }[]>`SELECT photo_check_status AS state
     FROM public.submissions WHERE id=${submissionId}::uuid`;
   const matches = await db.$queryRaw<{ participant: string; week: number; slot: number; kind: string; sourceKind: string; exact: boolean;
@@ -79,6 +82,8 @@ async function readPhotoReview(db: PrismaClient, submissionId: string, allowedRo
     JOIN public.rounds r ON r.id=s.round_id
     JOIN public.participants p ON p.id=s.participant_id
     WHERE target.submission_id=${submissionId}::uuid
+      ${competitionId !== undefined ? Prisma.sql`AND s.competition_id IS NOT DISTINCT FROM ${competitionId}::uuid` : Prisma.empty}
+      ${competitionId !== undefined && allowedRounds ? Prisma.sql`AND s.round_id::text=ANY(${allowedRounds}::text[])` : Prisma.empty}
     ORDER BY m.exact DESC,m.perceptual DESC,r.number DESC,other.id LIMIT 20`;
   return { photoCheckStatus: status?.state ?? "PENDING", photoMatches: matches.flatMap(({ participant, slot, ...match }) => {
     const entry = shortSubmissionId(participant, match.week, slot);
@@ -95,14 +100,15 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     return rounds.map((round) => scheduledRound(round, now));
   }
   router.get("/dashboard", async (_request, response) => {
+    const access = scope(response, clientWorkflow);
     const { participants, submissions, rounds, recent } = await db.$transaction(async (transaction) => {
-      const participants = await transaction.participant.count();
-      const submissions = await transaction.submission.count({ where: completed });
+      const participants = await transaction.participant.count({ where: access.owned });
+      const submissions = await transaction.submission.count({ where: access.submissions });
       const rounds = await transaction.round.findMany({
-        where: competitionWeeks, orderBy: { number: "asc" },
-        select: { ...roundSelect, _count: { select: { submissions: { where: completed } } } },
+        where: access.competitionId !== undefined ? access.rounds : competitionWeeks, orderBy: { number: "asc" },
+        select: { ...roundSelect, _count: { select: { submissions: { where: access.submissions } } } },
       });
-      const recent = await transaction.submission.findMany({ where: completed, orderBy: [{ submittedAt: "desc" }, { id: "desc" }], take: 5, select: entrySelect });
+      const recent = await transaction.submission.findMany({ where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }], take: 5, select: entrySelect });
       return { participants, submissions, rounds, recent };
     }, { isolationLevel: "RepeatableRead" });
     const scheduled = timing(rounds);
@@ -117,6 +123,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const access = scope(response, clientWorkflow);
     const phone = q.replace(/[\s()+-]/g, "");
     const where: Prisma.ParticipantWhereInput = {
+      ...access.owned,
       ...(access.judge ? { submissions: { some: access.submissions } } : {}),
       ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { publicId: { contains: q, mode: "insensitive" } },
         ...(!access.judge && /^\d+$/.test(phone) ? [{ whatsapp: { contains: phone } }] : [])] } : {}),
@@ -137,7 +144,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const { page, limit } = options;
     const access = scope(response, clientWorkflow);
     const person = await db.participant.findUnique({
-      where: { publicId: id, ...(access.judge ? { submissions: { some: access.submissions } } : {}) },
+      where: { publicId: id, ...access.owned, ...(access.judge ? { submissions: { some: access.submissions } } : {}) },
       select: {
         ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge,
         instagramConfirmedAt: clientWorkflow && !access.judge, photoUsageConsent: clientWorkflow && !access.judge,
@@ -154,7 +161,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       orderBy: { number: "asc" },
       select: {
         ...roundSelect,
-        _count: { select: { submissions: { where: { ...completed, participant: { publicId: id } } } } },
+        _count: { select: { submissions: { where: { ...access.submissions, participant: { publicId: id } } } } },
       },
     });
     const currentRound = activeWeek(timing(rounds));
@@ -166,9 +173,10 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
   });
 
   router.get("/rounds", async (_request, response) => {
+    const access = scope(response, clientWorkflow);
     const rows = await db.round.findMany({
-      where: scope(response, clientWorkflow).rounds, orderBy: { number: "asc" },
-      select: { ...roundSelect, _count: { select: { submissions: { where: completed } } } },
+      where: access.rounds, orderBy: { number: "asc" },
+      select: { ...roundSelect, _count: { select: { submissions: { where: access.submissions } } } },
     });
     const scheduled = timing(rows);
     return response.json({ rows: scheduled, currentRound: activeWeek(scheduled) });
@@ -229,7 +237,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       return candidate ? shortSubmissionId(candidate.participant.publicId, candidate.round.number, candidate.slot) ?? null : null;
     };
     const [previous, next, photoReview] = await Promise.all([neighbor(true), neighbor(false), reviewPhotos
-      ? readPhotoReview(db, rowId, access.judge?.rounds)
+      ? readPhotoReview(db, rowId, access.judge?.rounds, access.competitionId)
       : undefined]);
     return response.json({ ...withSubmissionId(record), previous, next, ...photoReview });
   });

@@ -69,7 +69,7 @@ class EventConflict extends Error {
 }
 
 async function standings(db: ResultDb, week: number, lock: boolean, now: number, manualTies: boolean, amendments: boolean) {
-  const round = await db.round.findUnique({ where: { number: week }, select: { id: true, closesAt: true, status: true } });
+  const round = await db.round.findFirst({ where: { number: week }, select: { id: true, closesAt: true, status: true } });
   if (!round) throw new EventConflict(404, "ROUND_NOT_FOUND");
   if (lock) await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-judging-week:${round.id}`}, 0))::text`;
   const roster = await db.judgingAssignment.findMany({ where: { roundId: round.id }, select: { judgeId: true } });

@@ -1,6 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
-import { clientWorkflowRoutes, publicClientResults } from "./client-workflow.js";
+import { clientWorkflowRoutes, publicClientResults, publicOwnedCompetition } from "./client-workflow.js";
+import { competitionDraftRoutes } from "./competition-drafts.js";
+import { competitionHistoryRoutes } from "./competition-history.js";
+import { competitionSponsorRoutes } from "./competition-sponsors.js";
+import { competitionIdPattern } from "./competition-identity.js";
+import { hasManagedCompetition } from "./competition-entry.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
@@ -71,6 +76,7 @@ export function createAdminApp(options: {
   reviewPhotos?: boolean;
   clientWorkflow?: boolean;
   weeklyScoring?: boolean;
+  reusable?: boolean;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -80,11 +86,24 @@ export function createAdminApp(options: {
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
   if (options.judging) app.get("/api/event/winners", async (request, response) => {
-    const demoDeadline = options.clientWorkflow && options.demoDeadline !== undefined
+    const managed = options.reusable && await hasManagedCompetition(options.db);
+    const demoDeadline = !managed && options.clientWorkflow && options.demoDeadline !== undefined
       ? await demoAccessDeadline(options.db, options.demoDeadline) : options.demoDeadline;
     const demo = demoDeadline !== undefined;
+    if (request.query.logo !== undefined) {
+      if (!options.reusable || !demo || (options.now ?? Date.now)()>=demoDeadline ||
+          typeof request.query.logo !== "string" || !competitionIdPattern.test(request.query.logo)) return response.sendStatus(404);
+      const [image] = await options.db.$queryRaw<{ logo:Uint8Array }[]>`SELECT s.logo FROM public.competition_sponsors s
+        JOIN public.competitions c ON c.id=s.competition_id AND c.status='ACTIVE'
+        WHERE s.id=${request.query.logo}::uuid AND s.visible`;
+      return image ? response.type("image/webp").send(Buffer.from(image.logo)) : response.sendStatus(404);
+    }
     if (request.query.workflow === "1") {
       if (!options.clientWorkflow || !demo || (options.now ?? Date.now)() >= demoDeadline) return response.json({ active: false });
+      if (options.reusable) {
+        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)());
+        if (owned) return response.json(owned);
+      }
       return response.json(await publicClientResults(options.db,options.weeklyScoring));
     }
     const results = demo && (options.now ?? Date.now)() >= demoDeadline ? [] : await publishedResults(options.db);
@@ -93,10 +112,44 @@ export function createAdminApp(options: {
   });
   app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate,
     options.clientWorkflow,options.weeklyScoring));
-  if (options.corrections && options.judging) app.use("/api/admin", recoveryAdmin(options.judging, options.db,
-    options.candidate ? [options.account, options.candidate] : [options.account]));
+  const recovery = options.corrections && options.judging ? recoveryAdmin(options.judging,options.db,
+    options.candidate ? [options.account,options.candidate] : [options.account],options.reusable) : undefined;
+  if (recovery && !options.reusable) app.use("/api/admin",recovery);
   if (options.judging) {
     if (options.clientWorkflow) {
+      if (options.reusable) app.use("/api/admin/competitions/:competitionId/sponsors",competitionSponsorRoutes(options.judging));
+      app.use("/api/admin/competitions/:competitionId/history",
+        competitionHistoryRoutes(options.db, options.judging, options.signImage, options.reviewPhotos ?? options.reviewSafeguards,
+          options.reusable ? clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true) : undefined,
+          options.reusable ? recovery : undefined));
+      app.use("/api/admin", competitionDraftRoutes(options.judging,options.reusable,options.now));
+      if (options.reusable) {
+        const ownedWorkflow = clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true);
+        const ownedRead = adminReadApi(options.db,options.signImage,options.now ?? Date.now,options.reviewPhotos,true,true,options.judging);
+        const ownedJudgeScope = judgeReadScope(options.judging,true,true);
+        const ownedJudging = judgingApi(options.judging,options.account.email,options.candidate?.email,
+          options.corrections,options.reviewSafeguards,true);
+        app.use("/api/admin",async (request,response,next) => {
+          if (!/^\/(workflow|judging|dashboard|participants|rounds|submissions|results|recovery)(\/|$)/.test(request.path)) return next();
+          const [active] = await options.db.$queryRaw<{ id:string;status:string }[]>`
+            SELECT id,status FROM public.competitions WHERE status<>'DRAFT' ORDER BY (status='ACTIVE') DESC,updated_at DESC,id LIMIT 1`;
+          if (!active) return next();
+          if (active.status !== "ACTIVE") return response.status(404).json({ code:"NO_ACTIVE_COMPETITION" });
+          if (request.method === "POST" && /^\/(workflow\/(final|shortlist)|judging\/weeks)(\/|$)/.test(request.path) &&
+              request.body?.competitionId !== active.id && request.get("X-RIO-Competition") !== active.id) {
+            return response.status(409).json({ code:"RESULT_CHANGED" });
+          }
+          response.locals.competitionId = active.id;
+          if (request.path.startsWith("/workflow")) return ownedWorkflow(request,response,next);
+          if (/^\/(dashboard|participants|rounds|submissions)(\/|$)/.test(request.path)) {
+            return ownedJudgeScope(request,response,(error?: unknown) => error ? next(error) : ownedRead(request,response,next));
+          }
+          if (request.path.startsWith("/judging")) return ownedJudging(request,response,next);
+          if (request.path.startsWith("/recovery") && recovery) return recovery(request,response,next);
+          return response.status(404).json({ code:"NOT_FOUND" });
+        });
+        if (recovery) app.use("/api/admin",recovery);
+      }
       app.use("/api/admin", clientWorkflowRoutes(options.judging, options.now ?? Date.now, options.demoDeadline, options.resultsPolicy,options.weeklyScoring));
       app.use("/api/admin/results", (request, response, next) => {
         if (request.method === "GET" && /^\/[1-3]\/certificate\/[1-9]\d?$/.test(request.path)) return next();
@@ -124,6 +177,10 @@ async function start(environment: NodeJS.ProcessEnv) {
   const demoDeadline = isolatedDemoDeadline(environment);
   const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
   const weeklyScoring = environment.RIO_WEEKLY_SCORING === "true";
+  const reusable = environment.RIO_REUSABLE_COMPETITION_ENABLED === "true";
+  if (reusable && (!weeklyScoring || !clientWorkflow || demoDeadline === undefined && environment.RIO_ADMIN_DB_MODE !== "local")) {
+    throw new Error("Reusable workflows require the isolated scored competition profile");
+  }
   if (weeklyScoring && !clientWorkflow) throw new Error("Weekly scoring requires the client workflow");
   if (clientWorkflow && demoDeadline === undefined && environment.RIO_ADMIN_DB_MODE !== "local") throw new Error("Client workflow requires an isolated demo");
   if (environment.RIO_RDS_STAGE === "client-demo" && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
@@ -155,7 +212,7 @@ async function start(environment: NodeJS.ProcessEnv) {
     throw error;
   }
   const corrections = demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,
     demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos: true });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });

@@ -1,7 +1,9 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
+import { hasManagedCompetition, lockCompetitionEntry, openCompetitionEntry, sameCompetitionRound } from "./competition-entry.js";
+import { competitionIdPattern } from "./competition-identity.js";
 
-export type Participants = Pick<PrismaClient["participant"], "create" | "findUnique">;
+export type Participants = Pick<PrismaClient["participant"], "create" | "findFirst">;
 type SyntheticFixtureCheck = (fields: {
   name: string;
   relationName: string;
@@ -15,6 +17,7 @@ type PrivateRegistrationPolicy = {
   requireActiveWindow: RequestHandler;
   allowFixture: SyntheticFixtureCheck;
   clientWorkflow?: boolean;
+  scopedRegistration?: { db: PrismaClient; now: () => number; deadline(db:Prisma.TransactionClient): Promise<number> };
 };
 
 const textFields = {
@@ -122,19 +125,41 @@ export function registrationRouter(
     }
 
     if (participants) {
+      const scoped = privatePolicy?.scopedRegistration;
+      const competitionId = request.get("X-RIO-Competition");
+      const roundId = request.get("X-RIO-Round");
+      if (scoped && (competitionId !== undefined || roundId !== undefined) &&
+          (!competitionIdPattern.test(competitionId ?? "") || !competitionIdPattern.test(roundId ?? ""))) {
+        response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
+        return;
+      }
       try {
-        const now = new Date();
-        const { publicId } = await participants.create({
+        const now = new Date(scoped?.now() ?? Date.now());
+        const args = {
           data: { ...details, email: email || null, consentAt: now, ...(privatePolicy?.clientWorkflow ? {
             instagramConfirmedAt: now, photoUsageConsent: input.photoUsageConsent === true, photoUsageRecordedAt: now,
           } : {}) },
-          select: { publicId: true },
-        });
-        response.status(201).json({ publicId });
+          select: { publicId: true as const },
+        };
+        const created = scoped ? await scoped.db.$transaction(async (tx) => {
+          await lockCompetitionEntry(tx);
+          if (scoped.now() >= await scoped.deadline(tx)) return;
+          if (competitionId && roundId) {
+            const current = await openCompetitionEntry(tx,scoped.now());
+            if (!sameCompetitionRound(current,{ competitionId,id:roundId })) return;
+          } else if (await hasManagedCompetition(tx)) return;
+          return tx.participant.create({ ...args,data:{ ...args.data,competitionId } });
+        }) : await participants.create(args);
+        if (!created) {
+          response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
+          return;
+        }
+        response.status(201).json({ publicId:created.publicId });
         return;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-          const duplicate = await participants.findUnique({ where: { whatsapp }, select: { id: true } }).catch(() => null);
+          const duplicate = await participants.findFirst({ where: { whatsapp, ...(scoped ? { competitionId:competitionId ?? null } : {}) },
+            select: { id: true } }).catch(() => null);
           if (duplicate) {
             response.status(409).json({
               code: "ALREADY_REGISTERED",

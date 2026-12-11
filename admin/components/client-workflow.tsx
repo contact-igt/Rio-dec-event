@@ -10,6 +10,7 @@ import { formatJudgingScore } from "../lib/judging-scale";
 
 type PublishedEntry = { participantId: string; submissionId: string };
 type Workflow = {
+  competitionId?: string;
   event?: { startsAt: string; endsAt: string; finalOpensAt: string; finalClosesAt: string; resultsAt: string; prizes: string[]; sponsors: unknown[] };
   weeks: { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number; total: number; pending: number;
     shortlisted: number; publishedAt: string | null; completed?: number; eligible?: number; canPublish?: boolean;
@@ -28,7 +29,7 @@ type Workflow = {
   canPublishFinal?: boolean;
 };
 
-function useWorkflowAction(refresh: () => void) {
+function useWorkflowAction(refresh: () => void, competitionId?: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -37,7 +38,8 @@ function useWorkflowAction(refresh: () => void) {
     if (busy) return;
     setBusy(true); setError(""); setSuccess(""); setFields({});
     try {
-      await adminRequest(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      await adminRequest(path, { method:"POST",headers:{ "Content-Type":"application/json",...(competitionId ? { "X-RIO-Competition":competitionId } : {}) },
+        body:JSON.stringify(data) });
       refresh();
       setSuccess(path.endsWith("/publish") || (data as { action?: string }).action === "publish" ? "Published successfully." : "Changes saved.");
       return true;
@@ -67,6 +69,7 @@ export function ClientEntryReview({ id, judge, final, scored }: { id: string; ju
   const { data, error, refresh } = useAdminData<{
     status: string; shortlisted: number; limit?: number; eligible: boolean; canShortlist: boolean; canScore: boolean;
     score?: Score; scores: Score[]; rubric: Criterion[]; history: { version: number; total: number; reason: string | null; recordedAt: string }[];
+    correction?: { judgeId:string;version:number;reason:string;total:number };
   }>(path);
   const action = useWorkflowAction(refresh);
   const weeklyStatus = saved?.id === id ? (saved.score.finalizedAt ? "Scored" : "Draft Score") : data?.status;
@@ -74,13 +77,18 @@ export function ClientEntryReview({ id, judge, final, scored }: { id: string; ju
     <h2>Weekly score</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <p role="status">{weeklyStatus}</p>
-      {judge && data.canScore ? <ScoreForm key={id} path={path} rubric={data.rubric} initial={data.score ?? null} allowRevision final
-        onSaved={(score) => setSaved({ id, score })} /> :
+      {judge && data.canScore && !data.correction ? <ScoreForm key={id} path={path} rubric={data.rubric} initial={data.score ?? null} allowRevision final
+        onSaved={(score) => { setSaved({ id, score });refresh(); }} /> :
         judge ? <p>{data.score ? formatJudgingScore(data.score.total) : "Scoring is outside the configured review window."}</p> :
           data.scores.map((score) => <div key={score.version}><p>Weighted score {formatJudgingScore(score.total)}</p>
             <dl className="detail-grid compact">{data.rubric.map(({ key, label,weight }) => <div key={key}><dt>{label} ({weight}%)</dt>
               <dd>{score.marks[key] == null ? "—" : formatJudgingScore(score.marks[key])}</dd></div>)}</dl>
             {score.comments && <p>{score.comments}</p>}</div>)}
+      {data.correction && <div className="panel inset"><p>Correction pending · {formatJudgingScore(data.correction.total)}</p><p>{data.correction.reason}</p>
+        {!judge && <button type="button" className="button button--secondary" disabled={action.busy}
+          onClick={() => void action.act(path+"/approve-correction",data.correction)}>Approve correction</button>}
+      </div>}
+      {action.error && <p className="field-error" role="alert">{action.error}</p>}
       {data.history.length > 0 && <details><summary>Score revision history</summary><ul>{data.history.map((item) => <li key={item.version}>
         {dateTime(item.recordedAt)} · {formatJudgingScore(item.total)}{item.reason ? ` · ${item.reason}` : ""}</li>)}</ul></details>}
     </>}
@@ -113,11 +121,12 @@ export function ClientEntryReview({ id, judge, final, scored }: { id: string; ju
 function ScoredShortlist({ week }: { week: number }) {
   const path = `/workflow/shortlist/${week}`;
   const { data, error, refresh } = useAdminData<{
+    competitionId?: string;
     limit: number; pending: number; completed: number; recommended: string[]; selected: string[]; published: string[];
     version: number; state: string; canPublish: boolean; canSelect: boolean;
     entries: { participantId: string; name: string; submissionId: string; score: number | null; rank: number | null; status: string }[];
   }>(path);
-  const action = useWorkflowAction(refresh);
+  const action = useWorkflowAction(refresh,data?.competitionId);
   const [confirmation, setConfirmation] = useState(false);
   const selected = data?.selected ?? [];
   const published = data?.published ?? [];
@@ -169,7 +178,7 @@ function ScoredShortlist({ week }: { week: number }) {
 export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | "ranking" | "winners" | "judge" }) {
   const { data, error, refresh } = useAdminData<Workflow>("/workflow");
   const rounds = useAdminData<{ rows: Round[] }>(view === "schedule" ? "/rounds" : null);
-  const action = useWorkflowAction(refresh);
+  const action = useWorkflowAction(refresh,data?.competitionId);
   const [selectedWeek, setSelectedWeek] = useState<number>();
   const [editing, setEditing] = useState(false);
   const [confirmFinal, setConfirmFinal] = useState(false);

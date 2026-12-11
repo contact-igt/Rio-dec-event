@@ -149,12 +149,12 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
       passwordHash: account.hash.toString("hex"), sessionVersion: { increment: 1 } }, select: judgeSelect }));
   });
 
-  function weekFor(number: string | string[]) {
+  function weekFor(number: string | string[], id?: string) {
     return typeof number === "string" && (clientWorkflow ? /^[1-9]\d{0,3}$/ : /^[1-3]$/).test(number)
-      ? db.round.findUnique({ where: { number: Number(number) }, select: { id: true } }) : null;
+      ? db.round.findFirst({ where: { number:Number(number),...(id ? { competitionId:id } : {}) }, select: { id: true } }) : null;
   }
   router.post("/judging/weeks/:week", admin, body, async (request, response) => {
-    const round = await weekFor(request.params.week);
+    const round = await weekFor(request.params.week,response.locals.competitionId);
     if (!round) return problem(response, 404, "NOT_FOUND");
     const { judgeIds, reassign } = request.body ?? {};
     if (reviewSafeguards && reassign && typeof reassign === "object") {
@@ -202,7 +202,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
     return response.status(204).end();
   });
   router.get("/judging/weeks/:week", admin, async (request, response) => {
-    const round = await weekFor(request.params.week);
+    const round = await weekFor(request.params.week,response.locals.competitionId);
     if (!round) return problem(response, 404, "NOT_FOUND");
     const { week, entries, published } = await db.$transaction(async (tx) => {
       const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id }, include: { assignments: {
@@ -223,7 +223,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
       participantId: entry.participant.publicId, ...scoreSummary(count, entry.judgeScores) }));
     const best = new Map<string, number>();
     for (const entry of scores) if (entry.status === "FINAL") best.set(entry.participantId, Math.max(best.get(entry.participantId) ?? -1, entry.sum));
-    return response.json({ scale, locked: Boolean(week?.lockedAt), judgeIds: week?.assignments.map(({ judgeId }) => judgeId) ?? [],
+    return response.json({ scale,competitionId:response.locals.competitionId,locked: Boolean(week?.lockedAt), judgeIds: week?.assignments.map(({ judgeId }) => judgeId) ?? [],
       ...(reviewSafeguards ? { missingJudges: (week?.assignments ?? []).map(({ judgeId, judge }) => {
         const missing = entries.filter(({ judgeScores }) => !judgeScores.some((score) => score.judgeId === judgeId && score.finalizedAt)).length;
         return { id: judgeId, name: judge.name, active: judge.active, missing, canReplace: !published && !judge.active && missing === entries.length };
@@ -236,7 +236,8 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
     if (!lookup) return problem(response, 404, "NOT_FOUND");
     const staff = staffFrom(response);
     const result = await db.$transaction(async (tx) => {
-      const entry = await tx.submission.findFirst({ where: { ...lookup, status: "SUBMITTED" }, select: entrySelect });
+      const entry = await tx.submission.findFirst({ where: { ...lookup, status: "SUBMITTED",
+        ...(response.locals.competitionId ? { competitionId:response.locals.competitionId as string } : {}) }, select: entrySelect });
       if (!entry) throw new JudgingConflict(404, "NOT_FOUND");
       if (staff.role === "JUDGE") {
         const assigned = await tx.judgingAssignment.findUnique({ where: { roundId_judgeId: { roundId: entry.roundId, judgeId: staff.id } } });

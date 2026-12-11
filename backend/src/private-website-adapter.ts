@@ -437,10 +437,11 @@ export function createPrivateWebsiteAdapterApp(
     ? "Enter a valid 10-digit Indian mobile number, with or without +91."
     : "Use a fictional test mobile number in the +1 202 555 0100–0199 range.";
   const normalizeMobile = (value: unknown) => normalizePrivateDemoMobile(value, config.indianMobiles === true);
-  async function memberStatus(phone: string, reference?: string, profile?: unknown) {
+  async function memberStatus(phone: string, reference?: string, profile?: unknown, competitionId?: unknown, roundId?: unknown) {
     return fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/member-status`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-      body: JSON.stringify({ whatsapp: phone, publicId: reference, ...(config.clientWorkflow && reference ? { profile } : {}) }),
+      body: JSON.stringify({ whatsapp: phone, publicId: reference,
+        ...(config.clientWorkflow && reference ? { profile,competitionId,roundId } : {}) }),
       redirect: "error", signal: AbortSignal.timeout(8_000),
     });
   }
@@ -497,7 +498,7 @@ export function createPrivateWebsiteAdapterApp(
     response.set("Access-Control-Allow-Origin", expectedOrigin!);
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
-      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket");
+      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket, X-RIO-Competition, X-RIO-Round");
       response.status(204).end();
       return;
     }
@@ -550,7 +551,7 @@ export function createPrivateWebsiteAdapterApp(
       if (code !== undefined && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
       try {
         if (request.body?.profile !== undefined && (!config.clientWorkflow || !reference)) return response.sendStatus(401);
-        const upstream = await memberStatus(phone, reference, request.body?.profile);
+        const upstream = await memberStatus(phone, reference, request.body?.profile,request.body?.competitionId,request.body?.roundId);
         const payload = await readJsonSafe(upstream);
         if (upstream.ok && payload) return response.json(payload);
         if (upstream.status === 409) return response.status(409).json(mapSubmissionError(409, payload?.code));
@@ -566,16 +567,23 @@ export function createPrivateWebsiteAdapterApp(
       const reference = phone && await authorizedReference(request.body?.returningCode, phone);
       if (!phone || !reference) return response.sendStatus(401);
       const operation = request.path.endsWith("/certificate") ? "certificate" : "updates";
+      const competitionId: unknown = request.body?.competitionId;
+      if (competitionId !== undefined && (!config.clientWorkflow || operation !== "certificate" ||
+          typeof competitionId !== "string" || !uuidV4Pattern.test(competitionId))) return response.sendStatus(404);
       try {
         const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-results/${operation}`, {
           method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-          body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week }), redirect: "error", signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week, competitionId }),
+          redirect: "error", signal: AbortSignal.timeout(8000),
         });
         if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
         if (operation === "certificate") {
           const disposition = upstream.headers.get("content-disposition") ?? "";
-          if (!/^attachment; filename="RIO-(?:DEMO-)?2026-(?:W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf"$/i.test(disposition)) return response.sendStatus(503);
-          return response.type("application/pdf").set("Content-Disposition", disposition).send(Buffer.from(await upstream.arrayBuffer()));
+          const file = /^attachment; filename=("?)(RIO-(?:DEMO-)?(2026|[0-9a-f-]{36})-(W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)\1$/i.exec(disposition);
+          if (!file || (typeof competitionId === "string" ? file[3] !== competitionId.toLowerCase() || file[4] !== "FINAL"
+            : file[3] !== "2026")) return response.sendStatus(503);
+          return response.type("application/pdf").set("Content-Disposition", `attachment; filename="${file[2]}"`)
+            .send(Buffer.from(await upstream.arrayBuffer()));
         }
         return response.json(await readJsonSafe(upstream));
       } catch {
@@ -597,9 +605,15 @@ export function createPrivateWebsiteAdapterApp(
     async (request, response) => {
       const body: unknown = request.body;
       if (!body || typeof body !== "object" || Array.isArray(body) ||
-          Object.keys(body).some((key) => !registrationAllowedFields.has(key))) {
+          Object.keys(body).some((key) => !registrationAllowedFields.has(key) &&
+            !(config.clientWorkflow && (key === "competitionId" || key === "roundId")))) {
         response.status(400).json({ code: "INVALID_REQUEST", message: "The registration request is invalid." });
         return;
+      }
+      const { competitionId,roundId,...registration } = body as Record<string,unknown>;
+      if ((competitionId !== undefined || roundId !== undefined) &&
+          (typeof competitionId !== "string" || typeof roundId !== "string" || !uuidV4Pattern.test(competitionId) || !uuidV4Pattern.test(roundId))) {
+        return response.status(400).json({ code:"INVALID_REQUEST",message:"The competition registration context is invalid." });
       }
 
       const normalizedPhone = config.participantWorkflow ? normalizeMobile((body as Record<string, unknown>).whatsapp) : null;
@@ -622,8 +636,9 @@ export function createPrivateWebsiteAdapterApp(
             "Content-Type": "application/json",
             Authorization: `Bearer ${config.operatorToken}`,
             Origin: config.upstreamOrigin,
+            ...(typeof competitionId === "string" && typeof roundId === "string" ? { "X-RIO-Competition":competitionId,"X-RIO-Round":roundId } : {}),
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify(registration),
           redirect: "error", signal: AbortSignal.timeout(10_000),
         });
       } catch {
@@ -658,6 +673,7 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
       if (upstream.status === 409) {
+        if (payload?.code === "ROUND_CLOSED") return response.status(409).json(mapSubmissionError(409,payload.code));
         response.status(409).json({
           code: demoDeadline !== undefined ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
           message: demoDeadline !== undefined ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
@@ -776,7 +792,7 @@ export function createPrivateWebsiteAdapterApp(
             Authorization: `Bearer ${config.operatorToken}`,
             Origin: config.upstreamOrigin,
           },
-          body: JSON.stringify({ publicId: parsed.publicId }),
+          body: JSON.stringify({ publicId: parsed.publicId,competitionId:request.get("X-RIO-Competition"),roundId:request.get("X-RIO-Round") }),
           redirect: "error", signal: AbortSignal.timeout(8_000),
         });
       } catch {

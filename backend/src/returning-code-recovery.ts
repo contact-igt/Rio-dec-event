@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Router, json } from "express";
 import { verifyAdminPassword, type AdminAccount, type StaffIdentity } from "./admin-auth.js";
-import type { PrismaClient } from "./generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { isParticipantId } from "./participant-id.js";
 import { normalizePrivateDemoMobile } from "./registration.js";
 
@@ -23,7 +23,7 @@ function limiter(maximum: number, duration: number, capacity: number) {
   };
 }
 
-export function privateReturningCodes(db: PrismaClient) {
+export function privateReturningCodes(db: PrismaClient, reusable = false) {
   const router = Router();
   const allowNumber = limiter(3, 15 * 60_000, 1024);
   const allowTraffic = limiter(45, 60_000, 1);
@@ -35,6 +35,9 @@ export function privateReturningCodes(db: PrismaClient) {
       await db.$executeRaw`INSERT INTO public.returning_code_requests (participant_id)
         SELECT p.id FROM public.participants p WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL
           OR p.public_id=${reference ?? null} OR p.legacy_public_id=${reference ?? null})
+        ${reusable && reference === undefined ? Prisma.sql`AND (
+          p.competition_id=(SELECT id FROM public.competitions WHERE status='ACTIVE')
+          OR p.competition_id IS NULL AND NOT EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT'))` : Prisma.empty}
         AND NOT EXISTS (SELECT FROM public.returning_code_requests old WHERE old.participant_id=p.id
           AND old.requested_at>now()-interval '15 minutes')
         ON CONFLICT (participant_id) WHERE resolved_at IS NULL DO NOTHING`;
@@ -55,7 +58,7 @@ export function privateReturningCodes(db: PrismaClient) {
   return router;
 }
 
-export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: AdminAccount[]) {
+export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: AdminAccount[], scoped = false) {
   const router = Router();
   const allowReverify = limiter(5, 15 * 60_000, accounts.length);
   router.use("/recovery", (_request, response, next) => {
@@ -63,11 +66,14 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
     next();
   });
   router.get("/recovery", async (_request, response) => {
+    const condition = scoped ? Prisma.sql`WHERE p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty;
     const rows = await db.$queryRaw`SELECT r.id,p.public_id AS "publicId",r.requested_at AS "requestedAt",
       r.resolved_at AS "resolvedAt",r.resolved_by AS "resolvedBy" FROM public.returning_code_requests r
-      JOIN public.participants p ON p.id=r.participant_id ORDER BY (r.resolved_at IS NOT NULL), r.requested_at DESC LIMIT 100`;
+      JOIN public.participants p ON p.id=r.participant_id ${condition} ORDER BY (r.resolved_at IS NOT NULL), r.requested_at DESC LIMIT 100`;
     const [count] = await db.$queryRaw<{ pending: number }[]>`SELECT count(*)::int AS pending
-      FROM public.returning_code_requests WHERE resolved_at IS NULL`;
+      FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
+      WHERE r.resolved_at IS NULL
+        ${scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty}`;
     response.json({ rows, pending: count.pending });
   });
   router.post("/recovery/:id", json({ limit: "2kb", inflate: false }), async (request, response) => {
@@ -81,7 +87,9 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
     const result = await db.$transaction(async (tx) => {
       const [match] = await tx.$queryRaw<{ participantId: string; publicId: string }[]>`SELECT r.participant_id AS "participantId",
         p.public_id AS "publicId" FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
-        WHERE r.id=${String(request.params.id)}::uuid AND r.resolved_at IS NULL FOR UPDATE OF r`;
+        WHERE r.id=${String(request.params.id)}::uuid AND r.resolved_at IS NULL
+          ${scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty}
+        FOR UPDATE OF r`;
       if (!match) return undefined;
       const recipient = await reader.participant.findUnique({ where: { publicId: match.publicId }, select: { whatsapp: true } });
       if (!recipient) return undefined;

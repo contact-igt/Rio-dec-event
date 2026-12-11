@@ -1,0 +1,10 @@
+BEGIN;
+GRANT SELECT (id, status, name) ON public.competitions TO rio_admin_live_reader;
+GRANT SELECT (competition_id) ON public.participants, public.rounds, public.submissions TO rio_admin_live_reader;
+GRANT SELECT (competition_id) ON public.rounds, public.submissions TO rio_judging_writer;
+GRANT SELECT ON public.competition_final_publications, public.competition_final_awards TO rio_admin_live_reader;
+GRANT SELECT (id, status) ON public.competitions TO rio_demo_photo_writer;
+GRANT SELECT (competition_id) ON public.participants TO rio_demo_photo_writer;
+GRANT SELECT (competition_id, version, competition_name) ON public.competition_final_publications TO rio_demo_photo_writer;
+GRANT SELECT (competition_id, publication_version, participant_id, position) ON public.competition_final_awards TO rio_demo_photo_writer;
+COMMIT;

@@ -255,7 +255,7 @@ test("adapter enforces same-origin security, keeps tokens server-side, and suppo
       participants.set(row.publicId, row);
       return { publicId: row.publicId };
     },
-    async findUnique({ where }) {
+    async findFirst({ where }) {
       return participants.get(where.whatsapp ?? where.publicId) ?? null;
     },
   };
@@ -899,7 +899,7 @@ test("adapter works with flexible demo mode for varied fictional participant det
       participants.set(row.publicId, row);
       return { publicId: row.publicId };
     },
-    async findUnique({ where }) {
+    async findFirst({ where }) {
       return participants.get(where.whatsapp ?? where.publicId) ?? null;
     },
   };

@@ -4,6 +4,7 @@ import { privatePhotoKey, privatePhotoPrefix, type PrivatePhotoStorage, type Sub
 import { legacyParticipantId } from "./participant-id.js";
 import { shortSubmissionId } from "./submission-reference.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
+import { lockCompetitionEntry, openCompetitionEntry, sameCompetitionRound } from "./competition-entry.js";
 
 const reservationLifetimeMs = 2 * 60_000;
 const demoSubmissionPrefix = "RIO-DEMO-";
@@ -26,7 +27,7 @@ export class PrivatePhotoError extends Error {
 }
 
 export function createPrivatePhotoSubmissions({
-  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled, clientWorkflow = false, demoFallbackDeadline,
+  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled, clientWorkflow = false, demoFallbackDeadline, competitionId,
 }: {
   prisma: PrismaClient;
   storage: PrivatePhotoStorage;
@@ -37,20 +38,22 @@ export function createPrivatePhotoSubmissions({
   comparePhotos?: boolean;
   clientWorkflow?: boolean;
   demoFallbackDeadline?: number;
+  competitionId?: string;
 }) {
+  const owned = competitionId ? { competitionId } : {};
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
     const select = { id: true, publicId: true, name: true, relationName: true, age: true, whatsapp: true,
       email: true, locality: true, address: true } as const;
-    const participant = await db.participant.findUnique({ where: { publicId }, select }) ??
-      (legacyParticipantId.test(publicId) ? await db.participant.findUnique({ where: { legacyPublicId: publicId }, select }) : null);
+    const participant = await db.participant.findUnique({ where: { publicId, ...owned }, select }) ??
+      (legacyParticipantId.test(publicId) ? await db.participant.findUnique({ where: { legacyPublicId: publicId, ...owned }, select }) : null);
     if (!participant || !allowParticipant(participant)) throw new PrivatePhotoError(404, "FIXTURE_NOT_FOUND");
     return participant;
   }
 
   async function memberStatus(whatsapp: string, reference?: string) {
     const legacy = reference !== undefined && legacyParticipantId.test(reference);
-    const participant = await prisma.participant.findUnique({
-      where: { whatsapp }, select: { publicId: true, id: true, legacyPublicId: legacy },
+    const participant = await prisma.participant.findFirst({
+      where: { whatsapp, ...owned }, select: { publicId: true, id: true, legacyPublicId: legacy },
     });
     if (!reference) return { registered: Boolean(participant), remaining: participant ? null : 2 };
     if (!participant || (participant.publicId !== reference && participant.legacyPublicId !== reference)) {
@@ -68,9 +71,15 @@ export function createPrivatePhotoSubmissions({
   }
 
   async function requireOpenRound(db: Prisma.TransactionClient) {
-    if (clientWorkflow) await db.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended('rio-client-workflow',0))::text`;
+    if (clientWorkflow || competitionId) await lockCompetitionEntry(db);
     if (demoFallbackDeadline !== undefined && now() >= await demoAccessDeadline(db, demoFallbackDeadline)) {
       throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    }
+    if (competitionId) {
+      if (!sameCompetitionRound(await openCompetitionEntry(db,now()),{ competitionId,id:roundId })) {
+        throw new PrivatePhotoError(409, "ROUND_CLOSED");
+      }
+      return;
     }
     const at = new Date(now()).toISOString();
     const round = await db.$queryRaw<{ id: string }[]>`
@@ -137,7 +146,7 @@ export function createPrivatePhotoSubmissions({
       if (mainPhoto.sha256 === verificationPhoto.sha256) throw new PrivatePhotoError(422, "IDENTICAL_PHOTOS");
       const id = randomUUID();
       await db.submission.create({
-        data: { id, publicId, participantId, roundId, slot,
+        data: { id, publicId, participantId, roundId, slot, ...owned,
           reservationExpiresAt: new Date(now() + reservationLifetimeMs) },
         select: { id: true },
       });
@@ -246,5 +255,7 @@ export function createPrivatePhotoSubmissions({
     return failed;
   }
 
-  return { checkParticipant: (publicId: string) => eligibleParticipant(prisma, publicId), memberStatus, remainingAfterSubmission, submit, reconcileExpired };
+  return { checkParticipant: (publicId: string) => eligibleParticipant(prisma, publicId),
+    checkRound: async (db: Prisma.TransactionClient) => { if (competitionId) await requireOpenRound(db); },
+    memberStatus, remainingAfterSubmission, submit, reconcileExpired };
 }

@@ -1,4 +1,7 @@
+"use client";
+
 import Image from "next/image";
+import { dateInIndia,usePublicCompetition } from "./public-competition";
 import { Header } from "./header";
 import { Registration } from "./registration";
 import { RegistrationDraftProvider } from "./registration-draft";
@@ -83,7 +86,7 @@ function Lotus() {
   </svg>;
 }
 
-function Footer() {
+function Footer({ name }: { name:string }) {
   return (
     <footer className="site-footer">
       <div className="shell footer-grid">
@@ -91,7 +94,7 @@ function Footer() {
           <a className="footer-logo" href={competition.site}>
             <Image unoptimized src={images.logo} alt={competition.organizer} width={2891} height={1669} />
           </a>
-          <p className="footer-campaign">{campaignName}</p>
+          <p className="footer-campaign">{name}</p>
         </div>
         <div>
           <h2>Competition</h2>
@@ -128,6 +131,18 @@ function Footer() {
 }
 
 export default function Home() {
+  const { state,loading,failed,retry } = usePublicCompetition();
+  const owned = state?.reusable === true;
+  const active = owned && state.active;
+  const name = active ? state.name ?? campaignName : owned ? "RIO Kolam Competition" : campaignName;
+  const weekCount = active ? state.weeks.length : owned ? 0 : competition.rounds;
+  const scheduleWeeks = active ? state.weeks.map((week) => ({ label:"Week "+week.week,opens:week.opensAt,closes:week.closesAt })) :
+    owned ? [] : weeks.map((label) => ({ label,opens:undefined,closes:undefined }));
+  const startDate = active && state.startsAt ? dateInIndia(state.startsAt) : owned ? "Schedule to be announced" : competition.startDate;
+  const displayedPrizes = active ? Array.from({ length:state.winnerCount ?? 0 },(_,i) => {
+    const prize = state.prizeSettings?.find((item) => item.position===i+1);
+    return { label:prize?.title ?? `Prize ${i+1}`,description:prize?.details,photo:undefined };
+  }) : owned ? [] : prizes;
   return (
     <>
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -142,16 +157,16 @@ export default function Home() {
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
-                <h1 id="hero-heading">{competition.title} <span>{competition.titleAccent}</span></h1>
+                <h1 id="hero-heading">{owned ? name : <>{competition.title} <span>{competition.titleAccent}</span></>}</h1>
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
-                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the three-week competition for a chance to be shortlisted for combined final judging.</p>
+                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the competition for a chance to be shortlisted for combined final judging.</p>
                 <div className="hero-art" aria-hidden="true">
                   <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
                 </div>
                 <dl className="highlights">
-                  <div><dt><LandingIcon name="calendar" />Competition starts</dt><dd>{competition.startDate}</dd></div>
-                  <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{competition.rounds} weeks</dd></div>
+                  <div><dt><LandingIcon name="calendar" />Competition starts</dt><dd>{startDate}</dd></div>
+                  <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{weekCount || "—"} {weekCount === 1 ? "week" : "weeks"}</dd></div>
                   <div><dt><LandingIcon name="photo" />Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
                   <div><dt><LandingIcon name="prize" />Weekly shortlist</dt><dd>Qualify for final judging</dd></div>
                 </dl>
@@ -160,7 +175,7 @@ export default function Home() {
             </div>
           </section>
 
-          <SponsorSection />
+          <SponsorSection sponsors={owned ? state.sponsors ?? [] : state?.active && state.sponsors?.length ? state.sponsors : undefined} />
 
           <div className="band">
             <div className="shell about-grid">
@@ -169,7 +184,7 @@ export default function Home() {
                   <p className="eyebrow">About the Competition</p>
                   <h2 id="about-heading">Celebrating the Art of Margazhi</h2>
                   <p>Margazhi is a season that celebrates tradition, creativity and the beautiful art of Kolam. {competition.organizer} invites women to showcase their artistic talent through original handmade Kolam designs.</p>
-                  <p>Through this three-week competition, participants can share their creativity and receive recognition for their artistic work.</p>
+                  <p>Through this competition, participants can share their creativity and receive recognition for their artistic work.</p>
                 </div>
                 <figure className="about-photo"><CampaignImage photo={aboutKolam} /></figure>
               </section>
@@ -228,23 +243,25 @@ export default function Home() {
               <div className="schedule-section">
                 <div className="schedule-heading">
                   <div className="schedule-ornament"><Lotus /></div>
-                  <h2 id="schedule-heading">Three Weeks of Creativity</h2>
+                  <h2 id="schedule-heading">{owned && active ? `${weekCount} ${weekCount===1 ? "Week" : "Weeks"} of Creativity` : owned ? "Competition Schedule" : "Three Weeks of Creativity"}</h2>
                   <p>Participate every week and stand a chance to be recognized for your creativity.</p>
                 </div>
                 <div className="schedule-grid">
-                  <ol className="schedule">{weeks.map((week) => <li key={week}><LandingIcon name="calendar" /><span>{week}</span><Lotus /></li>)}</ol>
+                  <ol className="schedule">{scheduleWeeks.map(({ label,opens,closes }) => <li key={label}><LandingIcon name="calendar" /><span>{label}</span><Lotus />
+                    {opens && closes && <small>{dateInIndia(opens)} – {dateInIndia(closes)}</small>}</li>)}</ol>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
                   <div className="schedule-information">
                     <div className="schedule-date">
                       <LandingIcon name="calendar" />
-                      <strong>Starts <span>{competition.startDate}.</span></strong>
+                      <strong>{owned && !active ? "Registration is unavailable" : <>Starts <span>{startDate}.</span></>}</strong>
+                      {active && state.endsAt && <span>Ends {dateInIndia(state.endsAt)}.</span>}
                     </div>
                     <ul className="rules-list schedule-points" role="list">
                       <li>Top-scoring entries will be shortlisted each week.</li>
                       <li>Final winners will be announced at the end of the competition.</li>
-                      <li>After the final announcement, shortlisted participants will receive hampers and winners will receive prizes.</li>
+                      <li>{active && state.giftHamper ? state.giftHamper : "Prize and gift hamper details will be shared once confirmed."}</li>
                     </ul>
-                    <p className="schedule-note"><LandingIcon name="info" />{competition.scheduleNote}</p>
+                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state.registrationOpen ? "Submissions are open." : "Submissions are currently closed." : competition.scheduleNote}</p>
                   </div>
                 </div>
               </div>
@@ -274,8 +291,8 @@ export default function Home() {
                 <h2 id="prizes-heading">Your Creativity Deserves Recognition</h2>
                 <p>Final winners will receive recognition. Prize details will be shared once confirmed.</p>
                 <ol className="prizes">
-                  {prizes.map(({ label, photo, description }, index) => (
-                    <li key={label}>
+                  {displayedPrizes.map(({ label, photo, description }, index) => (
+                    <li key={index}>
                       <span className="prize-medal" aria-hidden="true">{index + 1}</span>
                       {photo && <CampaignImage photo={photo} variant="prize-image" />}
                       <h3>{label}</h3>
@@ -288,7 +305,7 @@ export default function Home() {
 
           <div className="band winners-band">
             <div className="shell">
-              <WeeklyWinners />
+              <WeeklyWinners key={state?.id ?? "legacy"} workflow={state} loading={loading} failed={failed} retry={retry} />
             </div>
           </div>
 
@@ -306,14 +323,14 @@ export default function Home() {
 
           <section className="band closing-band" aria-labelledby="cta-heading">
             <div className="shell">
-              <Registration id="registration">
+              <Registration id="registration" competitionOpen={owned ? Boolean(active && state.registrationOpen) : undefined}>
                 <div className="prose">
                   <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
-                  <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
+                  <p>Celebrate tradition, share your talent and take part in {name}.</p>
                   <ul className="closing-highlights" role="list">
                     <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
                     <li><LandingIcon name="photo" />Up to {competition.weeklyEntries} Kolams per participant each week</li>
-                    <li><LandingIcon name="calendar" />{competition.rounds} weeks of competition</li>
+                    <li><LandingIcon name="calendar" />{weekCount || "—"} {weekCount === 1 ? "week" : "weeks"} of competition</li>
                     <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
                 </div>
@@ -322,7 +339,7 @@ export default function Home() {
           </section>
         </main>
       </RegistrationDraftProvider>
-      <Footer />
+      <Footer name={name} />
       <FloatingContact />
     </>
   );

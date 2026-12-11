@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, ChevronRight, House, Images, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, Trophy, Users, ChartNoAxesColumnIncreasing } from "lucide-react";
+import { CalendarDays, ChevronRight, ClipboardList, House, Images, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, Trophy, Users, ChartNoAxesColumnIncreasing } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState, type ReactNode } from "react";
@@ -35,11 +35,13 @@ export function Shell({ children, profile, demo }: { children: ReactNode; profil
   const { email, role, displayName } = profile;
   const adminLabel = displayName ?? email;
   const judge = role === "JUDGE";
-  const links = judge && profile.weeklyScoring ? [navigation[1], { ...navigation[2], name: "Weekly Judging" }]
+  const allowedLinks = judge && profile.weeklyScoring ? [navigation[1], { ...navigation[2], name: "Weekly Judging" }]
     : judge ? (profile.clientWorkflow ? judgesNavigation.map((link) =>
     link.href === "/gallery" ? { ...link, name: "Weekly Shortlisting" } :
       link.href === "/scoring" ? { ...link, name: "Final Judging" } : link) : judgesNavigation)
     : profile.judging ? [...navigation.slice(0, -1), { href: "/judges", name: "Judges", icon: Users }, navigation.at(-1)!] : navigation;
+  const links = !judge && profile.clientWorkflow
+    ? [allowedLinks[0], { href: "/competitions", name: "Competitions", icon: ClipboardList }, ...allowedLinks.slice(1)] : allowedLinks;
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);

@@ -8,12 +8,13 @@ const require = createRequire(import.meta.url);
 const fonts = ["latin", "latin-ext", "tamil"] as const;
 export const prizeLabels = ["First Prize", "Second Prize", "Third Prize"] as const;
 
-export async function winnerCertificate(name: string, participantId: string, week: number | "FINAL", place: number, demo = false) {
+export async function winnerCertificate(name: string, participantId: string, week: number | "FINAL", place: number, demo = false,
+  event?: { id: string; name: string }) {
   const prize = prizeLabels[place - 1] ?? `Place ${place}`;
-  const certificateId = `RIO-${demo ? "DEMO-" : ""}2026-${week === "FINAL" ? "FINAL" : `W${week}`}-P${place}-${participantId}`;
+  const certificateId = `RIO-${demo ? "DEMO-" : ""}${event?.id ?? "2026"}-${week === "FINAL" ? "FINAL" : `W${week}`}-P${place}-${participantId}`;
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const competition = week === "FINAL" ? "Mangaiyarum Margaliyum" : "RIO Margazhi Kolam Competition 2026";
+  const competition = event?.name ?? (week === "FINAL" ? "Mangaiyarum Margaliyum" : "RIO Margazhi Kolam Competition 2026");
   pdf.setTitle(`${competition} – Winner Certificate`);
   const [logo, bold, regular, ...nameFonts] = await Promise.all([
     readFile(new URL("../assets/rio-hospital-logo.png", import.meta.url)).then((data) => pdf.embedPng(data)),
@@ -23,14 +24,6 @@ export async function winnerCertificate(name: string, participantId: string, wee
       .then((bytes) => pdf.embedFont(bytes))),
   ] as const);
   const available = nameFonts.map((font) => ({ font, points: new Set(font.getCharacterSet()) }));
-  const runs: { text: string; font: typeof bold }[] = [];
-  for (const { segment } of new Intl.Segmenter().segment(name.replace(/\s+/g, " ").trim().normalize("NFC"))) {
-    const match = available.find(({ points }) => [...segment].every((char) => points.has(char.codePointAt(0)!)));
-    if (!match) throw new Error("Unsupported certificate name characters");
-    const previous = runs.at(-1);
-    if (previous?.font === match.font) previous.text += segment;
-    else runs.push({ text: segment, font: match.font });
-  }
   const page = pdf.addPage([720, 510]);
   const navy = rgb(0.09, 0.13, 0.29);
   const pink = rgb(0.98, 0.93, 0.95);
@@ -41,15 +34,27 @@ export async function winnerCertificate(name: string, participantId: string, wee
   const center = (text: string, y: number, size: number, font = regular) => {
     page.drawText(text, { x: (720 - font.widthOfTextAtSize(text, size)) / 2, y, size, font, color: navy });
   };
-  center(competition, 355, 25, bold);
+  const centerName = (text: string, y: number, maxSize: number) => {
+    const runs: { text: string; font: typeof bold }[] = [];
+    for (const { segment } of new Intl.Segmenter().segment(text.replace(/\s+/g, " ").trim().normalize("NFC"))) {
+      const match = available.find(({ points }) => [...segment].every((char) => points.has(char.codePointAt(0)!)));
+      if (!match) throw new Error("Unsupported certificate name characters");
+      const previous = runs.at(-1);
+      if (previous?.font === match.font) previous.text += segment;
+      else runs.push({ text: segment, font: match.font });
+    }
+    const width = runs.reduce((sum, run) => sum + run.font.widthOfTextAtSize(run.text, 1), 0);
+    const size = Math.min(maxSize, 570 / Math.max(1, width));
+    let x = (720 - width * size) / 2;
+    for (const run of runs) {
+      page.drawText(run.text, { x, y, size, font: run.font, color: navy });
+      x += run.font.widthOfTextAtSize(run.text, size);
+    }
+  };
+  if (event) centerName(competition, 355, 25);
+  else center(competition, 355, 25, bold);
   center("Winner Certificate", 314, 21);
-  const width = runs.reduce((sum, { font, text }) => sum + font.widthOfTextAtSize(text, 1), 0);
-  const nameSize = Math.min(30, 570 / Math.max(1, width));
-  let x = (720 - width * nameSize) / 2;
-  for (const { text, font } of runs) {
-    page.drawText(text, { x, y: 251, size: nameSize, font, color: navy });
-    x += font.widthOfTextAtSize(text, nameSize);
-  }
+  centerName(name, 251, 30);
   center(`${prize} | ${week === "FINAL" ? "Final results" : `Week ${week}`}`, 204, 18, bold);
   center(`Registration ID: ${participantId}`, 172, 12);
   center(`Certificate ID: ${certificateId}`, 148, 12);

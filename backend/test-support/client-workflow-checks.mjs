@@ -7,6 +7,7 @@ import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { clientWorkflowRoutes, publicClientResults } from "../src/client-workflow.ts";
+import { competitionDraftRoutes } from "../src/competition-drafts.ts";
 import { demoAccessDeadline } from "../src/demo-schedule.ts";
 import { participantResults } from "../src/participant-results.ts";
 import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
@@ -32,7 +33,7 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     GRANT SELECT (id,public_id,participant_id,round_id,slot,status) ON submissions TO rio_demo_photo_writer;
     GRANT SELECT (name,relation_name,age,email,locality) ON participants TO rio_demo_photo_writer;
     GRANT USAGE ON SEQUENCE participant_registration_id_seq TO rio_demo_photo_writer`);
-  for (const name of ["judging-grants.sql", "demo-review-grants.sql", "client-workflow-grants.sql", "weekly-score-shortlist-grants.sql"]) {
+  for (const name of ["judging-grants.sql", "demo-review-grants.sql", "client-workflow-grants.sql", "weekly-score-shortlist-grants.sql", "competition-draft-grants.sql"]) {
     const sql = await readFile(new URL("../deploy/" + name, import.meta.url), "utf8");
     await owner.query(sql.replace("CONNECT ON DATABASE rio_kolam TO", "CONNECT ON DATABASE rio_kolam_client_demo TO"));
   }
@@ -82,11 +83,13 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
   app.get("/scored-public", async (_request,response) => response.json(await publicClientResults(photoWriter,true)));
   app.get("/public", async (_request,response) => response.json(await publicClientResults(reader)));
   app.use((request,response,next) => {
+    if (request.get("X-Fixture-Role") === "none") return next();
     response.locals.staff = request.get("X-Fixture-Role") === "judge"
       ? { role: "JUDGE", email: "judge-test@example.invalid", id: judgeId, version: 1 }
       : { role: "ADMIN", email: "admin-test@example.invalid" };
     next();
   });
+  app.use(competitionDraftRoutes(writer));
   app.use(clientWorkflowRoutes(writer, () => at, expiresAt, { publish: true, certificates: "winners" }));
   app.use("/scored",clientWorkflowRoutes(writer, () => at, undefined, { publish: true, certificates: "winners" },true));
   app.use((error, _req,res,_next) => res.status(500).json({ reason: error.message }));
@@ -104,6 +107,50 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
   const day = (date,hour = 0) => `2030-01-${String(date).padStart(2,"0")}T${String(hour).padStart(2,"0")}:00:00Z`;
   const schedule = { startsAt: day(1), endsAt: day(8), finalOpensAt: day(5), finalClosesAt: day(6), resultsAt: day(7),
     weeks: [1,2,3].map((week) => ({ week, opensAt: day(week), closesAt: day(week,12), publishAfter: day(week,13), limit: week === 1 ? 1 : 2 })) };
+  await t.test("competition drafts keep independent 2, 3 and 4 round schedules and reject stale or unauthorized writes",async () => {
+    const original = (await owner.query("SELECT id,number,opens_at,closes_at FROM rounds ORDER BY number")).rows;
+    const active = await (await call("/public")).json();
+    const drafts = [];
+    const fourWeeks = [...schedule.weeks,{ week:4, opensAt:day(4), closesAt:day(4,12), publishAfter:day(4,13), limit:7 }];
+    for (const count of [2,3,4]) {
+      const input = { ...schedule,name:"Fixture competition " + count,winnerCount:count,weeks:fourWeeks.slice(0,count),
+        giftHamper:count === 4 ? "Fixture hamper" : undefined,
+        prizes:count === 4 ? [{ position:2,title:"Fixture prize",details:"Fixture details",visible:true }] : [] };
+      await call("/competitions",input,"judge",403);
+      const created = await (await call("/competitions",input,"admin",201)).json();
+      drafts.push({ created,input });
+      const saved = await (await call("/competitions/"+created.id)).json();
+      assert.equal(saved.weeks.length,count);
+      assert.equal(saved.winnerCount,count);
+      assert.equal(saved.status,"DRAFT");
+      assert.equal(saved.giftHamper,input.giftHamper ?? null);
+      assert.deepEqual(saved.prizes,input.prizes);
+    }
+    await call("/competitions",undefined,"none",403);
+    await call("/competitions/"+drafts[0].created.id,undefined,"judge",403);
+    await call("/competitions/"+randomUUID(),undefined,"admin",404);
+    const { created,input } = drafts[2];
+    const editPath = "/competitions/"+created.id;
+    const overlap = await call(editPath,{ ...input,revision:1,weeks:[input.weeks[0],{ ...input.weeks[1],opensAt:day(1,1) }] },"admin",422);
+    assert.match((await overlap.json()).fields["opens-2"],/overlap/i);
+    const updates = [2,3].map((count) => fetch(base+editPath,{
+      method:"POST",headers:{ "X-Fixture-Role":"admin","Content-Type":"application/json" },
+      body:JSON.stringify({ ...input,revision:1,weeks:input.weeks.slice(0,count) }),
+    }));
+    const responses = await Promise.all(updates);
+    assert.deepEqual(responses.map(({ status }) => status).sort(),[200,409]);
+    const edited = await (await call(editPath)).json();
+    assert.equal(edited.revision,2);
+    assert.equal(edited.weeks.length,responses[0].ok ? 2 : 3);
+    assert.deepEqual(edited.prizes,input.prizes);
+    const badPrize = await call(editPath,{ ...input,revision:2,prizes:[{ position:1,title:"",visible:true }] },"admin",422);
+    assert.match((await badPrize.json()).fields["prize-title-1"],/title or details/i);
+    assert.equal((await (await call("/competitions/"+drafts[1].created.id)).json()).weeks.length,3);
+    await call(editPath+"/activate",{},"admin",404);
+    await assert.rejects(writer.$executeRaw`UPDATE public.competitions SET status='ACTIVE' WHERE id=${created.id}::uuid`,/permission denied/i);
+    assert.deepEqual((await owner.query("SELECT id,number,opens_at,closes_at FROM rounds ORDER BY number")).rows,original);
+    assert.deepEqual(await (await call("/public")).json(),active);
+  });
   await call("/workflow/schedule",schedule,"judge",403);
   await call("/workflow/schedule",schedule);
   const overDeadline = await call("/workflow/schedule",{ ...schedule, endsAt: day(9) },"admin",422);

@@ -41,6 +41,7 @@ h2 + p { margin-top: 12px; }
 .sponsor-strip { overflow: clip; padding-block: 22px 26px; }
 .sponsor-track { display: flex; width: max-content; animation: sponsor-scroll 46s linear infinite; }
 .sponsor-track[data-focused] { animation-play-state: paused; }
+.sponsor-track[data-stationary] { margin-inline: auto; animation: none; }
 .sponsor-group { display: flex; gap: 12px; padding-inline-end: 12px; }
 .sponsor-slot { position: relative; width: clamp(144px, 16vw, 192px); aspect-ratio: 1; border-radius: var(--radius); cursor: pointer; }
 .sponsor-slot[data-focused] { z-index: 1; }
@@ -284,7 +285,7 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
   grid-template-areas: "weeks photo" "information photo"; align-items: center; gap: clamp(14px, 2vw, 26px);
 }
-.schedule { grid-area: weeks; display: flex; gap: clamp(11px, 3.4vw, 44px); width: min(100%, 630px); margin-inline: auto; }
+.schedule { grid-area: weeks; display: flex; flex-wrap: wrap; gap: clamp(11px, 3.4vw, 44px); width: min(100%, 630px); margin-inline: auto; }
 .schedule li {
   position: relative; display: grid; justify-items: center; gap: 4px; flex: 1 1 0; min-width: 0;
   text-align: center; border-radius: 16px; padding: 10px 3px; font-size: .9rem; font-weight: 700;
@@ -354,7 +355,7 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .criterion-list li:nth-child(odd) .criterion-icon { background: var(--rose); }
 .criterion-list li:nth-child(odd) .criterion-icon .landing-icon { color: #893e69; }
 .criterion-weight { color: var(--blue-deep); font-weight: 700; }
-.prizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(8px, 2vw, 24px); max-width: 1050px; margin: 20px auto 0; }
+.prizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: clamp(8px, 2vw, 24px); max-width: 1050px; margin: 20px auto 0; }
 .prizes li { min-width: 0; min-height: 100px; padding: clamp(13px, 2vw, 24px) 10px; background: var(--white); border: 1px solid #ece4eb; border-radius: 12px; text-align: center; }
 .prizes li:nth-child(1) { --medal: #81560b; background: #fbf0dc; border-color: #dec38b; }
 .prizes li:nth-child(2) { --medal: #586883; background: var(--blue-soft); border-color: #bdc6d9; }
