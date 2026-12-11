@@ -3,7 +3,7 @@
 import { ImageOff, Maximize2 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
-import { AdminError, adminRequest, type ImageKind, type Round } from "../lib/api";
+import { AdminError, adminAsset,adminRequest, type ImageKind, type Round } from "../lib/api";
 import { EmptyState, Modal } from "./ui";
 
 export function useAdminData<T>(path: string | null) {
@@ -33,7 +33,7 @@ export function DataState({ error, retry }: { error?: number; retry(): void }) {
   if (!error) return <p className="panel inset muted" role="status">Loading competition data…</p>;
   return <div className="panel">
     <EmptyState title={error === 404 ? "Record not found" : "Could not load competition data"}>
-      Verify the isolated admin service is available and try again.
+      Try again in a moment.
     </EmptyState>
     <div className="inset"><button type="button" className="button button--secondary" onClick={retry}>Try again</button></div>
   </div>;
@@ -57,7 +57,7 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false }: {
   const [open, setOpen] = useState(false);
   const [loadedSource, setLoadedSource] = useState("");
   const label = kind === "MAIN" ? "Kolam Photo" : "Person with Kolam";
-  const src = `/api/admin/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`;
+  const src = adminAsset(`/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
   function retry() { setFailed(false); setAttempt((value) => value + 1); }
   function onError() {
     if (attempt === 0) retry();

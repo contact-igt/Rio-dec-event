@@ -5,10 +5,10 @@ import { Bell } from "lucide-react";
 import { DataState, useAdminData } from "./live";
 import { AdminError, adminRequest, dateTime } from "../lib/api";
 
-type Recovery = { id: string; publicId: string; requestedAt: string; resolvedAt: string | null; resolvedBy: string | null };
+type Recovery = { id: string; publicId: string; name?: string; whatsapp?: string; competitionName?: string; requestedAt: string; resolvedAt: string | null; resolvedBy: string | null };
 
 export function ReturningCodeRequests() {
-  const requests = useAdminData<{ rows: Recovery[]; pending?: number }>("/recovery");
+  const requests = useAdminData<{ rows: Recovery[]; pending?: number; overallPending?: number }>("/recovery");
   const [selected, setSelected] = useState<Recovery>();
   const [issued, setIssued] = useState<{ code: string; whatsapp: string }>();
   const [notice, setNotice] = useState("");
@@ -37,7 +37,7 @@ export function ReturningCodeRequests() {
   return <section className={`panel inset page-section${count ? " recovery-pending" : ""}`} aria-labelledby="participant-code-requests">
     <div className="section-header recovery-header">
       <div><h2 id="participant-code-requests"><Bell size={17} aria-hidden /> Participant Code Requests</h2>
-        {requests.data && <p role="status">{count ? `${count} pending` : "No pending requests"}</p>}</div>
+        {requests.data && <p role="status">{count ? `${count} pending` : "No pending requests"}{requests.data.overallPending !== undefined && requests.data.overallPending > count && ` · ${requests.data.overallPending} across all competitions`}</p>}</div>
       {requests.data && Boolean(count || resolved.length) && <button type="button" className="button button--secondary"
         aria-expanded={expanded} onClick={() => { setExpanded(!expanded); setSelected(undefined); }}>
         {expanded ? "Hide requests" : "Review requests"}</button>}
@@ -62,7 +62,8 @@ export function ReturningCodeRequests() {
     {notice && <p role="status">{notice}</p>}
     {!requests.data ? <DataState error={requests.error} retry={requests.refresh} /> : expanded && <>
       <ul className="detail-list">{pending.map((entry) => <li key={entry.id}>
-        {entry.publicId} · {dateTime(entry.requestedAt)} IST{" "}
+        <strong>{entry.publicId}{entry.name && ` · ${entry.name}`}</strong>
+        <p>{[entry.whatsapp, entry.competitionName, dateTime(entry.requestedAt) + " IST", "Pending"].filter(Boolean).join(" · ")}</p>
           <button className="button button--secondary" type="button" disabled={working || Boolean(issued)}
             onClick={() => { setSelected(entry); setNotice(""); }}>Review request</button>
       </li>)}</ul>

@@ -2,8 +2,7 @@
 
 import { ArrowRight, CalendarDays, CheckCircle2, Clock3, Images, Users } from "lucide-react";
 import Link from "next/link";
-import { ClientWorkflowView } from "../../../components/client-workflow";
-import { useWorkspaceProfile } from "../../../components/shell";
+import { useCompetitionSelection, useWorkspaceProfile } from "../../../components/shell";
 import { ReturningCodeRequests } from "../../../components/returning-code-requests";
 import { DataState, useAdminData } from "../../../components/live";
 import { EmptyState, PageHeading, Status } from "../../../components/ui";
@@ -12,7 +11,7 @@ import { dateTime, shortDate, type Dashboard } from "../../../lib/api";
 export default function DashboardPage() {
   const clientWorkflow = useWorkspaceProfile()?.clientWorkflow;
   const { data, error, refresh } = useAdminData<Dashboard>("/dashboard");
-  const progress = useAdminData<{ weeks: { total: number; completed?: number; pending: number }[] }>(clientWorkflow ? "/workflow" : null);
+  const progress = useAdminData<{ weeks: { week: number; total: number; completed?: number; pending: number }[] }>(clientWorkflow ? "/workflow" : null);
   const current = data?.rounds.find((round) => round.number === data.currentRound);
   const totals = [
     { label: "Registered participants", count: data?.participants, icon: Users, tone: "pink" },
@@ -22,10 +21,10 @@ export default function DashboardPage() {
       { label: "Pending reviews", count: progress.data.weeks.reduce((sum, week) => sum + week.pending, 0), icon: Clock3, tone: "pink" },
     ] : []),
   ];
-  const scale = Math.max(1, ...(data?.rounds.map((round) => round._count.submissions) ?? []));
+  const competition = useCompetitionSelection();
   return <>
-    <PageHeading title="Competition overview" action={<button className="button button--secondary" onClick={refresh}>Refresh dashboard</button>}>
-      Track registrations and completed submissions.
+    <PageHeading title={competition?.name ?? "Competition overview"} action={<button className="button button--secondary" onClick={refresh}>Refresh dashboard</button>}>
+      {competition?.status ? `Status: ${competition.status.toLowerCase()}` : "Track registrations and completed submissions."}
     </PageHeading>
     <ReturningCodeRequests />
     {!data ? <DataState error={error} retry={refresh} /> : <>
@@ -33,15 +32,13 @@ export default function DashboardPage() {
         <div className={`stat-icon stat-icon--${tone}`}><Icon size={21} aria-hidden /></div>
         <div><h2>{label}</h2><strong>{count}</strong></div>
       </section>)}</div>
-      {clientWorkflow && <ClientWorkflowView view="dashboard" />}
       <div className="dashboard-split">
-        <section className="panel inset"><h2>Weekly submissions</h2>
-          {data.rounds.length ? <div className="chart" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(70px,1fr))" }} aria-label="Weekly submission totals">
-            {data.rounds.map((round) => <div className="chart-column" key={round.number}>
-              <div className="bar-track"><div className="chart-bar" style={{ height: `${round._count.submissions / scale * 88}%` }}><span>{round._count.submissions}</span></div></div>
-              <span className="bar-label">Week {round.number}</span>
-            </div>)}
-          </div> : <EmptyState title="No rounds recorded" />}
+        <section className="panel inset"><h2>Weekly progress</h2>
+          {data.rounds.length ? <ul className="detail-list">{data.rounds.map((round) => {
+            const status = progress.data?.weeks.find((week) => week.week === round.number);
+            return <li key={round.number}><strong>Week {round.number}</strong> · {round._count.submissions} submissions
+              {status && ` · ${status.pending} pending review`}</li>;
+          })}</ul> : <EmptyState title="No rounds recorded" />}
         </section>
         <section className="panel inset">
           <div className="section-title"><CalendarDays size={20} aria-hidden /><h2>Competition timeline</h2></div>

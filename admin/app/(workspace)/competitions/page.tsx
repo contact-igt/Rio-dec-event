@@ -2,12 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import { AdminError, adminRequest, entryReference, type Entry, type Person, type Round } from "../../../lib/api";
-import { useWorkspaceProfile } from "../../../components/shell";
+import { useRouter } from "next/navigation";
+import { useCompetitionSelection, useWorkspaceProfile } from "../../../components/shell";
 import { PageHeading } from "../../../components/ui";
 import { DataState, useAdminData } from "../../../components/live";
 import { SponsorsPanel } from "./sponsors";
 
-type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number };
+type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number };
 type Week = { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number };
 type Draft = Summary & {
   finalOpensAt: string; finalClosesAt: string; resultsAt: string; winnerCount: number; weeks: Week[]; revision: number;
@@ -140,11 +141,13 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
 
 export default function CompetitionsPage() {
   const profile = useWorkspaceProfile();
+  const viewed = useCompetitionSelection();
+  const router = useRouter();
   const allowed = profile?.role === "ADMIN" && profile.clientWorkflow;
   const [selection, setSelection] = useState<string | null>(null);
   const [history, setHistory] = useState<Summary | null>(null);
   const [sponsors,setSponsors] = useState<Summary | null>(null);
-  const [lifecycle,setLifecycle] = useState<{ competition:Summary; action:"activate"|"complete"|"archive" }>();
+  const [lifecycle,setLifecycle] = useState<{ competition:Summary; action:"activate"|"pause"|"resume"|"complete"|"archive"|"delete" }>();
   const [lifecycleError,setLifecycleError] = useState("");
   const [saving,setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -159,15 +162,15 @@ export default function CompetitionsPage() {
     setSaving(true);setLifecycleError("");
     try {
       await adminRequest("/competitions/"+lifecycle.competition.id+"/lifecycle",{ method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({ action:lifecycle.action,revision:lifecycle.competition.revision,judgeId:form.get("judgeId"),replaceLegacy:form.has("replaceLegacy") }) });
-      setLifecycle(undefined);refresh();
+        body:JSON.stringify({ action:lifecycle.action,revision:lifecycle.competition.revision,judgeId:form.get("judgeId"),replaceLegacy:form.has("replaceLegacy"),confirmName:form.get("confirmName") }) });
+      setLifecycle(undefined);refresh();viewed?.refresh();
     } catch (error) {
       setLifecycleError(error instanceof AdminError && error.code==="ACTIVE_COMPETITION_EXISTS" ?
-        "An existing competition or upload is still active." : "The competition cannot change status yet. Check the schedule, assigned judge and current state.");
+        "Complete the current competition and wait for uploads to finish before activating another competition." : "The competition cannot change status yet. Check the schedule, assigned judge and current state.");
     } finally { setSaving(false); }
   }
   return <>
-    <PageHeading title="Competitions">Prepare future competitions and their weekly schedules.</PageHeading>
+    <PageHeading title="Competitions">Manage competition settings, schedules and past records.</PageHeading>
     {success && <p role="status">Competition settings saved.</p>}
     {lifecycle && <form className="panel inset form-stack" onSubmit={transition}>
       <h2>{lifecycle.action[0].toUpperCase()+lifecycle.action.slice(1)} {lifecycle.competition.name}?</h2>
@@ -175,8 +178,11 @@ export default function CompetitionsPage() {
         <select name="judgeId" required defaultValue=""><option value="" disabled>Select an active judge</option>
           {judges.data?.rows.filter((judge) => judge.active).map((judge) => <option key={judge.id} value={judge.id}>{judge.name}</option>)}
         </select></label>
-        <label className="check-row"><input type="checkbox" name="replaceLegacy" />Switch away from the previous demo if it is still running</label>
-        <p>Switching preserves the previous demo’s dates, entries and results.</p></>}
+        <label className="check-row"><input type="checkbox" name="replaceLegacy" />Confirm replacing the previous competition if its schedule is still running</label>
+        <p>Switching preserves the previous competition’s dates, entries and results.</p></>}
+      {lifecycle.action === "delete" && <><p>This hides the competition from management. Its records and certificate entitlements are retained.</p>
+        <label>Type the exact competition name to confirm<input name="confirmName" required autoComplete="off" /></label></>}
+      {lifecycle.action === "pause" && <p>New entries will close until you resume this competition.</p>}
       {lifecycleError && <p className="field-error" role="alert">{lifecycleError}</p>}
       <div className="form-actions"><button type="submit" className="button button--primary" disabled={saving}>Confirm {lifecycle.action}</button>
         <button type="button" className="button button--secondary" onClick={() => setLifecycle(undefined)} disabled={saving}>Cancel</button></div>
@@ -185,28 +191,33 @@ export default function CompetitionsPage() {
     history ? <CompetitionHistory key={history.id} competition={history} onBack={() => setHistory(null)} /> :
     selection ? selection === "new" || detail.data?.id === selection ?
       <DraftForm key={selection} draft={selection === "new" ? undefined : detail.data}
-        onCancel={() => setSelection(null)} onSaved={() => { setSelection(null); setSuccess(true); refresh(); }} /> :
+        onCancel={() => setSelection(null)} onSaved={() => { setSelection(null); setSuccess(true); refresh(); viewed?.refresh(); }} /> :
       <DataState error={detail.error} retry={detail.refresh} /> :
       <section className="panel inset">
         <div className="section-header"><h2>Current and previous competitions</h2>
           <button type="button" className="button button--primary" onClick={() => { setSuccess(false); setSelection("new"); }}>New competition</button>
         </div>
-        {!data ? <DataState error={error} retry={refresh} /> : data.rows.length === 0 ? <p>No competitions configured here yet.</p> :
+        {!data ? <DataState error={error} retry={refresh} /> : data.rows.length === 0 ? <p>No competitions configured.</p> :
           <ul className="detail-list">{data.rows.map((competition) => {
             const { id, name, status, startsAt, endsAt } = competition;
             return (
-            <li key={id}><strong>{name}</strong><p>{status === "DRAFT" ? "Draft" : status} · {ist(startsAt).replace("T"," ")} – {ist(endsAt).replace("T"," ")} IST</p>
+            <li key={id}><strong>{name}</strong><p>{status[0]+status.slice(1).toLowerCase()} {competition.roundCount ? `· ${competition.roundCount} weeks` : ""} · {ist(startsAt).replace("T"," ")} – {ist(endsAt).replace("T"," ")} IST</p>
               <div className="form-actions">
-              {(status === "DRAFT" || data.operations && status==="ACTIVE") && <button type="button" className="button button--secondary"
+              {(status === "DRAFT" || data.operations && ["ACTIVE","PAUSED"].includes(status)) && <button type="button" className="button button--secondary"
                 onClick={() => { setSuccess(false); setSelection(id); }}>{status==="DRAFT" ? "Edit draft" : "Edit schedule"} <span className="sr-only">{name}</span></button>}
               {status !== "DRAFT" && <button type="button" className="button button--secondary" onClick={() => { setSuccess(false); setHistory(competition); }}>
                   View records <span className="sr-only">{name}</span>
                 </button>}
-              {data.operations && (status==="DRAFT" || status==="ACTIVE") && <button type="button" className="button button--secondary"
+              {data.operations && (status==="DRAFT" || ["ACTIVE","PAUSED"].includes(status)) && <button type="button" className="button button--secondary"
                 onClick={() => setSponsors(competition)}>Sponsors</button>}
-              {data.operations && status!=="ARCHIVED" && <button type="button" className="button button--secondary" onClick={() => {
-                setLifecycleError("");setLifecycle({ competition,action:status==="DRAFT" ? "activate" : status==="ACTIVE" ? "complete" : "archive" });
-              }}>{status==="DRAFT" ? "Activate" : status==="ACTIVE" ? "Complete" : "Archive"}</button>}
+              {status!=="DRAFT" && <button type="button" className="button button--secondary"
+                onClick={() => { viewed?.select(id);router.push("/dashboard"); }}>Open workspace</button>}
+              {data.operations && id!=="legacy" && (status === "DRAFT" ? ["activate","delete"] :
+                status === "ACTIVE" ? ["pause"] : status === "PAUSED" ? ["resume"] :
+                status === "ENDED" ? ["complete"] : status === "COMPLETED" ? ["archive","delete"] : ["delete"]).map((action) =>
+                  <button key={action} type="button" className="button button--secondary" onClick={() => {
+                    setLifecycleError("");setLifecycle({ competition,action:action as NonNullable<typeof lifecycle>["action"] });
+                  }}>{action[0].toUpperCase()+action.slice(1)}</button>)}
               </div></li>);
           })}</ul>}
       </section>}

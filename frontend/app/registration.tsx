@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { competition, instagram, legalLinks, photoGuidelines, registrationFields } from "./content";
+import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 
@@ -17,30 +18,6 @@ function completeReturningCode(value: string) {
   return extra === undefined && participantIdPattern.test(reference) && /^[a-zA-Z0-9_-]{43}$/.test(proof ?? "");
 }
 
-function ReturningCodeRecovery({ mobile }: { mobile: string }) {
-  const [publicId, setPublicId] = useState("");
-  const [working, setWorking] = useState(false);
-  const [notice, setNotice] = useState("");
-  async function send() {
-    setWorking(true);
-    setNotice("");
-    try {
-      const response = await fetch("/api/private-test/recovery", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ whatsapp: mobile, publicId: publicId.trim().toUpperCase() || undefined }) });
-      setNotice(response.ok ? "If the details match a registration, the team will review the request and contact you on WhatsApp."
-        : "Could not send the request now. Please try again later.");
-    } catch {
-      setNotice("Could not send the request now. Please try again later.");
-    } finally { setWorking(false); }
-  }
-  return <details><summary>Forgot returning code?</summary>
-    <label>Registration ID (if known)<input value={publicId} maxLength={40}
-      onChange={(event) => setPublicId(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
-    <button className="button" type="button" disabled={working || !mobile || (publicId.trim() !== "" && !participantIdPattern.test(publicId.trim().toUpperCase()))}
-      onClick={() => void send()}>Request recovery</button>
-    {notice && <p role="status">{notice}</p>}
-  </details>;
-}
 const profileFields = ["fullName", "relation", "locality", "address"] as const;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const weeklyLimitMessage = "Weekly limit reached. You can submit again when the next week opens.";
@@ -298,7 +275,7 @@ function RegistrationLayout({ introduction, children, credentials, participantId
 }
 
 export function Registration({ id, children, competitionOpen }: { id: "registration"; children: ReactNode; competitionOpen?:boolean }) {
-  const { returning, toggleMode, draft, setDraft } = useRegistrationDraft();
+  const { returning, toggleMode, clearDrafts, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [indianMobiles, setIndianMobiles] = useState(false);
@@ -612,7 +589,11 @@ export function Registration({ id, children, competitionOpen }: { id: "registrat
         if (typeof uploadResult.week === "number" && typeof uploadResult.remaining === "number") {
           setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning });
         }
-        setDraft({ values: {}, photos: [], accepted: false });
+        clearDrafts();
+        setReturningCode("");
+        setMember(undefined);
+        setLookupError(undefined);
+        participantProof.current = undefined;
         setEligible(false);
         return;
       }
@@ -729,15 +710,17 @@ export function Registration({ id, children, competitionOpen }: { id: "registrat
           <dd>{submissionId}</dd>
         </dl>
         {receipt && <p>Remaining entries this week: {receipt.remaining}</p>}
-        {workflow && (issuedCode || returningCode) && <div className="registration-reference">
+        {workflow && issuedCode && <div className="registration-reference">
           <strong>Private Returning Code</strong>
-          <p><code style={{ overflowWrap: "anywhere" }}>{issuedCode || returningCode.trim()}</code></p>
+          <p><code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code></p>
         </div>}
-        <p>{workflow ? "Save your Registration ID, Submission ID and Returning Code for future entries."
+        <p>{workflow && issuedCode ? "Save your Registration ID, Submission ID and Returning Code for future entries."
           : "Save your Registration ID and Submission ID."}</p>
         {workflow && (receipt?.remaining ?? 0) > 0 && <button type="button" className="button secondary" onClick={() => {
           if (!returning) toggleMode();
-          if (participantProof.current) setReturningCode(participantProof.current.code);
+          setReturningCode("");
+          setLookupError(undefined);
+          participantProof.current = undefined;
           setMember(undefined);
           setFormIssues({});
           setPublicId(undefined);
@@ -781,7 +764,7 @@ export function Registration({ id, children, competitionOpen }: { id: "registrat
       <p className="preview-note" id={previewId}>{local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
         : privateSubmission
-          ? `Protected test integration. Use ${indianMobiles ? "consented test" : "approved synthetic"} details and two JPEG or PNG photographs (up to 5 MB each).`
+          ? "Upload your Kolam photo and a photo of yourself with your Kolam. Use JPEG or PNG, up to 5 MB each."
           : "Development preview · Details and photos stay in this browser. Submission is disabled."}</p>
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
@@ -796,7 +779,7 @@ export function Registration({ id, children, competitionOpen }: { id: "registrat
             <input id={`${id}-returning-code`} name="returning-code" type="password" value={returningCode} required
               aria-invalid={formIssues["returning-code"] ? true : undefined}
               aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
-              maxLength={84} autoComplete="off" onChange={(event) => { setReturningCode(event.target.value); setError(""); }} />
+              maxLength={84} autoComplete="new-password" onChange={(event) => { setReturningCode(event.target.value); setError(""); }} />
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
             {recoveryEnabled && <ReturningCodeRecovery mobile={mobile} />}
           </div>}

@@ -29,7 +29,7 @@ export function SponsorsPanel({ id,name,onClose }: { id:string;name:string;onClo
     try {
       let logo: string | undefined;
       if (file) {
-        if (file.size>262144) throw new Error("logo-size");
+        if (file.size>2097152) throw new Error("logo-size");
         const bytes = new Uint8Array(await file.arrayBuffer());
         logo = btoa(Array.from(bytes,(byte) => String.fromCharCode(byte)).join(""));
       }
@@ -41,8 +41,10 @@ export function SponsorsPanel({ id,name,onClose }: { id:string;name:string;onClo
     } catch (error) {
       const code = error instanceof AdminError ? error.code : undefined;
       setFailure(code==="INVALID_SPONSOR_LOGO" || error instanceof Error && error.message==="logo-size" ?
-        "Choose a PNG, JPEG or WebP logo up to 256 KB." : code==="INVALID_SPONSOR_LINK" ?
-          "Enter the sponsor’s complete HTTPS website address." : "Could not save. A visible sponsor needs a logo.");
+        "Choose a valid PNG, JPEG, JFIF or WebP logo up to 2 MB." : code==="INVALID_SPONSOR_LINK" ?
+          "Enter the sponsor’s complete HTTPS website address." : error instanceof AdminError && error.status===413 ?
+          "The upload exceeds the server size limit." : code==="SPONSOR_STORAGE_UNAVAILABLE" ?
+          "Logo storage is temporarily unavailable. Try again." : "Could not save the sponsor. Check the details and try again.");
     } finally { setBusy(false); }
   }
   const previous = typeof selected==="object" ? selected : undefined;
@@ -58,9 +60,13 @@ export function SponsorsPanel({ id,name,onClose }: { id:string;name:string;onClo
       <label>Website (optional)<input name="website" type="url" defaultValue={previous?.website ?? ""} /></label>
       <label>Display order<input name="position" type="number" min={1} max={1000} defaultValue={previous?.position ??
         Math.min(1000,(data?.rows.at(-1)?.position ?? 0)+1)} required /></label>
-      <label>Logo (PNG, JPEG or WebP, up to 256 KB)
-        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+      <label>Logo (PNG, JPEG, JFIF or WebP, up to 2 MB)
+        <input type="file" accept="image/png,image/jpeg,image/webp,.jfif" onChange={(event) => {
           const next = event.currentTarget.files?.[0];
+          if (next && next.size>2097152) {
+            event.currentTarget.value="";setPreview(undefined);setFile(undefined);setFailure("Choose a logo up to 2 MB.");return;
+          }
+          setFailure("");
           setPreview(next ? URL.createObjectURL(next) : undefined);setFile(next);
         }} />
       </label>

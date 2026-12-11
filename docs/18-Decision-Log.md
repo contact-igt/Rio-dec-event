@@ -268,3 +268,7 @@ Rank only fully judged entries by exact weighted sum. Keep equal-best entries fo
 ## 2026-12-07 — Provisional demo winner and certificate rules
 
 The user approved the five-criterion tie order for the provisional demo and a manual recorded decision if still tied. Repeat weekly winners are allowed. The certificate uses the existing logo, winner name and stable ID derived from publication week, place and registration ID. Downloads are generated on demand. The demo labels and placeholders remain pending final artwork approval.
+
+## 2026-12-11 — Client handover boundaries
+
+Keep Mangaiyarum Margaliyum as the fixed public brand. Internal competition names belong in the Admin workspace. The selected Admin browsing context never activates a public competition. Pause retains the public competition and stops entries; completion requires published results where applicable. Deletion requires the exact name and hides the competition without removing its records. Permanent cleanup is a separate approved exact-ID operation. Store newly uploaded sponsor images privately in S3 and serve visible assets through the existing gateway. Keep the demo disclosure until the separately verified official profile is in service.

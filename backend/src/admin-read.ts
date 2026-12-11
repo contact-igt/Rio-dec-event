@@ -117,20 +117,23 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
   });
 
   router.get("/participants", async (request, response) => {
-    const options = parameters(request);
+    const options = parameters(request,true);
     if (!options) return invalid(response);
     const { q, page, limit } = options;
     const access = scope(response, clientWorkflow);
+    const entries = { ...access.submissions,...(options.round ? { round:{ number:options.round } } : {}) };
+    const person = options.round ? { ...access.person,_count:{ select:{ submissions:{ where:entries } } } } : access.person;
     const phone = q.replace(/[\s()+-]/g, "");
     const where: Prisma.ParticipantWhereInput = {
       ...access.owned,
-      ...(access.judge ? { submissions: { some: access.submissions } } : {}),
+      ...(access.judge || options.round ? { submissions:{ some:entries } } : {}),
       ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { publicId: { contains: q, mode: "insensitive" } },
         ...(!access.judge && /^\d+$/.test(phone) ? [{ whatsapp: { contains: phone } }] : [])] } : {}),
     };
     const { total, rows } = await db.$transaction(async (transaction) => {
       const total = await transaction.participant.count({ where });
-      const rows = await transaction.participant.findMany({ where, select: access.person, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit, skip: (page - 1) * limit });
+      const rows = await transaction.participant.findMany({ where, select:person, orderBy:[{ createdAt:"desc" },{ id:"desc" }],
+        take:limit,skip:(page-1)*limit });
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
     return response.json({ total, rows, page, limit });

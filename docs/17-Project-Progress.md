@@ -173,3 +173,9 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-07 — Final local pre-deployment refinement
 
 **Implemented — Awaiting Review.** The provisional three-prize rules, exact criterion tie comparison, winner-only branded certificates, administrator downloads and onsite notices are implemented locally. Existing services and data were preserved. Production remains gated on authorized SSH, recovery and verified backend cutover, followed by the branch push and Vercel verification.
+
+## 2026-12-11 — Client handover corrections
+
+Implemented — Awaiting Review. The Admin workspace now offers a browsing-only competition selector, week-filtered participant counts, lifecycle actions and scoped recovery requests. The landing page retains approved event branding; registration clears stale lookup and credential state across competition and round changes. Sponsor images are content-validated and the hosted candidate uses the existing private S3 bucket, storing the key with sponsor metadata. Existing logos retain their inline fallback. The Sydney candidate built successfully and the synthetic S3 write, readback and scoped deletion passed. The guarded cutover used the 17:17 IST recovery point and masked migration credentials. Preserve the official registration lock and all existing data.
+
+The Sydney demo cutover passed. Port 4000 stayed ready, the authenticated demo readiness probe passed, and anonymous port 4001 traffic received 401. The isolated demo remains distinct from official operations.

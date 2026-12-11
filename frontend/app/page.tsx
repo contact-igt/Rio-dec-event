@@ -134,7 +134,6 @@ export default function Home() {
   const { state,loading,failed,retry } = usePublicCompetition();
   const owned = state?.reusable === true;
   const active = owned && state.active;
-  const name = active ? state.name ?? campaignName : owned ? "RIO Kolam Competition" : campaignName;
   const weekCount = active ? state.weeks.length : owned ? 0 : competition.rounds;
   const scheduleWeeks = active ? state.weeks.map((week) => ({ label:"Week "+week.week,opens:week.opensAt,closes:week.closesAt })) :
     owned ? [] : weeks.map((label) => ({ label,opens:undefined,closes:undefined }));
@@ -148,7 +147,7 @@ export default function Home() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <div id="top" />
       <Header />
-      <RegistrationDraftProvider>
+      <RegistrationDraftProvider key={owned ? `${state?.id ?? ""}:${state?.activeRound ?? ""}` : "standard"}>
         <main id="main-content" className="landing">
           {process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true" && (
             <p className="shell demo-notice">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
@@ -157,7 +156,7 @@ export default function Home() {
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
-                <h1 id="hero-heading">{owned ? name : <>{competition.title} <span>{competition.titleAccent}</span></>}</h1>
+                <h1 id="hero-heading">{competition.title} <span>{competition.titleAccent}</span></h1>
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the competition for a chance to be shortlisted for combined final judging.</p>
@@ -261,7 +260,9 @@ export default function Home() {
                       <li>Final winners will be announced at the end of the competition.</li>
                       <li>{active && state.giftHamper ? state.giftHamper : "Prize and gift hamper details will be shared once confirmed."}</li>
                     </ul>
-                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state.registrationOpen ? "Submissions are open." : "Submissions are currently closed." : competition.scheduleNote}</p>
+                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state.registrationOpen ? "Submissions are open." :
+                      state.status==="PAUSED" ? "Submissions are temporarily paused." : state.status==="ENDED" ? "Submissions have ended." :
+                        "Submissions are currently closed." : competition.scheduleNote}</p>
                   </div>
                 </div>
               </div>
@@ -326,7 +327,7 @@ export default function Home() {
               <Registration id="registration" competitionOpen={owned ? Boolean(active && state.registrationOpen) : undefined}>
                 <div className="prose">
                   <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
-                  <p>Celebrate tradition, share your talent and take part in {name}.</p>
+                  <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
                   <ul className="closing-highlights" role="list">
                     <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
                     <li><LandingIcon name="photo" />Up to {competition.weeklyEntries} Kolams per participant each week</li>
@@ -339,7 +340,7 @@ export default function Home() {
           </section>
         </main>
       </RegistrationDraftProvider>
-      <Footer name={name} />
+      <Footer name={campaignName} />
       <FloatingContact />
     </>
   );

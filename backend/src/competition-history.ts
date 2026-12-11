@@ -21,7 +21,7 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
     }
     if (typeof id !== "string" || !competitionIdPattern.test(id)) return response.status(404).json({ code: "NOT_FOUND" });
     const [record] = await db.$queryRaw<{ id: string; name: string; status: string }[]>`
-      SELECT id,name,status FROM public.competitions WHERE id=${id}::uuid AND status<>'DRAFT'`;
+      SELECT id,name,status FROM public.competitions WHERE id=${id}::uuid AND status<>'DRAFT' AND deleted_at IS NULL`;
     if (!record || staff.role === "JUDGE" && !await judging.judgingAssignment.findFirst({
       where: { judgeId: staff.id, week: { round: { competitionId: id } } }, select: { roundId: true },
     })) return response.status(404).json({ code: "NOT_FOUND" });

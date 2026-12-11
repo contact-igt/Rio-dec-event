@@ -71,7 +71,7 @@ async function proxy(request: NextRequest, context: Context) {
     if (upstream.authorization) forward.set("authorization", upstream.authorization);
     const cookie = adminCookie(request.cookies.get("rio_admin_session")?.value);
     if (cookie) forward.set("cookie", cookie);
-    for (const name of ["origin", "sec-fetch-site", "content-type", "x-rio-competition"]) {
+    for (const name of ["origin", "sec-fetch-site", "content-type", "x-rio-competition","x-rio-view-competition"]) {
       const value = request.headers.get(name);
       if (value) forward.set(name, value);
     }
@@ -82,6 +82,8 @@ async function proxy(request: NextRequest, context: Context) {
     if (request.method === "POST" && request.body) { init.body = request.body; init.duplex = "half"; }
     const signedImage = path[0] === "submissions" && path.length === 4 ||
       path[0] === "competitions" && path.length === 7 && path[3] === "submissions";
+    const selection = request.nextUrl.searchParams.get("viewCompetition");
+    if ((signedImage || path[0] === "workflow" && path[2] === "certificate") && selection) forward.set("x-rio-view-competition",selection);
     const query = path[0] !== "competitions" && path.length === 4 || signedImage ? "" : request.nextUrl.search;
     const response = await fetch(`${upstream.base}/${path.map(encodeURIComponent).join("/")}${query}`, init);
     const outgoing = new Headers(headers);

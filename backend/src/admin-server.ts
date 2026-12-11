@@ -6,6 +6,7 @@ import { competitionHistoryRoutes } from "./competition-history.js";
 import { competitionSponsorRoutes } from "./competition-sponsors.js";
 import { competitionIdPattern } from "./competition-identity.js";
 import { hasManagedCompetition } from "./competition-entry.js";
+import { sponsorStorage,type SponsorStorage } from "./sponsor-storage.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
@@ -77,6 +78,7 @@ export function createAdminApp(options: {
   clientWorkflow?: boolean;
   weeklyScoring?: boolean;
   reusable?: boolean;
+  sponsorStore?:SponsorStorage;
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -93,10 +95,11 @@ export function createAdminApp(options: {
     if (request.query.logo !== undefined) {
       if (!options.reusable || !demo || (options.now ?? Date.now)()>=demoDeadline ||
           typeof request.query.logo !== "string" || !competitionIdPattern.test(request.query.logo)) return response.sendStatus(404);
-      const [image] = await options.db.$queryRaw<{ logo:Uint8Array }[]>`SELECT s.logo FROM public.competition_sponsors s
-        JOIN public.competitions c ON c.id=s.competition_id AND c.status='ACTIVE'
+      const [image] = await options.db.$queryRaw<{ logo:Uint8Array|null; key:string|null }[]>`SELECT s.logo,s.logo_object_key AS key FROM public.competition_sponsors s
+        JOIN public.competitions c ON c.id=s.competition_id AND c.status IN ('ACTIVE','PAUSED') AND c.deleted_at IS NULL
         WHERE s.id=${request.query.logo}::uuid AND s.visible`;
-      return image ? response.type("image/webp").send(Buffer.from(image.logo)) : response.sendStatus(404);
+      const body = image?.key && options.sponsorStore ? await options.sponsorStore.get(image.key) : image?.logo && Buffer.from(image.logo);
+      return body ? response.type("image/webp").send(body) : response.sendStatus(404);
     }
     if (request.query.workflow === "1") {
       if (!options.clientWorkflow || !demo || (options.now ?? Date.now)() >= demoDeadline) return response.json({ active: false });
@@ -117,7 +120,7 @@ export function createAdminApp(options: {
   if (recovery && !options.reusable) app.use("/api/admin",recovery);
   if (options.judging) {
     if (options.clientWorkflow) {
-      if (options.reusable) app.use("/api/admin/competitions/:competitionId/sponsors",competitionSponsorRoutes(options.judging));
+      if (options.reusable) app.use("/api/admin/competitions/:competitionId/sponsors",competitionSponsorRoutes(options.judging,options.sponsorStore));
       app.use("/api/admin/competitions/:competitionId/history",
         competitionHistoryRoutes(options.db, options.judging, options.signImage, options.reviewPhotos ?? options.reviewSafeguards,
           options.reusable ? clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true) : undefined,
@@ -131,10 +134,26 @@ export function createAdminApp(options: {
           options.corrections,options.reviewSafeguards,true);
         app.use("/api/admin",async (request,response,next) => {
           if (!/^\/(workflow|judging|dashboard|participants|rounds|submissions|results|recovery)(\/|$)/.test(request.path)) return next();
+          const choice = response.locals.staff?.role==="ADMIN" ? request.get("X-RIO-View-Competition") : undefined;
+          if (choice && choice!=="legacy" && !competitionIdPattern.test(choice)) return response.status(400).json({ code:"INVALID_COMPETITION" });
+          if (choice==="legacy") {
+            if (request.method!=="GET" && !request.path.startsWith("/recovery")) return response.sendStatus(403);
+            response.locals.competitionId = null;
+            if (request.path.startsWith("/recovery") && recovery) return recovery(request,response,next);
+            if (/^\/(dashboard|participants|rounds|submissions)(\/|$)/.test(request.path)) return ownedRead(request,response,next);
+            return response.sendStatus(404);
+          }
           const [active] = await options.db.$queryRaw<{ id:string;status:string }[]>`
-            SELECT id,status FROM public.competitions WHERE status<>'DRAFT' ORDER BY (status='ACTIVE') DESC,updated_at DESC,id LIMIT 1`;
-          if (!active) return next();
-          if (active.status !== "ACTIVE") return response.status(404).json({ code:"NO_ACTIVE_COMPETITION" });
+            SELECT id,status FROM public.competitions WHERE status<>'DRAFT' AND deleted_at IS NULL
+            AND (${choice ?? null}::text IS NULL OR id::text=${choice ?? null})
+            ORDER BY (status IN ('ACTIVE','PAUSED')) DESC,updated_at DESC,id LIMIT 1`;
+          if (choice && !active) return response.status(404).json({ code:"COMPETITION_NOT_FOUND" });
+          if (!active) {
+            if (!await hasManagedCompetition(options.db)) return next();
+            if (request.path.startsWith("/recovery") && recovery) return recovery(request,response,next);
+            return response.status(404).json({ code:"COMPETITION_NOT_FOUND" });
+          }
+          if (!["ACTIVE","PAUSED"].includes(active.status) && request.method!=="GET" && !request.path.startsWith("/recovery")) return response.sendStatus(403);
           if (request.method === "POST" && /^\/(workflow\/(final|shortlist)|judging\/weeks)(\/|$)/.test(request.path) &&
               request.body?.competitionId !== active.id && request.get("X-RIO-Competition") !== active.id) {
             return response.status(409).json({ code:"RESULT_CHANGED" });
@@ -213,7 +232,9 @@ async function start(environment: NodeJS.ProcessEnv) {
   }
   const corrections = demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
   const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,
-    demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos: true });
+    demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true,
+    sponsorStore:reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
+      sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined });
   const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
   function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }

@@ -12,6 +12,8 @@ import express from "express";
 import pg from "pg";
 import sharp from "sharp";
 import { openCompetitionEntry } from "../src/competition-entry.ts";
+import { adminReadApi } from "../src/admin-read.ts";
+import { privateReturningCodes, recoveryAdmin } from "../src/returning-code-recovery.ts";
 import { competitionDraftRoutes } from "../src/competition-drafts.ts";
 import { competitionSponsorRoutes } from "../src/competition-sponsors.ts";
 import { clientWorkflowRoutes, publicOwnedCompetition } from "../src/client-workflow.ts";
@@ -110,6 +112,10 @@ test("competition ownership enforces same-competition references and protects hi
   await owner.query(await readFile(new URL("../deploy/competition-draft-grants.sql",import.meta.url),"utf8"));
   await owner.query((await readFile(new URL("../deploy/competition-operations-grants.sql",import.meta.url),"utf8"))
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'"));
+  await owner.query((await readFile(new URL("../deploy/competition-handover-grants.sql",import.meta.url),"utf8"))
+    .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'"));
+  await owner.query(await readFile(new URL("../deploy/demo-corrections-grants.sql",import.meta.url),"utf8"));
+  await owner.query("GRANT SELECT (requested_at) ON returning_code_requests TO rio_demo_photo_writer");
   reader = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_admin_live_reader" }) });
   judge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_judging_writer" }) });
   photoDb = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_demo_photo_writer" }) });
@@ -186,7 +192,19 @@ test("competition ownership enforces same-competition references and protects hi
     next();
   });
   app.use("/competitions/:competitionId/history",competitionHistoryRoutes(reader,judge,async () => "https://example.invalid/fixture"));
-  app.use("/management/competitions/:competitionId/sponsors",competitionSponsorRoutes(judge));
+  const logos = new Map();
+  const sponsorStorage = {
+    async put(competitionId,body) { const key = competitionId+"/"+randomUUID(); logos.set(key,body); return key; },
+    async get(key) { return logos.get(key); },
+    async remove(key) { logos.delete(key); },
+  };
+  app.use("/management/competitions/:competitionId/sponsors",competitionSponsorRoutes(judge,sponsorStorage));
+  app.use("/public-recovery",privateReturningCodes(photoDb,true));
+  app.use("/staff-scope/:competitionId",(request,response,next) => {
+    if (response.locals.staff?.role!=="ADMIN") return response.sendStatus(403);
+    response.locals.competitionId = request.params.competitionId;
+    next();
+  },recoveryAdmin(judge,reader,[],true),adminReadApi(reader,undefined,entryNow,false,true,true));
   app.use("/management",competitionDraftRoutes(judge,true,entryNow));
   app.use("/manage-scope/:competitionId",(request,response,next) => {
     if (!response.locals.staff) return response.sendStatus(401);
@@ -358,11 +376,30 @@ test("competition ownership enforces same-competition references and protects hi
     const initial = await command("/active");
     assert.equal(initial.weeks.length,count);
     assert.equal(initial.sponsors.length,1);
+    const sponsor = (await command(root+"/sponsors")).rows[0];
+    const firstLogo = (await owner.query("SELECT logo_object_key,logo FROM competition_sponsors WHERE id=$1",[sponsor.id])).rows[0];
+    assert.equal(firstLogo.logo,null);
+    assert.ok(logos.has(firstLogo.logo_object_key));
+    await command(root+"/sponsors",{ action:"save",id:sponsor.id,name:"Renamed fixture sponsor",position:3,visible:true });
+    assert.ok(logos.has(firstLogo.logo_object_key));
+    const jpeg = await sharp(main).jpeg().toBuffer();
+    await command(root+"/sponsors",{ action:"save",id:sponsor.id,name:"Renamed fixture sponsor",position:3,visible:true,logo:jpeg.toString("base64") });
+    assert.equal(logos.has(firstLogo.logo_object_key),false);
     assert.equal(initial.registrationOpen,true);
     await command(root,{ ...setup,name:setup.name+" updated",revision:2 },200);
     assert.equal((await command("/active")).name,setup.name+" updated");
     const rivals = await command("/management/competitions",setup,201);
     await command("/management/competitions/"+rivals.id+"/lifecycle",{ action:"activate",judgeId,revision:1 },409);
+    await command(root+"/lifecycle",{ action:"delete",revision:3,confirmName:setup.name+" updated" },409);
+    await command(root+"/lifecycle",{ action:"pause",revision:3 });
+    assert.equal((await command("/active")).registrationOpen,false);
+    assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
+    await command(root+"/lifecycle",{ action:"resume",revision:4 });
+    assert.equal((await command("/active")).activeRound,1);
+    const draftRoot = "/management/competitions/"+rivals.id;
+    await command(draftRoot+"/lifecycle",{ action:"delete",revision:1,confirmName:"Wrong name" },409);
+    await command(draftRoot+"/lifecycle",{ action:"delete",revision:1,confirmName:setup.name });
+    await command(draftRoot,undefined,404);
     const entries = [];
     for (let i=0;i<count;i++) {
       clock = origin+(i*3+0.25)*3600000;
@@ -397,6 +434,35 @@ test("competition ownership enforces same-competition references and protects hi
       await command(shortlist+"/approve",{ version:1 });
       await command(shortlist+"/publish",{ version:2 });
     }
+    const staff = "/staff-scope/"+created.id;
+    const weekOne = await command(staff+"/participants?round=1");
+    assert.equal(weekOne.total,1);
+    assert.equal(weekOne.rows[0]._count.submissions,1);
+    const weekTwo = await command(staff+"/participants?round=2");
+    assert.equal(weekTwo.total,2);
+    assert.equal((await command(staff+"/participants?q="+entries[0].registration.publicId+"&round=2")).total,1);
+    const recoveryUrl = managed+"/public-recovery/request";
+    const recover = (whatsapp,publicId) => fetch(recoveryUrl,{ method:"POST",headers:{ "Content-Type":"application/json" },
+      body:JSON.stringify({ whatsapp,publicId }) });
+    // Exercise the shared number in successive competitions without relying on limiter resets.
+    if (count===3) {
+      const phone = "+916000000001";
+      await owner.query("UPDATE participants SET whatsapp=$1 WHERE public_id=$2 OR id=$3",
+        [phone,entries[0].registration.publicId,first.participant]);
+      const [known,duplicate,unknown] = await Promise.all([
+        recover(phone),recover(phone),recover("+916000000099"),
+      ]);
+      assert.equal(known.status,202);
+      assert.equal(await known.text(),await unknown.text());
+      assert.equal(duplicate.status,202);
+      const recovery = await command(staff+"/recovery");
+      assert.equal(recovery.pending,1);
+      assert.equal(recovery.rows[0].publicId,entries[0].registration.publicId);
+      assert.equal(recovery.rows[0].whatsapp,phone);
+      assert.equal((await recover(phone,"RIO001")).status,202);
+      assert.equal((await command("/staff-scope/"+first.id+"/recovery")).pending,1);
+      await command(staff+"/recovery",undefined,403,"assigned");
+    }
     clock = origin+(count*3+1)*3600000;
     const ranking = await command(workflow);
     assert.equal(ranking.winnerCount,count-1);
@@ -430,8 +496,8 @@ test("competition ownership enforces same-competition references and protects hi
       await command(workflow+"/final",{ action:"publish",version:6 });
     }
     clock = origin+(count*3+8)*3600000;
-    await command(root+"/lifecycle",{ action:"complete",revision:3 });
-    await command(root+"/lifecycle",{ action:"archive",revision:4 });
+    await command(root+"/lifecycle",{ action:"complete",revision:5 });
+    await command(root+"/lifecycle",{ action:"archive",revision:6 });
     assert.equal((await command("/active")).active,false);
     const history = await (await get(created.id,"/awards","admin",200)).json();
     assert.equal(history.rows[0].participantId,entries[0].registration.publicId);

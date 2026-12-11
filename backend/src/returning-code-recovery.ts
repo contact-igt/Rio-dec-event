@@ -32,15 +32,21 @@ export function privateReturningCodes(db: PrismaClient, reusable = false) {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, true);
     const reference = request.body?.publicId;
     if (phone && (reference === undefined || isParticipantId(reference)) && allowNumber(phone)) {
-      await db.$executeRaw`INSERT INTO public.returning_code_requests (participant_id)
-        SELECT p.id FROM public.participants p WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL
-          OR p.public_id=${reference ?? null} OR p.legacy_public_id=${reference ?? null})
-        ${reusable && reference === undefined ? Prisma.sql`AND (
-          p.competition_id=(SELECT id FROM public.competitions WHERE status='ACTIVE')
-          OR p.competition_id IS NULL AND NOT EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT'))` : Prisma.empty}
-        AND NOT EXISTS (SELECT FROM public.returning_code_requests old WHERE old.participant_id=p.id
-          AND old.requested_at>now()-interval '15 minutes')
-        ON CONFLICT (participant_id) WHERE resolved_at IS NULL DO NOTHING`;
+      await db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"rio-recovery:"+phone},0))::text`;
+        await tx.$executeRaw`WITH match AS (
+          SELECT p.id FROM public.participants p
+          ${reusable ? Prisma.sql`LEFT JOIN public.competitions c ON c.id=p.competition_id` : Prisma.empty}
+          WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL OR p.public_id=${reference ?? null}
+            OR p.legacy_public_id=${reference ?? null})
+          ${reusable ? Prisma.sql`AND (p.competition_id IS NULL OR c.status<>'DRAFT')
+            ORDER BY (c.status IN ('ACTIVE','PAUSED')) DESC NULLS LAST,c.ends_at DESC NULLS LAST,p.id` : Prisma.sql`ORDER BY p.id`}
+          LIMIT 1
+        ) INSERT INTO public.returning_code_requests (participant_id)
+          SELECT id FROM match WHERE NOT EXISTS(SELECT FROM public.returning_code_requests old
+            WHERE old.participant_id=match.id AND old.requested_at>now()-interval '15 minutes')
+          ON CONFLICT (participant_id) WHERE resolved_at IS NULL DO NOTHING`;
+      });
     }
     return response.sendStatus(202);
   });
@@ -68,13 +74,18 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
   router.get("/recovery", async (_request, response) => {
     const condition = scoped ? Prisma.sql`WHERE p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty;
     const rows = await db.$queryRaw`SELECT r.id,p.public_id AS "publicId",r.requested_at AS "requestedAt",
+      ${scoped ? Prisma.sql`p.name,p.whatsapp,coalesce(c.name,'Previous competition') AS "competitionName",` : Prisma.empty}
       r.resolved_at AS "resolvedAt",r.resolved_by AS "resolvedBy" FROM public.returning_code_requests r
-      JOIN public.participants p ON p.id=r.participant_id ${condition} ORDER BY (r.resolved_at IS NOT NULL), r.requested_at DESC LIMIT 100`;
+      JOIN public.participants p ON p.id=r.participant_id
+      ${scoped ? Prisma.sql`LEFT JOIN public.competitions c ON c.id=p.competition_id` : Prisma.empty}
+      ${condition} ORDER BY (r.resolved_at IS NOT NULL), r.requested_at DESC LIMIT 100`;
     const [count] = await db.$queryRaw<{ pending: number }[]>`SELECT count(*)::int AS pending
       FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
       WHERE r.resolved_at IS NULL
         ${scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty}`;
-    response.json({ rows, pending: count.pending });
+    const [overall] = scoped ? await db.$queryRaw<{ pending:number }[]>`SELECT count(*)::int AS pending
+      FROM public.returning_code_requests WHERE resolved_at IS NULL` : [count];
+    response.json({ rows,pending:count.pending,overallPending:overall.pending });
   });
   router.post("/recovery/:id", json({ limit: "2kb", inflate: false }), async (request, response) => {
     const actor = (response.locals.staff as StaffIdentity).email;

@@ -6,6 +6,7 @@ import { rubric, scoreInput } from "./judging.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
 import { winnerCertificate } from "./winner-certificate.js";
 import { currentWeeklyScore, recommendShortlist, shortlistState, weeklyReviewRows } from "./weekly-scoring.js";
+import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 
 type Db = Prisma.TransactionClient;
@@ -22,7 +23,7 @@ async function schedule(db: Db, scored = false, competitionId?: string | null) {
   const [event] = competitionId ? await db.$queryRaw<Schedule[]>`SELECT name,status,starts_at AS "startsAt",ends_at AS "endsAt",
     final_opens_at AS "finalOpensAt",final_closes_at AS "finalClosesAt",results_at AS "resultsAt",
     '[]'::jsonb AS prizes,'[]'::jsonb AS sponsors,NULL::timestamptz AS "accessUntil",winner_count AS "winnerCount"
-    FROM public.competitions WHERE id=${competitionId}::uuid` : await db.$queryRaw<Schedule[]>`SELECT starts_at AS "startsAt",ends_at AS "endsAt",final_opens_at AS "finalOpensAt",
+    FROM public.competitions WHERE id=${competitionId}::uuid AND deleted_at IS NULL` : await db.$queryRaw<Schedule[]>`SELECT starts_at AS "startsAt",ends_at AS "endsAt",final_opens_at AS "finalOpensAt",
     final_closes_at AS "finalClosesAt",results_at AS "resultsAt",prizes,sponsors,
     demo_access_until AS "accessUntil",winner_count AS "winnerCount" FROM public.competition_workflow WHERE id`;
   const weeks = await db.$queryRaw<Week[]>`SELECT r.id,r.number AS week,r.opens_at AS "opensAt",r.closes_at AS "closesAt",r.status AS "roundStatus",
@@ -66,10 +67,10 @@ export async function publicClientResults(db: Db, scored = false, legacyOnly = f
 export async function publicOwnedCompetition(db: PrismaClient, now: number) {
   return db.$transaction(async (tx) => {
     const [selected] = await tx.$queryRaw<{ id:string;name:string;status:string;giftHamper:string | null }[]>`
-      SELECT id,name,status,gift_hamper AS "giftHamper" FROM public.competitions WHERE status<>'DRAFT'
-      ORDER BY (status='ACTIVE') DESC,updated_at DESC,id LIMIT 1`;
-    if (!selected) return undefined;
-    if (selected.status !== "ACTIVE") return { reusable:true,demo:true,active:false };
+      SELECT id,name,status,gift_hamper AS "giftHamper" FROM public.competitions WHERE status<>'DRAFT' AND deleted_at IS NULL
+      ORDER BY (status IN ('ACTIVE','PAUSED')) DESC,updated_at DESC,id LIMIT 1`;
+    if (!selected) return await hasManagedCompetition(tx) ? { reusable:true,demo:true,active:false } : undefined;
+    if (!["ACTIVE","PAUSED"].includes(selected.status)) return { reusable:true,demo:true,active:false };
     const { event,weeks } = await schedule(tx,true,selected.id);
     if (!event) return { reusable:true,demo:true,active:false };
     const sponsors = await tx.$queryRaw<{ id:string;name:string;link:string | null }[]>`
@@ -84,10 +85,9 @@ export async function publicOwnedCompetition(db: PrismaClient, now: number) {
       WHERE a.competition_id=${selected.id}::uuid AND a.publication_version=(
         SELECT max(version) FROM public.competition_final_publications WHERE competition_id=${selected.id}::uuid)
       ORDER BY a.position`;
-    const available = +event.startsAt<=now && now<+event.endsAt &&
-      weeks.filter((week) => week.roundStatus!=="CLOSED" && +week.opensAt<=now && now<+week.closesAt).length===1;
+    const entry = await openCompetitionEntry(tx,now);
     return { reusable:true,demo:true,active:true,id:selected.id,name:selected.name,startsAt:event.startsAt,endsAt:event.endsAt,
-      registrationOpen:available,winnerCount:event.winnerCount,giftHamper:selected.giftHamper,prizeSettings:prizes,prizes:[],
+      registrationOpen:Boolean(entry),activeRound:entry?.number,status:selected.status==="PAUSED" ? "PAUSED" : now>=+event.endsAt ? "ENDED" : "ACTIVE",winnerCount:event.winnerCount,giftHamper:selected.giftHamper,prizeSettings:prizes,prizes:[],
       sponsors:sponsors.map(({ id,name,link }) => ({ name,link,logo:"/api/event/winners?logo="+id })),
       weeks:weeks.map(({ week,opensAt,closesAt,publishedAt,entries }) => ({ week,opensAt,closesAt,publishedAt,entries:entries ?? [] })),
       winners };
@@ -290,7 +290,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
     const data = await db.$transaction((tx) => finalRanking(tx,scored,scope(response)), { isolationLevel: "RepeatableRead" });
     const actor = staff(response);
     const effectiveDeadline = data.event?.accessUntil?.getTime() ?? deadline;
-    const isActive = (!scope(response) || data.event?.status === "ACTIVE") && (effectiveDeadline === undefined || now() < effectiveDeadline);
+    const isActive = (!scope(response) || ["ACTIVE","PAUSED"].includes(data.event?.status ?? "")) && (effectiveDeadline === undefined || now() < effectiveDeadline);
     const assigned = actor.role === "JUDGE" ? await db.judgingAssignment.findMany({ where: { judgeId: actor.id }, select: { roundId: true } }) : undefined;
     const weeks = assigned ? data.weeks.filter((week) => assigned.some(({ roundId }) => roundId === week.id)) : data.weeks;
     const publication = actor.role === "ADMIN" ? await finalReview(db,scope(response)) : undefined;
@@ -322,7 +322,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         ...row, name: names.find(({ publicId }) => publicId === row.participantId)?.name,
       })) : [], publication,
       canAssign: isActive && data.complete && Boolean(data.event && now() >= +(scored ? data.event.finalOpensAt : data.event.finalClosesAt)),
-      canPublishFinal: isActive && Boolean(policy?.publish && data.event && now() >= +data.event.resultsAt && now() < +data.event.endsAt),
+      canPublishFinal: isActive && Boolean(policy?.publish && data.event && now() >= +data.event.resultsAt && (owned || now() < +data.event.endsAt)),
       published: actor.role === "ADMIN" ? (await publishedFinal(db,scope(response)))?.winners ?? [] : undefined });
   });
   router.get("/workflow/entry/:reference", async (request, response) => {
@@ -347,7 +347,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       return response.json({ rubric, status: score?.finalized ? "Scored" : score ? "Draft Score" : "Pending Review",
         correction:correction && (actor.role === "ADMIN" || correction.judgeId === actor.id) ?
           { ...correction,total:correction.total.div(10).toNumber() } : undefined,
-        canScore: actor.role === "JUDGE" && await active() && Boolean(week && event && now() >= +event.startsAt && now() < +event.endsAt),
+        canScore: actor.role === "JUDGE" && await active() && Boolean(week && event && now() >= +event.startsAt && (owned || now() < +event.endsAt)),
         score: actor.role === "JUDGE" && judge === actor.id ? scoreForDisplay(score) : undefined,
         scores: actor.role === "ADMIN" && score ? [scoreForDisplay(score)] : [],
         history: history.map((item) => ({ ...item,total:item.total.div(10).toNumber() })) });
@@ -386,10 +386,10 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       if (!judge.length) contestError(401, "AUTH_REQUIRED");
       const { event, weeks, complete, entries } = await pool(tx,scored,scope(response));
       const week = weeks.find(({ id }) => id === entry.roundId);
-      if (!event || !week || scope(response) && event.status !== "ACTIVE") contestError(409, "WORKFLOW_NOT_CONFIGURED");
+      if (!event || !week || owned && !["ACTIVE","PAUSED"].includes(event.status ?? "")) contestError(409, "WORKFLOW_NOT_CONFIGURED");
       const action = request.body?.action;
       if (scored) {
-        if (action !== "score" || now() < +event.startsAt || now() >= +event.endsAt) contestError(409,"WEEKLY_JUDGING_CLOSED");
+        if (action !== "score" || now() < +event.startsAt || !owned && now() >= +event.endsAt) contestError(409,"WEEKLY_JUDGING_CLOSED");
         const input = scoreInput(request.body);
         if (!input) contestError(422,"INVALID_SCORE");
         const current = await currentWeeklyScore(tx,entry.id,actor.id);
@@ -457,7 +457,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const id = scope(response);
       const entry = await entryFor(tx,request.params.reference,id);
       const { event } = await schedule(tx,true,id);
-      if (!entry || event?.status !== "ACTIVE" || now()>=+event.endsAt || !(await active(tx))) contestError(404,"NOT_FOUND");
+      if (!entry || !event || !["ACTIVE","PAUSED"].includes(event.status ?? "") || !(await active(tx))) contestError(404,"NOT_FOUND");
       const [correction] = await tx.$queryRaw<{ judgeId:string;version:number;marks:Prisma.JsonValue;total:Prisma.Decimal;comments:string;reason:string }[]>`
         SELECT judge_id AS "judgeId",base_version AS version,marks,total,comments,reason FROM public.competition_score_corrections
         WHERE submission_id=${entry.id}::uuid AND approved_at IS NULL FOR UPDATE`;
@@ -509,7 +509,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       if (!(await active(tx))) contestError(403, "DEMO_ENDED");
       const { event, weeks } = await schedule(tx,scored,scope(response));
       const week = weeks.find((item) => String(item.week) === request.params.week);
-      if (!event || !week || scope(response) && event.status !== "ACTIVE") contestError(404,"NOT_FOUND");
+      if (!event || !week || owned && !["ACTIVE","PAUSED"].includes(event.status ?? "")) contestError(404,"NOT_FOUND");
       if (scored) {
         if (!["select","approve","publish"].includes(request.params.action)) contestError(404,"NOT_FOUND");
         const published = request.params.action === "publish";
@@ -568,12 +568,12 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       if ((current?.version ?? 0) !== version || current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
       const final = await finalRanking(tx,scored,scope(response));
       const slots = prizeSlots(final.event?.winnerCount ?? defaultWinnerCount,final.ranking.length,scored) ?? 0;
-      if (!final.event || scope(response) && final.event.status !== "ACTIVE" || !final.complete || final.pending || !slots || final.ranking.length < slots ||
+      if (!final.event || owned && !["ACTIVE","PAUSED"].includes(final.event.status ?? "") || !final.complete || final.pending || !slots || final.ranking.length < slots ||
           now() < +(scored ? final.event.finalOpensAt : final.event.finalClosesAt)) contestError(409,"RESULT_NOT_READY");
       const note = action === "save" ? resolution : current?.resolution;
       if (typeof note !== "string" || note.length > 1000 || note.includes("\0")) contestError(422,"INVALID_REVIEW");
       if (action === "approve" && current?.state !== "DRAFT" || action === "publish" &&
-          (!policy?.publish || current?.state !== "APPROVED" || now() < +final.event.resultsAt || now() >= +final.event.endsAt)) contestError(409,"RESULT_NOT_READY");
+          (!policy?.publish || current?.state !== "APPROVED" || now() < +final.event.resultsAt || !owned && now() >= +final.event.endsAt)) contestError(409,"RESULT_NOT_READY");
       const winners = checkedSelection(action === "save" ? entryIds : current?.winners.map(({ submissionId }) => submissionId), final.ranking, slots, note);
       const state = action === "save" ? "DRAFT" : action === "approve" ? "APPROVED" : "PUBLISHED";
       const competitionId = scope(response);

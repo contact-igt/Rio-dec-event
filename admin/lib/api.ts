@@ -29,8 +29,21 @@ export class AdminError extends Error {
   constructor(readonly status: number, readonly code?: string, readonly fields?: Record<string,string>) { super("Admin request failed"); }
 }
 
+export const competitionSelectionKey = "rio-admin-view-competition";
+
+export function selectedCompetition() {
+  return typeof window === "undefined" ? null : window.localStorage.getItem(competitionSelectionKey);
+}
+
+export function adminAsset(path:string, competitionId:string | null = selectedCompetition()) {
+  return "/api/admin"+path+(competitionId ? (path.includes("?") ? "&" : "?")+"viewCompetition="+encodeURIComponent(competitionId) : "");
+}
+
 export async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch("/api/admin" + path, { cache: "no-store", ...init });
+  const headers = new Headers(init.headers);
+  const selection = selectedCompetition();
+  if (selection) headers.set("X-RIO-View-Competition",selection);
+  const response = await fetch("/api/admin" + path, { cache:"no-store",...init,headers });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new AdminError(response.status, typeof error?.code === "string" ? error.code : undefined,

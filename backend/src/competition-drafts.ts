@@ -57,7 +57,7 @@ async function byId(db: Prisma.TransactionClient, id: string) {
   const [draft] = await db.$queryRaw<Competition[]>`
     SELECT id, name, status, starts_at AS "startsAt", ends_at AS "endsAt", final_opens_at AS "finalOpensAt",
       final_closes_at AS "finalClosesAt", results_at AS "resultsAt", winner_count AS "winnerCount", gift_hamper AS "giftHamper", revision
-    FROM public.competitions WHERE id=${id}::uuid`;
+    FROM public.competitions WHERE id=${id}::uuid AND deleted_at IS NULL`;
   if (!draft) return;
   const weeks = await db.$queryRaw<Week[]>`
     SELECT number AS week, opens_at AS "opensAt", closes_at AS "closesAt", publish_after AS "publishAfter", shortlist_limit AS "limit"
@@ -77,7 +77,10 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
   });
   router.get("/competitions", async (_request, response) => {
     const rows = await db.$queryRaw<Pick<Competition, "id" | "name" | "status" | "startsAt" | "endsAt" | "revision">[]>`
-      SELECT id, name, status, starts_at AS "startsAt", ends_at AS "endsAt",revision FROM public.competitions
+      SELECT id,name,CASE WHEN status IN ('ACTIVE','PAUSED') AND ends_at<=${new Date(now())} THEN 'ENDED' ELSE status END AS status,
+        starts_at AS "startsAt", ends_at AS "endsAt",revision,
+        (SELECT count(*)::int FROM public.competition_round_settings r WHERE r.competition_id=c.id) AS "roundCount"
+      FROM public.competitions c WHERE deleted_at IS NULL
       ORDER BY created_at DESC, id`;
     const legacy = operations ? (await db.$queryRaw<{ id:string;name:string;status:string;startsAt:Date;endsAt:Date;revision:number }[]>`
       SELECT 'legacy' AS id,'Previous Sydney demo' AS name,'ARCHIVED' AS status,starts_at AS "startsAt",ends_at AS "endsAt",0 AS revision
@@ -92,18 +95,23 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
   const body = json({ limit: "128kb", inflate: false });
   if (operations) router.post("/competitions/:id/lifecycle",body,async (request,response) => {
     const id = request.params.id;
-    const { action,revision,judgeId,replaceLegacy } = request.body ?? {};
-    if (!competitionIdPattern.test(id) || !["activate","complete","archive"].includes(action) ||
+    const { action,revision,judgeId,replaceLegacy,confirmName } = request.body ?? {};
+    if (!competitionIdPattern.test(id) || !["activate","pause","resume","complete","archive","delete"].includes(action) ||
         !Number.isSafeInteger(revision) || revision < 1) return response.status(422).json({ code:"INVALID_LIFECYCLE" });
     const outcome = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-client-workflow',0))::text`;
       const current = await byId(tx,id);
       if (!current) return "COMPETITION_NOT_FOUND";
       if (current.revision !== revision) return "COMPETITION_CHANGED";
+      if (action === "delete") {
+        if (["ACTIVE","PAUSED"].includes(current.status) || confirmName !== current.name) return "COMPETITION_NOT_READY";
+        await tx.$executeRaw`UPDATE public.competitions SET deleted_at=now(),updated_at=now(),revision=revision+1 WHERE id=${id}::uuid`;
+        return { id,status:"DELETED",revision:revision+1 };
+      }
       if (action === "activate") {
         if (current.status !== "DRAFT" || now() >= +current.endsAt || !current.weeks.length) return "COMPETITION_NOT_READY";
         const [state] = await tx.$queryRaw<{ blocked:boolean;legacyOpen:boolean }[]>`SELECT
-          EXISTS(SELECT FROM public.competitions WHERE status='ACTIVE') OR EXISTS(SELECT FROM public.submissions WHERE status='RESERVED') AS blocked,
+          EXISTS(SELECT FROM public.competitions WHERE status IN ('ACTIVE','PAUSED')) OR EXISTS(SELECT FROM public.submissions WHERE status='RESERVED') AS blocked,
           NOT EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT')
             AND EXISTS(SELECT FROM public.competition_workflow WHERE id AND ends_at>${new Date(now())}) AS "legacyOpen"`;
         if (state.blocked || state.legacyOpen && replaceLegacy !== true) return "ACTIVE_COMPETITION_EXISTS";
@@ -118,12 +126,19 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
           await tx.judgingWeek.create({ data:{ roundId:round },select:{ roundId:true } });
           await tx.judgingAssignment.create({ data:{ roundId:round,judgeId },select:{ roundId:true } });
         }
+      } else if (action === "pause" || action === "resume") {
+        if (current.status !== (action==="pause" ? "ACTIVE" : "PAUSED") || now()>=+current.endsAt) return "COMPETITION_NOT_READY";
       } else if (action === "complete") {
-        if (current.status !== "ACTIVE" || now() < +current.endsAt ||
+        if (!["ACTIVE","PAUSED"].includes(current.status) || now() < +current.endsAt ||
           (await tx.$queryRaw<{ pending:boolean }[]>`SELECT EXISTS(SELECT FROM public.submissions
-            WHERE competition_id=${id}::uuid AND status='RESERVED') AS pending`)[0]?.pending) return "COMPETITION_NOT_READY";
+            WHERE competition_id=${id}::uuid AND status='RESERVED')
+            OR EXISTS(SELECT FROM public.rounds r WHERE r.competition_id=${id}::uuid AND NOT EXISTS(
+              SELECT FROM public.scored_shortlist_versions v WHERE v.round_id=r.id AND v.state='PUBLISHED'))
+            OR EXISTS(SELECT FROM public.rounds r JOIN public.scored_shortlist_versions v ON v.round_id=r.id
+              WHERE r.competition_id=${id}::uuid AND v.state='PUBLISHED' AND jsonb_array_length(v.entries)>0)
+              AND NOT EXISTS(SELECT FROM public.competition_final_publications WHERE competition_id=${id}::uuid) AS pending`)[0]?.pending) return "COMPETITION_NOT_READY";
       } else if (current.status !== "COMPLETED") return "COMPETITION_NOT_READY";
-      const status = action === "activate" ? "ACTIVE" : action === "complete" ? "COMPLETED" : "ARCHIVED";
+      const status = action === "activate" || action === "resume" ? "ACTIVE" : action==="pause" ? "PAUSED" : action === "complete" ? "COMPLETED" : "ARCHIVED";
       await tx.$executeRaw`UPDATE public.competitions SET status=${status},revision=revision+1,updated_at=now() WHERE id=${id}::uuid`;
       return { id,status,revision:revision+1 };
     }, { timeout:15000 });
@@ -146,11 +161,11 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
         if (operations) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-client-workflow',0))::text`;
         if (existingId) {
           const [existing] = await tx.$queryRaw<Pick<Competition, "status" | "revision">[]>`
-            SELECT status, revision FROM public.competitions WHERE id=${id}::uuid FOR UPDATE`;
+            SELECT status, revision FROM public.competitions WHERE id=${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
           if (!existing) return "COMPETITION_NOT_FOUND";
-          if (existing.status !== "DRAFT" && !(operations && existing.status === "ACTIVE")) return "COMPETITION_READ_ONLY";
+          if (existing.status !== "DRAFT" && !(operations && ["ACTIVE","PAUSED"].includes(existing.status))) return "COMPETITION_READ_ONLY";
           if (existing.revision !== revision) return "COMPETITION_CHANGED";
-          if (existing.status === "ACTIVE") {
+          if (existing.status !== "DRAFT") {
             const active = await byId(tx,id);
             if (!active || active.weeks.length !== draft.weeks.length) return "ROUNDS_SETUP_REQUIRED";
             const [state] = await tx.$queryRaw<{ reserved:boolean; approved:boolean }[]>`SELECT

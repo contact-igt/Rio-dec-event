@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { AdminError, adminRequest, dateTime, type Round } from "../lib/api";
+import { AdminError, adminAsset, adminRequest, dateTime, type Round } from "../lib/api";
 import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { Modal, PageHeading } from "./ui";
 import { ScoreForm, type Criterion, type Score } from "./judging-score";
@@ -239,9 +239,9 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
     winners: "Final winners", judge: "Final Judging" };
   const combined = data?.scored && view === "winners";
   return <>
-    <PageHeading title={titles[view]}>Temporary demo competition</PageHeading>
+    <PageHeading title={titles[view]}>Manage competition progress</PageHeading>
     {!data ? <DataState error={error} retry={refresh} /> : <>
-      {!data.event && <p className="panel inset">The demo schedule has not been configured.</p>}
+      {!data.event && <p className="panel inset">The competition schedule has not been configured.</p>}
       {view === "schedule" && data.event && <section className="panel inset">
         <div className="section-header"><h2>Competition overview</h2>
           {!editing && <button type="button" className="button button--secondary" disabled={data.canEditSchedule === false}
@@ -256,7 +256,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
           <div><dt>Configured final prizes</dt><dd>{winnerLimit}</dd></div>
           {data.deadline && <div><dt>Demo access ends (IST)</dt><dd>{dateTime(data.deadline)}</dd></div>}
         </dl>
-        {data.canEditSchedule === false && <p>The demo editing window has ended.</p>}
+        {data.canEditSchedule === false && <p>Schedule editing is closed.</p>}
       </section>}
       {["dashboard","schedule"].includes(view) && <div className="round-grid">
         {data.weeks.map((week) => <section className="panel inset" key={week.week}>
@@ -280,12 +280,12 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
         <ScoredShortlist key={activeWeek} week={activeWeek} />
       </>}
       {view === "schedule" && (editing || !data.event) && <form className="panel inset form-stack schedule-editor" noValidate onSubmit={saveSchedule}>
-        <h2>Configure demo schedule</h2>
+        <h2>Configure competition schedule</h2>
         <fieldset className="form-grid"><legend>Competition settings</legend>{scheduleFields.slice(0,2).map(([key, label]) => scheduleInput(key,label,data.event?.[key]))}
           {data.deadline && scheduleInput("accessUntil","Demo access deadline",data.deadline)}
           {scheduleInput("winnerCount","Number of final prizes",winnerLimit,true)}
         </fieldset>
-        {data.scored && <p>Judges can review assigned entries after submissions close, until demo access ends.</p>}
+        {data.scored && <p>Judges can review assigned entries after submissions close.</p>}
         {scheduleWeeks.map(({ week, opensAt, closesAt, publishAfter, limit }) => <fieldset className="form-grid" key={week}>
           <legend>Week {week}</legend>
           {scheduleInput(`opens-${week}`,"Submissions open",opensAt)}
@@ -344,7 +344,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
       {view === "winners" && <section className="panel inset">
         {(data.published ?? []).map((entry, index) => <p key={entry.participantId}>
           {names[index] ?? `Prize ${index+1}`} · {entry.submissionId} · <a className="text-link"
-            href={`/api/admin/workflow/final/certificate/${index + 1}`}>Download published certificate</a></p>)}
+            href={adminAsset(`/workflow/final/certificate/${index + 1}`)}>Download published certificate</a></p>)}
         {current?.state !== "PUBLISHED" && (!slots || data.ranking.length < slots || data.pendingFinal || data.scored && !data.canAssign ?
           <p>{data.weeks.some((week) => !week.publishedAt) ? `Awaiting shortlist publication for ${data.weeks.filter((week) => !week.publishedAt).map((week) => `Week ${week.week}`).join(", ")}.` :
             !data.canAssign && data.scored ? "Winner assignment opens during the configured final review window." : "No eligible final ranking is available."}</p> :

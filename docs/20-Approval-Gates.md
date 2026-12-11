@@ -171,3 +171,7 @@ The user approved the local ranking, winner approval and publication workflow, o
 ## 2026-12-07 — Final pre-deployment refinements
 
 The user approved local implementation and a local feature branch commit. Hosted writes, public registration activation, live publication and Git push remain outside the current authorization. Vercel automatic deployment settings stay in place.
+
+## 2026-12-11 — Client handover corrections
+
+The user approved final corrections, isolated demo deployment after successful verification and necessary non-destructive demo changes. The cutover remains gated on a fresh RDS recovery point and protected baseline. Official scheduling, activation, destructive cleanup and any IAM expansion remain separately gated. Preserve the current service boundary and official registration lock.

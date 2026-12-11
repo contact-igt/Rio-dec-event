@@ -65,3 +65,7 @@ Ingress and certificate renewal now pass. App paths intentionally return 404 at 
 ## 2026-12-07 -- Event rollout blocked on authorized EC2 access
 
 SSH to the existing instance timed out. A fresh RDS recovery point, read-only database counts and separately authorized migration credential entry are still required before the backend rollout. Both Vercel projects track the feature branch, so the verified commit remains unpushed until the backend is compatible. Final certificate design and localized text, public winner names/photos and client competition settings are still pending.
+
+## 2026-12-11 — Handover limits
+
+The current hosted website is demo-only and retains the existing deadline. The final official dates, production profile and public launch are pending separate approval. The original participant-specific one-chance report was not reproduced on live data. The traced UI did restore the prior returning code automatically; the new code clears it and refreshes the context. Existing and newly normalized sponsor assets coexist until an Admin replaces an older logo. A permanent test-data purge remains pending exact-ID approval.

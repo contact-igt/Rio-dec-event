@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { prizes } from "./content";
 
 type Updates = { competitionId?: string; registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
@@ -99,9 +100,10 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
         <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
           <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
         <div className="field full"><label htmlFor="updates-code">Private returning code</label>
-          <input id="updates-code" name="returningCode" type="password" autoComplete="off" required maxLength={84} /></div>
+          <input id="updates-code" name="returningCode" type="password" autoComplete="new-password" required maxLength={84} /></div>
         <button type="submit" className="button" disabled={busy}>Check updates</button>
       </form>}
+      {!credentials && <ReturningCodeRecovery />}
       {busy && <p className="form-status" role="status">Checking participant updates…</p>}
       {error && <p className="form-status" role="alert">{error}</p>}
       {updates && <div className="form-status" role="status">

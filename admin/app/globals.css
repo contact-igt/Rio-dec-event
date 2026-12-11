@@ -57,6 +57,8 @@ a, button, input, textarea, select, summary { outline-offset: 3px; }
 .shell-content { min-width: 0; min-height: 100vh; background: var(--background); }
 .topbar { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 12px; padding-inline: clamp(15px, 2.5vw, 38px); border-bottom: 1px solid var(--line); background: white; }
 .breadcrumb, .topbar-side, .profile-link { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.competition-selector { min-width: 0; }
+.competition-selector select { width: 100%; max-width: clamp(125px, 25vw, 250px); min-height: 40px; text-overflow: ellipsis; }
 .breadcrumb { color: var(--muted); font-size: .79rem; }
 .breadcrumb strong { color: var(--dark); }
 .profile-link { gap: 8px; font-weight: 750; font-size: .78rem; }
