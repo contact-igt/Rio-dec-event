@@ -289,8 +289,6 @@ function RegistrationLayout({ introduction, children, credentials, participantId
   return <div className="closing-grid">
     <div className="closing-form">{children}</div>
     <div className="closing-story">
-      <span className="section-floral closing-floral" aria-hidden="true" />
-      <span className="section-floral closing-floral closing-floral-bottom" aria-hidden="true" />
       {introduction}
       <ParticipantUpdates key={credentials ? participantId ?? "verified" : "manual"} credentials={credentials} />
     </div>

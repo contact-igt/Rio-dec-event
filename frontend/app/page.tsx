@@ -5,9 +5,10 @@ import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
 import { FloatingContact } from "./floating-contact";
+import { CompetitionRules } from "./competition-rules";
 import {
-  branches, campaignName, competition, faqs, images, instagram, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
-  previousGallery, prizes, rules, socials, steps, weeks, type CampaignPhoto,
+  branches, campaignName, competition, faqs, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
+  previousGallery, prizes, socials, steps, weeks, type CampaignPhoto,
 } from "./content";
 
 function CampaignImage({ photo, variant = "" }: { photo: CampaignPhoto; variant?: string }) {
@@ -138,7 +139,6 @@ export default function Home() {
             <p className="shell demo-notice">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
           )}
           <section className="hero" aria-labelledby="hero-heading">
-            <span className="kolam-motif hero-motif" aria-hidden="true" />
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
@@ -165,7 +165,6 @@ export default function Home() {
           <div className="band">
             <div className="shell about-grid">
               <section className="about-story" id="about" aria-labelledby="about-heading">
-                <span className="section-floral about-floral" aria-hidden="true" />
                 <div className="prose">
                   <p className="eyebrow">About the Competition</p>
                   <h2 id="about-heading">Celebrating the Art of Margazhi</h2>
@@ -188,7 +187,6 @@ export default function Home() {
 
           <section className="band participation-band" id="participate" aria-labelledby="steps-heading">
             <div className="shell section-heading">
-              <span className="section-floral participation-floral" aria-hidden="true" />
               <h2 id="steps-heading">Four Simple Steps to Participate</h2>
               <ol className="steps">
                 {steps.map(([title, body], index) => (
@@ -228,7 +226,6 @@ export default function Home() {
           <section className="band schedule-band" aria-labelledby="schedule-heading">
             <div className="shell">
               <div className="schedule-section">
-                <span className="section-floral schedule-floral" aria-hidden="true" />
                 <div className="schedule-heading">
                   <div className="schedule-ornament"><Lotus /></div>
                   <h2 id="schedule-heading">Three Weeks of Creativity</h2>
@@ -256,19 +253,8 @@ export default function Home() {
 
           <div className="band rules-and-judging">
             <div className="shell competition-panels">
-              <section className="competition-panel rules-section" id="rules" aria-labelledby="rules-heading">
-                <span className="section-floral panel-floral" aria-hidden="true" />
-                <div className="competition-panel-heading"><LandingIcon name="checklist" />
-                  <div><h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
-                    <p className="rules-note">Detailed terms and prize collection instructions will be shared once available.</p></div>
-                </div>
-                <ul className="rules-list" role="list">
-                  {rules.map((rule) => <li key={rule}>{rule}</li>)}
-                  <li><span>Participants must follow <a className="text-button" href={instagram}>RIO&apos;s official Instagram page</a>.</span></li>
-                </ul>
-              </section>
+              <CompetitionRules headingIcon={<LandingIcon name="checklist" />} />
               <section className="competition-panel judging-section" aria-labelledby="judging-heading">
-                <span className="section-floral panel-floral" aria-hidden="true" />
                 <div className="competition-panel-heading"><LandingIcon name="prize" />
                   <div><h2 id="judging-heading">Judging Criteria</h2><p className="rules-note">Each criterion is scored out of 10.</p></div>
                 </div>

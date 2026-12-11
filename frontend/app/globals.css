@@ -126,17 +126,6 @@ h2 + p { margin-top: 12px; }
       curve to 100% 55% with 81% 28% / 92% 77%, line to 100% 100%, line to 0 100%, close);
   }
 }
-.kolam-motif {
-  position: absolute; width: 110px; aspect-ratio: 1; color: var(--blue);
-  border: 1px solid currentColor; border-radius: 44% 0; transform: rotate(45deg);
-  opacity: .13; pointer-events: none;
-}
-.kolam-motif::before, .kolam-motif::after {
-  content: ""; position: absolute; inset: 0; border: 1px solid currentColor; border-radius: inherit;
-}
-.kolam-motif::before { transform: rotate(90deg); }
-.kolam-motif::after { inset: 15%; transform: rotate(45deg); }
-.hero-motif { inset: 8% auto auto -70px; }
 .highlights {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-block: 21px 19px; width: 836px; border-radius: 13px;
@@ -212,11 +201,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .about-story h2 { max-width: 19ch; }
 .about-photo { width: min(100%, 390px); justify-self: center; }
 .about-photo img { aspect-ratio: auto; height: auto; object-fit: contain; border-radius: var(--radius); }
-.section-floral {
-  position: absolute; z-index: -1; pointer-events: none; aspect-ratio: 1; width: clamp(92px, 15vw, 210px);
-  mask: url("/images/kolam-floral-motif.svg") center / contain no-repeat;
-}
-.about-floral { inset: -18px -18px auto auto; background: #bca0e2; opacity: .54; transform: translateY(-12%); }
 .about-grid h2, .guide-section h2, .rules-section h2, .prize-section h2, .winners-section h2 {
   font-size: clamp(1.62rem, 2.5vw, 2.2rem);
 }
@@ -241,7 +225,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   align-items: center; gap: 20px; width: calc(100% - 2 * var(--gutter)); max-width: calc(1440px - 2 * var(--gutter));
   border-radius: 24px; padding: clamp(16px, 2.7vw, 34px); background: #eee7f8;
 }
-.participation-floral { inset: auto auto 0 0; translate: -32% 39%; rotate: 18deg; background: #a985d9; opacity: .3; }
 .section-heading h2 { grid-column: 1; }
 .section-heading .button { grid-area: 1 / 2; justify-self: end; }
 .steps { grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 22px); }
@@ -294,7 +277,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 }
 .schedule-heading { text-align: center; margin-bottom: clamp(16px, 2vw, 25px); }
 .schedule-heading p { font-size: .91rem; }
-.schedule-floral { inset: -25px -18px auto auto; background: #bca0e2; opacity: .25; }
 .schedule-ornament { color: #965577; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; }
 .schedule-ornament::before, .schedule-ornament::after { content: ""; width: min(12%, 46px); height: 1px; background: currentColor; }
 .schedule-ornament svg { width: 35px; }
@@ -333,17 +315,34 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .schedule-photo { grid-area: photo; justify-self: center; width: min(100%, 375px); }
 .schedule-photo img { height: auto; object-fit: contain; }
 .landing .rules-and-judging { padding-block-start: clamp(12px, 2vw, 26px); }
-.competition-panels { display: grid; align-items: start; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: clamp(14px, 2.4vw, 28px); }
+.competition-panels { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: clamp(14px, 2.4vw, 28px); }
 .competition-panel { border: 1px solid var(--warm-line); }
 .competition-panel.rules-section { background: #f4eef9; border-color: #e7dcf0; }
 .judging-section { background: #fbf1e8; }
 .competition-panel h2 { font-size: clamp(1.62rem, 2.5vw, 2.2rem); }
-.panel-floral { inset: -29px -23px auto auto; width: clamp(95px, 13vw, 160px); background: #bca0e2; opacity: .25; }
-.judging-section .panel-floral { background: #d59ba9; }
 .competition-panel-heading { display: flex; gap: clamp(9px, 1.2vw, 15px); align-items: flex-start; }
 .competition-panel-heading > .landing-icon { width: 33px; height: 33px; flex: none; }
 .judging-section .competition-panel-heading > .landing-icon { color: #9e622c; }
 .competition-panel .rules-list li { background: rgb(255 255 255 / .72); }
+.rules-open { display: flex; width: fit-content; max-width: 100%; margin: 12px auto 0; }
+@media (min-width: 781px) {
+  .competition-panel.rules-section { contain: size; display: flex; flex-direction: column; }
+  .rules-preview { flex: 1 1 auto; min-height: 0; overflow: clip; }
+  .rules-preview [data-fits="false"] { visibility: hidden; }
+}
+.rules-dialog {
+  position: fixed; inset: 0; margin: auto; width: min(42rem, calc(100% - 24px)); max-height: calc(100dvh - 24px);
+  padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white);
+}
+.rules-dialog::backdrop { background: rgb(26 25 51 / .58); }
+.rules-dialog-layout { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
+.rules-dialog-header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 12px; padding: 14px; border-bottom: 1px solid var(--line);
+}
+.rules-dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px; }
+.rules-dialog-body .rules-list { margin-top: 0; }
+.rules-dialog-body:focus-visible { outline-offset: -3px; }
 .criterion-list { display: grid; gap: 7px; margin-top: 14px; }
 .criterion-list li {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start;
@@ -421,8 +420,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .closing-highlights li { display: flex; align-items: center; gap: 10px; padding-block: 5px; }
 .closing-highlights .landing-icon { flex: none; width: 22px; height: 22px; color: var(--rose); }
 .closing-story { position: relative; isolation: isolate; grid-area: 1 / 1; min-width: 0; }
-.closing-floral { inset: 0 0 auto auto; width: clamp(80px, 10vw, 140px); background: #dec7f5; opacity: .28; }
-.closing-floral-bottom { inset: auto auto 0 0; opacity: .18; }
 .closing-form { grid-area: 1 / 2; min-width: 0; }
 .closing-form .registration { border-color: var(--warm-line); }
 .closing-story .updates-panel { margin-top: 22px; padding-top: 19px; border-top: 1px solid #777b9e; }
@@ -490,6 +487,7 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
     grid-template-areas: "weeks" "photo" "information";
   }
   .competition-panels { grid-template-columns: minmax(0, 1fr); }
+  .rules-preview [data-mobile-extra="true"] { display: none; }
   .schedule-information { grid-template-columns: minmax(0, 1fr); }
   .schedule-photo { width: min(100%, 345px); }
   .closing-form { grid-area: 1 / 1; }
@@ -500,7 +498,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   .hero-art img { aspect-ratio: 2.05; height: auto; object-position: 55% 68%; }
   .hero-art::after { background: linear-gradient(180deg, var(--hero-wash), transparent 24%); }
   .hero-wave { z-index: 1; }
-  .hero-motif { inset-block-start: 5%; }
   .hero-story { display: flex; flex-direction: column; align-items: flex-start; max-width: none; }
   .hero-art { order: 1; align-self: stretch; margin-block-start: 14px; }
   .hero h1 { max-width: 16ch; }
@@ -512,7 +509,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   .step-artwork { width: 100%; }
   .about-story { grid-template-columns: minmax(0, 1fr); }
   .about-photo { width: min(100%, 365px); justify-self: start; }
-  .about-floral { width: clamp(85px, 22vw, 145px); inset: 0 0 auto auto; }
   .footer-grid { grid-template-columns: 1fr 1fr; }
   .footer-grid > div:nth-child(3) { grid-column: 1 / -1; }
 }
