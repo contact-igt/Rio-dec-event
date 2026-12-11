@@ -9,6 +9,12 @@ type Updates = { registered: boolean; submissions: number; weeks: { week: number
   final?: { published: boolean; place: number; certificate: boolean } };
 
 type Credentials = { whatsapp: string; returningCode: string };
+const benefits = [
+  ["Check your shortlist status", "See whether your Kolam is shortlisted each week.", "M8 5H5v16h14V5h-3M8 3h8v5H8zM8 14l3 3 5-6"],
+  ["Check final winner status", "See whether you received a published final prize.", "M8 4h8v6a4 4 0 0 1-8 0Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8"],
+  ["View your results", "View the published results for your entries.", "M4 20h16M6 17v-5h3v5m2 0V8h3v9m2 0V4h3v13"],
+  ["Download your certificate", "Available to published final winners.", "M7 3h10v11H7zM9 14l-2 6 5-2 5 2-2-6M10 7h4m-4 3h4"],
+] as const;
 
 function fetchUpdates(credentials: Credentials, week?: number | "FINAL", signal?: AbortSignal) {
   return fetch(`/api/private-test/${week ? "certificate" : "updates"}`, {
@@ -77,34 +83,45 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
     event.preventDefault();
     void request();
   }
-  return <details className="registration participant-updates" open={credentials ? true : undefined}>
-    <summary>Participant updates and certificates</summary>
-    {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}>Check updates</button> :
-    <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
-      <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
-        <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
-      <div className="field full"><label htmlFor="updates-code">Private returning code</label>
-        <input id="updates-code" name="returningCode" type="password" autoComplete="off" required maxLength={84} /></div>
-      <button type="submit" className="button" disabled={busy}>Check updates</button>
-    </form>}
-    {busy && <p className="form-status" role="status">Checking participant updates…</p>}
-    {error && <p className="form-status" role="alert">{error}</p>}
-    {updates && <div className="form-status" role="status">
-      <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
-      {updates.entries && <ul>{updates.entries.map(({ week,submissionId,status,underReview }) => <li key={submissionId}>
-        Week {week} · {submissionId} · Submission received · {status === "PENDING" ? (underReview ? "Under review · results pending publication" : "Results pending publication") :
-          status === "SHORTLISTED" ? "Shortlisted" : "Not shortlisted"}
-      </li>)}</ul>}
-      {updates.shortlisted && <ul>{updates.shortlisted.map(({ week, published, entries }) => <li key={week}>Week {week}: {
-        !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
-      }</li>)}</ul>}
-      {updates.final && <p>{
-        !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."
-      } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}>Download final certificate</button>}</p>}
-      {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
-        Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}
-        {certificate && <> Certificate available. <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download certificate</button></>}
-      </li>)}</ul> : !updates.final && <p>Weekly results and certificates will appear here when available.</p>}
-    </div>}
-  </details>;
+  return <section className="updates-panel" aria-labelledby="updates-heading">
+    <h2 id="updates-heading">Participant Updates &amp; Certificates</h2>
+    <ul className="updates-benefits" role="list">
+      {benefits.map(([label,description,path]) => <li key={label}>
+        <svg className="landing-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
+        <div><strong>{label}</strong><p>{description}</p></div>
+      </li>)}
+    </ul>
+    <details className="participant-updates" open={credentials ? true : undefined}>
+      <summary>Access Participant Updates &amp; Certificates</summary>
+      <div className="registration updates-lookup">
+      {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}>Check updates</button> :
+      <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
+        <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
+          <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
+        <div className="field full"><label htmlFor="updates-code">Private returning code</label>
+          <input id="updates-code" name="returningCode" type="password" autoComplete="off" required maxLength={84} /></div>
+        <button type="submit" className="button" disabled={busy}>Check updates</button>
+      </form>}
+      {busy && <p className="form-status" role="status">Checking participant updates…</p>}
+      {error && <p className="form-status" role="alert">{error}</p>}
+      {updates && <div className="form-status" role="status">
+        <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
+        {updates.entries && <ul>{updates.entries.map(({ week,submissionId,status,underReview }) => <li key={submissionId}>
+          Week {week} · {submissionId} · Submission received · {status === "PENDING" ? (underReview ? "Under review · results pending publication" : "Results pending publication") :
+            status === "SHORTLISTED" ? "Shortlisted" : "Not shortlisted"}
+        </li>)}</ul>}
+        {updates.shortlisted && <ul>{updates.shortlisted.map(({ week, published, entries }) => <li key={week}>Week {week}: {
+          !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
+        }</li>)}</ul>}
+        {updates.final && <p>{
+          !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."
+        } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}>Download final certificate</button>}</p>}
+        {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
+          Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}
+          {certificate && <> Certificate available. <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download certificate</button></>}
+        </li>)}</ul> : !updates.final && <p>Weekly results and certificates will appear here when available.</p>}
+      </div>}
+      </div>
+    </details>
+  </section>;
 }

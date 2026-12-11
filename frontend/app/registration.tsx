@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { competition, instagram, legalLinks, photoGuidelines, registrationFields } from "./content";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
@@ -280,7 +280,24 @@ async function checkSelectedPhotos(main: File | undefined, person: File, signal:
   return result?.code === "PERSON_NOT_DETECTED" ? "No person detected. Please upload a photo of yourself with your Kolam." : checkRetry;
 }
 
-export function Registration({ id }: { id: "registration" }) {
+function RegistrationLayout({ introduction, children, credentials, participantId }: {
+  introduction: ReactNode;
+  children: ReactNode;
+  credentials?: { whatsapp: string; returningCode: string };
+  participantId?: string;
+}) {
+  return <div className="closing-grid">
+    <div className="closing-form">{children}</div>
+    <div className="closing-story">
+      <span className="section-floral closing-floral" aria-hidden="true" />
+      <span className="section-floral closing-floral closing-floral-bottom" aria-hidden="true" />
+      {introduction}
+      <ParticipantUpdates key={credentials ? participantId ?? "verified" : "manual"} credentials={credentials} />
+    </div>
+  </div>;
+}
+
+export function Registration({ id, children }: { id: "registration"; children: ReactNode }) {
   const { returning, toggleMode, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
@@ -682,7 +699,7 @@ export function Registration({ id }: { id: "registration" }) {
 
   if (local && publicId) {
     return (
-      <section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
+      <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
         <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>Thank you for registering!</h2>
         <p>Your registration was successful. No competition entry was submitted.</p>
         <dl className="registration-reference">
@@ -690,13 +707,13 @@ export function Registration({ id }: { id: "registration" }) {
           <dd>{publicId}</dd>
         </dl>
         <p>Please keep your registration ID for future reference.</p>
-      </section>
+      </section></RegistrationLayout>
     );
   }
 
   if (privateSubmission && publicId && submissionId) {
     return (
-      <><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
+      <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
         <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Entry submitted successfully!" : "Thank you for registering!"}</h2>
         <p>Your entry has been submitted successfully.</p>
         <dl className="registration-reference">
@@ -726,15 +743,15 @@ export function Registration({ id }: { id: "registration" }) {
           uploadIdempotencyKeyRef.current = undefined;
           submissionLock.current = "idle";
         }}>Submit another entry</button>}
-      </section><ParticipantUpdates /></>
+      </section></RegistrationLayout>
     );
   }
 
   if (submitting) return (
-    <section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
+    <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
       <h2 id={headingId}>Submitting…</h2>
       <p role="status">{submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"}</p>
-    </section>
+    </section></RegistrationLayout>
   );
 
   const awaitingPhotoRetry = Boolean(privateSubmission && registeredParticipantId && !submissionId);
@@ -751,7 +768,9 @@ export function Registration({ id }: { id: "registration" }) {
       : "Submit Entry";
 
   return (
-    <><section className="registration" id={id} aria-labelledby={headingId}>
+    <RegistrationLayout introduction={children} participantId={verifiedMember?.publicId}
+      credentials={isReturning && lookupCode && verifiedMember?.registered ? { whatsapp: mobile, returningCode: lookupCode } : undefined}>
+    <section className="registration" id={id} aria-labelledby={headingId}>
       <h2 ref={heading} id={headingId} tabIndex={-1}>{isReturning ? "Submit Another Kolam" : "Register for the Competition"}</h2>
       <p className="preview-note" id={previewId}>{local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
@@ -853,7 +872,7 @@ export function Registration({ id }: { id: "registration" }) {
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
       }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>
-    </section><ParticipantUpdates key={isReturning && lookupCode && verifiedMember?.registered ? verifiedMember.publicId ?? "verified" : "manual"}
-      credentials={isReturning && lookupCode && verifiedMember?.registered ? { whatsapp:mobile, returningCode:lookupCode } : undefined} /></>
+    </section>
+    </RegistrationLayout>
   );
 }

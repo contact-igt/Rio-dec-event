@@ -35,7 +35,15 @@ function LandingIcon({ name }: { name: keyof typeof iconPaths }) {
   </svg>;
 }
 
-const stepIcons = ["register", "kolam", "upload", "prize"] as const;
+const stepArtwork = ["register", "kolam", "upload", "results"] as const;
+const aboutKolam = { src: "/images/kolam-about.webp", alt: "Pink and green floral Kolam with a lamp design at the centre", width: 1199, height: 1096 };
+const scheduleKolam = { src: "/images/kolam-schedule.webp", alt: "", width: 960, height: 960 };
+
+function Lotus() {
+  return <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <path d="M16 20C9 17 5 13 3 6c6 0 10 4 13 9 3-5 7-9 13-9-2 7-6 11-13 14Zm0 0C12 14 12 8 16 3c4 5 4 11 0 17Z" />
+  </svg>;
+}
 
 function Footer() {
   return (
@@ -120,13 +128,14 @@ export default function Home() {
           <div className="band">
             <div className="shell about-grid">
               <section className="about-story" id="about" aria-labelledby="about-heading">
+                <span className="section-floral about-floral" aria-hidden="true" />
                 <div className="prose">
                   <p className="eyebrow">About the Competition</p>
                   <h2 id="about-heading">Celebrating the Art of Margazhi</h2>
                   <p>Margazhi is a season that celebrates tradition, creativity and the beautiful art of Kolam. {competition.organizer} invites women to showcase their artistic talent through original handmade Kolam designs.</p>
                   <p>Through this three-week competition, participants can share their creativity and receive recognition for their artistic work.</p>
                 </div>
-                <figure className="about-photo"><CampaignImage photo={images.about} /></figure>
+                <figure className="about-photo"><CampaignImage photo={aboutKolam} /></figure>
               </section>
               <section className="eligibility" aria-labelledby="eligibility-heading">
                 <h2 id="eligibility-heading">Who Can Participate?</h2>
@@ -142,10 +151,14 @@ export default function Home() {
 
           <section className="band participation-band" id="participate" aria-labelledby="steps-heading">
             <div className="shell section-heading">
+              <span className="section-floral participation-floral" aria-hidden="true" />
               <h2 id="steps-heading">Four Simple Steps to Participate</h2>
               <ol className="steps">
                 {steps.map(([title, body], index) => (
-                  <li key={title}><LandingIcon name={stepIcons[index]} /><h3>{title}</h3><p>{body}</p></li>
+                  <li key={title}>
+                    <Image unoptimized className="step-artwork" src={`/images/step-${stepArtwork[index]}.webp`} alt="" width={240} height={240} />
+                    <div><h3>{title}</h3><p>{body}</p></div>
+                  </li>
                 ))}
               </ol>
               <RegisterLink />
@@ -179,11 +192,18 @@ export default function Home() {
             <div className="shell">
               <div className="schedule-grid">
                 <section className="schedule-section" aria-labelledby="schedule-heading">
-                  <h2 id="schedule-heading">Three Weeks of Creativity</h2>
-                  <p>Participate every week and stand a chance to be recognized for your creativity.</p>
-                  <ol className="schedule">{weeks.map((week) => <li key={week}>{week}</li>)}</ol>
-                  <p>Starts {competition.startDate}. Weekly shortlists qualify for combined final judging. Final winners will be announced at the end of the competition. Prize distribution is planned for Saturdays.</p>
-                  <p className="schedule-note">{competition.scheduleNote}</p>
+                  <div className="schedule-content">
+                    <div className="schedule-ornament"><Lotus /></div>
+                    <h2 id="schedule-heading">Three Weeks of Creativity</h2>
+                    <p>Participate every week and stand a chance to be recognized for your creativity.</p>
+                    <ol className="schedule">{weeks.map((week) => <li key={week}><LandingIcon name="calendar" /><span>{week}</span><Lotus /></li>)}</ol>
+                    <div className="schedule-information">
+                      <LandingIcon name="calendar" />
+                      <div><p><strong>Starts {competition.startDate}.</strong> Weekly shortlists qualify for combined final judging. Final winners will be announced at the end of the competition. Prize distribution is planned for Saturdays.</p>
+                        <p className="schedule-note">{competition.scheduleNote}</p></div>
+                    </div>
+                  </div>
+                  <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
                 </section>
                 <section className="rules-section" id="rules" aria-labelledby="rules-heading">
                   <h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
@@ -245,8 +265,8 @@ export default function Home() {
 
           <section className="band closing-band" aria-labelledby="cta-heading">
             <div className="shell">
-              <div className="closing-grid">
-                <div className="closing-story prose">
+              <Registration id="registration">
+                <div className="prose">
                   <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
                   <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
                   <ul className="closing-highlights" role="list">
@@ -256,8 +276,7 @@ export default function Home() {
                     <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
                 </div>
-                <div className="closing-form"><Registration id="registration" /></div>
-              </div>
+              </Registration>
             </div>
           </section>
         </main>
