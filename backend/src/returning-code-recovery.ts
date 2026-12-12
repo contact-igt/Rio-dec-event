@@ -23,7 +23,7 @@ function limiter(maximum: number, duration: number, capacity: number) {
   };
 }
 
-export function privateReturningCodes(db: PrismaClient, reusable = false) {
+export function privateReturningCodes(db: PrismaClient, reusable = false, official = false) {
   const router = Router();
   const allowNumber = limiter(3, 15 * 60_000, 1024);
   const allowTraffic = limiter(45, 60_000, 1);
@@ -39,6 +39,7 @@ export function privateReturningCodes(db: PrismaClient, reusable = false) {
           ${reusable ? Prisma.sql`LEFT JOIN public.competitions c ON c.id=p.competition_id` : Prisma.empty}
           WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL OR p.public_id=${reference ?? null}
             OR p.legacy_public_id=${reference ?? null})
+          ${official ? Prisma.sql`AND p.competition_id IS NOT NULL` : Prisma.empty}
           ${reusable ? Prisma.sql`AND (p.competition_id IS NULL OR c.status<>'DRAFT')
             ORDER BY (c.status IN ('ACTIVE','PAUSED')) DESC NULLS LAST,c.ends_at DESC NULLS LAST,p.id` : Prisma.sql`ORDER BY p.id`}
           LIMIT 1
@@ -56,7 +57,8 @@ export function privateReturningCodes(db: PrismaClient, reusable = false) {
     if (!phone || !isParticipantId(publicId) || typeof code !== "string" || code.length > 84) return response.sendStatus(401);
     const [participant] = await db.$queryRaw<{ replacement: Uint8Array | null }[]>`SELECT c.code_hash AS replacement
       FROM public.participants p LEFT JOIN public.returning_code_replacements c ON c.participant_id=p.id
-      WHERE p.whatsapp=${phone} AND (p.public_id=${publicId} OR p.legacy_public_id=${publicId})`;
+      WHERE p.whatsapp=${phone} AND (p.public_id=${publicId} OR p.legacy_public_id=${publicId})
+      ${official ? Prisma.sql`AND p.competition_id IS NOT NULL` : Prisma.empty}`;
     const valid = participant && (participant.replacement
       ? timingSafeEqual(Buffer.from(participant.replacement), hash(code)) : legacy === true);
     return response.sendStatus(valid ? 204 : 401);

@@ -8,7 +8,7 @@ import { shortSubmissionId } from "./submission-reference.js";
 import { competitionIdPattern } from "./competition-identity.js";
 
 export function participantResults(db: PrismaClient, indianMobiles: boolean, policy = eventPolicy(), demo = false, clientWorkflow = false,
-  weeklyScoring = false, reusable = false) {
+  weeklyScoring = false, reusable = false, official = false) {
   const router = Router();
   router.post(["/updates", "/certificate"], json({ limit: "1kb", inflate: false }), async (request, response) => {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
@@ -68,6 +68,7 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
       }, { isolationLevel:"RepeatableRead" });
       if (owned) return response.json(owned);
     }
+    if (official) return response.sendStatus(401);
     const participant = await db.participant.findFirst({ where: { whatsapp: phone, ...(reusable ? { competitionId:null } : {}),
       OR: [{ publicId: reference }, { legacyPublicId: reference }] },
       select: { id: true, publicId: true, name: true } });

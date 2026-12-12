@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import { normalizePrivateDemoMobile } from "./registration.js";
-import { isolatedDemoDeadline, readRdsFile } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile } from "./backend-config.js";
 import { isParticipantId, legacyParticipantId } from "./participant-id.js";
 import { boundedPhotoUpload } from "./bounded-photo-upload.js";
 
@@ -38,7 +38,7 @@ export type PrivateWebsiteAdapterConfig = {
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
   clientWorkflow?: boolean;
-  hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean };
+  hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean; official?: boolean };
 };
 
 type ParsedSubmissionForm = {
@@ -131,6 +131,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   let hosted: PrivateWebsiteAdapterConfig["hosted"];
   const returningKeyFile = environment.RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE;
   const demoDeadline = isolatedDemoDeadline(environment);
+  const official = officialCompetitionProfile(environment);
   if (gatewayOrigin !== undefined || gatewayTokenFile !== undefined || returningKeyFile !== undefined) {
     const origin = new URL(gatewayOrigin ?? "");
     const site = new URL(adapterOrigin);
@@ -148,13 +149,13 @@ export function resolvePrivateWebsiteAdapterConfiguration(
         Buffer.from(returningKey, "base64url").toString("base64url") !== returningKey || returningKey === operatorToken) {
       throw new Error("Invalid hosted registration credentials");
     }
-    hosted = { gatewayOrigin, token, returningKey, demoDeadline,
-      recovery: demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true" };
+    hosted = { gatewayOrigin, token, returningKey, demoDeadline,official,
+      recovery: official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true" };
   }
-  if (!hosted && demoDeadline !== undefined) throw new Error("Isolated demo requires the hosted adapter");
+  if (!hosted && (official || demoDeadline !== undefined)) throw new Error("Isolated demo requires the hosted adapter");
   if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
   const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
-  if (clientWorkflow && demoDeadline === undefined) throw new Error("Client workflow requires the isolated demo");
+  if (official && !clientWorkflow || clientWorkflow && demoDeadline === undefined && !official) throw new Error("Client workflow requires the isolated demo");
 
   return {
     host: "127.0.0.1",
@@ -395,8 +396,16 @@ export function createPrivateWebsiteAdapterApp(
   }
   const demoDeadline = hosted?.demoDeadline;
   const codeSecret = createHmac("sha256", hosted?.returningKey ?? config.operatorToken)
-    .update(demoDeadline === undefined ? "RIO fictional participant returning proof" : "RIO isolated client demo returning proof").digest();
+     .update(hosted?.official ? "RIO official participant returning proof" : demoDeadline === undefined ? "RIO fictional participant returning proof" : "RIO isolated client demo returning proof").digest();
   async function currentDemoDeadline() {
+    if (hosted?.official) {
+      try {
+        const response = await fetchImpl(`${config.upstreamBaseUrl}/api/official-profile`, {
+          headers:{ Authorization:`Bearer ${config.operatorToken}` },redirect:"error",signal:AbortSignal.timeout(3000),
+        });
+        return response.ok && (await readJsonSafe(response))?.official === true ? Infinity : undefined;
+      } catch { return undefined; }
+    }
     if (demoDeadline === undefined) return Infinity;
     if (!config.clientWorkflow && Date.now() >= demoDeadline) return demoDeadline;
     try {
@@ -531,7 +540,7 @@ export function createPrivateWebsiteAdapterApp(
     response.json({ enabled: true, ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
-      ...(demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
+      ...(hosted?.official ? { official:true } : demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
   });
 
   if (hosted?.recovery) app.post("/api/private-test/recovery", requireSameOrigin,
@@ -675,8 +684,8 @@ export function createPrivateWebsiteAdapterApp(
       if (upstream.status === 409) {
         if (payload?.code === "ROUND_CLOSED") return response.status(409).json(mapSubmissionError(409,payload.code));
         response.status(409).json({
-          code: demoDeadline !== undefined ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
-          message: demoDeadline !== undefined ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
+          code: (demoDeadline !== undefined || hosted?.official) ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
+          message: (demoDeadline !== undefined || hosted?.official) ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
             : config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
             : "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
         });

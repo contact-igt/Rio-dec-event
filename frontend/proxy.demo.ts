@@ -3,7 +3,9 @@ import { demoHeaders, hostedDemoAccess, registrationDemoConfig } from "./lib/dem
 
 export async function proxy(request: Request) {
   try {
-    const { denial } = await hostedDemoAccess(request, registrationDemoConfig());
+    const config = registrationDemoConfig();
+    if (config.official && request.headers.get("host")!==new URL(config.site).host) return new Response(null,{ status:404,headers:demoHeaders });
+    const denial = config.official ? undefined : (await hostedDemoAccess(request,config)).denial;
     if (denial) return denial;
     const response = NextResponse.next();
     for (const [name, value] of Object.entries(demoHeaders)) response.headers.set(name, value);

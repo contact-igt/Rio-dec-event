@@ -17,7 +17,7 @@ type PrivateRegistrationPolicy = {
   requireActiveWindow: RequestHandler;
   allowFixture: SyntheticFixtureCheck;
   clientWorkflow?: boolean;
-  scopedRegistration?: { db: PrismaClient; now: () => number; deadline(db:Prisma.TransactionClient): Promise<number> };
+  scopedRegistration?: { db: PrismaClient; official?: boolean; now: () => number; deadline(db:Prisma.TransactionClient): Promise<number> };
 };
 
 const textFields = {
@@ -147,7 +147,7 @@ export function registrationRouter(
           if (competitionId && roundId) {
             const current = await openCompetitionEntry(tx,scoped.now());
             if (!sameCompetitionRound(current,{ competitionId,id:roundId })) return;
-          } else if (await hasManagedCompetition(tx)) return;
+          } else if (scoped.official || await hasManagedCompetition(tx)) return;
           return tx.participant.create({ ...args,data:{ ...args.data,competitionId } });
         }) : await participants.create(args);
         if (!created) {

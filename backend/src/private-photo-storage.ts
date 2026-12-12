@@ -6,7 +6,10 @@ import { fromInstanceMetadata } from "@aws-sdk/credential-providers";
 const sydneyPhotoTarget = { bucket: "rio-kolam-submissions-dev-sydney", region: "ap-southeast-2" };
 export const privatePhotoPrefix = "private-photo-tests";
 
-export function resolveDemoPhotoTarget(environment: NodeJS.ProcessEnv) {
+type PhotoTarget = typeof sydneyPhotoTarget & { prefix?:string };
+
+export function resolveDemoPhotoTarget(environment: NodeJS.ProcessEnv): PhotoTarget {
+  if (environment.RIO_RDS_STAGE === "official") return { ...sydneyPhotoTarget,prefix:privatePhotoPrefix+"/official" };
   if (environment.RIO_RDS_STAGE !== "client-demo") return sydneyPhotoTarget;
   const bucket = environment.RIO_DEMO_S3_BUCKET ?? "";
   const region = environment.RIO_DEMO_S3_REGION ?? "";
@@ -30,15 +33,15 @@ export interface PrivatePhotoStorage {
   remove(key: string): Promise<void>;
 }
 
-export function privatePhotoKey(roundId: string, submissionId: string, photo: SubmissionPhoto) {
+export function privatePhotoKey(roundId: string, submissionId: string, photo: SubmissionPhoto, prefix = privatePhotoPrefix) {
   const extension = photo.contentType === "image/png" ? "png" : "jpg";
-  return `${privatePhotoPrefix}/${roundId}/${submissionId}/${photo.kind.toLowerCase()}-${photo.sha256}.${extension}`;
+  return `${prefix}/${roundId}/${submissionId}/${photo.kind.toLowerCase()}-${photo.sha256}.${extension}`;
 }
 
 export function createPrivatePhotoStorage(
   expectedBucketOwner: string,
   configuredClient?: Pick<S3Client, "send">,
-  storage = sydneyPhotoTarget,
+  storage:PhotoTarget = sydneyPhotoTarget,
 ): PrivatePhotoStorage {
   const client = configuredClient ?? new S3Client({
     region: storage.region,
@@ -61,7 +64,7 @@ export function createPrivatePhotoStorage(
   }
 
   function objectTarget(key: string) {
-    if (!key.startsWith(`${privatePhotoPrefix}/`)) throw new Error("Invalid private photo object key");
+    if (!key.startsWith(`${storage.prefix ?? privatePhotoPrefix}/`)) throw new Error("Invalid private photo object key");
     return { ...target, Key: key };
   }
 

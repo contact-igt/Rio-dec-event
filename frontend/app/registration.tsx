@@ -274,7 +274,7 @@ function RegistrationLayout({ introduction, children, credentials, participantId
   </div>;
 }
 
-export function Registration({ id, children, competitionOpen }: { id: "registration"; children: ReactNode; competitionOpen?:boolean }) {
+export function Registration({ id, children, competitionOpen, official = false }: { id: "registration"; children: ReactNode; competitionOpen?:boolean; official?:boolean }) {
   const { returning, toggleMode, clearDrafts, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
@@ -698,6 +698,13 @@ export function Registration({ id, children, competitionOpen }: { id: "registrat
     );
   }
 
+  if (official && !competitionOpen) return (
+    <RegistrationLayout introduction={children}><section className="registration" id={id} aria-labelledby={headingId}>
+      <h2 id={headingId}>Register for the Competition</h2>
+      <p>Submissions are currently closed. Check the competition schedule for updates.</p>
+    </section></RegistrationLayout>
+  );
+
   if (privateSubmission && publicId && submissionId) {
     return (
       <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
@@ -839,7 +846,7 @@ export function Registration({ id, children, competitionOpen }: { id: "registrat
                   setDraft((current) => ({ ...current, accepted }));
                 }}
               />
-              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : privateSubmission ? " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
+              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : privateSubmission ? official ? " and consent to saving my details and photographs for the competition." : " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
             </label>
             <FieldError id={`${id}-accepted`} message={formIssues.accepted} />
             {submissionActive && <><label className="terms">

@@ -179,3 +179,9 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 Implemented — Awaiting Review. The Admin workspace now offers a browsing-only competition selector, week-filtered participant counts, lifecycle actions and scoped recovery requests. The landing page retains approved event branding; registration clears stale lookup and credential state across competition and round changes. Sponsor images are content-validated and the hosted candidate uses the existing private S3 bucket, storing the key with sponsor metadata. Existing logos retain their inline fallback. The Sydney candidate built successfully and the synthetic S3 write, readback and scoped deletion passed. The guarded cutover used the 17:17 IST recovery point and masked migration credentials. Preserve the official registration lock and all existing data.
 
 The Sydney demo cutover passed. Port 4000 stayed ready, the authenticated demo readiness probe passed, and anonymous port 4001 traffic received 401. The isolated demo remains distinct from official operations.
+
+## 2026-12-12 — Official handover corrections
+
+Implemented — Awaiting Review. The Admin competition list now shows separated cards, schedule-aware actions and exact completion blockers. Non-empty weeks require a published shortlist and qualifying entries require final publication. Empty weeks no longer block completion. Named removal supports paused or ended competitions and prevents removal of a running active competition. The official mode is independent of the demo deadline and uses separate database roles and private storage keys. A no-active official page shows the approved English and Tamil event names, keeps registration closed, and omits test assets.
+
+Sydney has verified the official profile with registration closed and all three pre-existing official rounds intact. Both Vercel checks and exact demo cleanup follow the backend verification.

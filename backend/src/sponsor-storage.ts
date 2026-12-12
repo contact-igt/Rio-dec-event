@@ -2,8 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { fromInstanceMetadata } from "@aws-sdk/credential-providers";
 
-const namespace = "private-photo-tests/sponsors/";
-const keyPattern = /^private-photo-tests\/sponsors\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/;
+const keyPattern = /^private-photo-tests\/(?:official\/)?sponsors\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/;
 export const sponsorLogoBytes = 262144;
 
 export interface SponsorStorage {
@@ -12,13 +11,14 @@ export interface SponsorStorage {
   remove(key:string): Promise<void>;
 }
 
-export function sponsorStorage(owner:string,target:{ bucket:string;region:string },client = new S3Client({
+export function sponsorStorage(owner:string,target:{ bucket:string;region:string;prefix?:string },client = new S3Client({
   region:target.region,ignoreConfiguredEndpointUrls:true,maxAttempts:1,
   credentials:fromInstanceMetadata({ timeout:1000,maxRetries:1,ec2MetadataV1Disabled:true }),
 })): SponsorStorage {
   if (!/^\d{12}$/.test(owner)) throw new Error("Invalid sponsor bucket owner");
+  const namespace = (target.prefix ?? "private-photo-tests")+"/sponsors/";
   const object = (key:string) => {
-    if (!keyPattern.test(key)) throw new Error("Invalid sponsor storage key");
+    if (!key.startsWith(namespace) || !keyPattern.test(key)) throw new Error("Invalid sponsor storage key");
     return { Bucket:target.bucket,ExpectedBucketOwner:owner,Key:key };
   };
   return {

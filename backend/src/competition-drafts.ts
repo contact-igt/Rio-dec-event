@@ -67,7 +67,24 @@ async function byId(db: Prisma.TransactionClient, id: string) {
   return { ...draft, weeks, prizes };
 }
 
-export function competitionDraftRoutes(db: PrismaClient, operations = false, now = Date.now) {
+async function completionIssue(db: Prisma.TransactionClient, id: string) {
+  const [check] = await db.$queryRaw<{ uploads:boolean; pendingWeeks:number[]; finalPending:boolean }[]>`
+    SELECT EXISTS(SELECT FROM public.submissions WHERE competition_id=${id}::uuid AND status='RESERVED') AS uploads,
+      ARRAY(SELECT r.number FROM public.rounds r WHERE r.competition_id=${id}::uuid
+        AND EXISTS(SELECT FROM public.submissions s WHERE s.round_id=r.id AND s.status='SUBMITTED')
+        AND NOT EXISTS(SELECT FROM public.scored_shortlist_versions v WHERE v.round_id=r.id AND v.state='PUBLISHED')
+        ORDER BY r.number) AS "pendingWeeks",
+      EXISTS(SELECT FROM public.rounds r JOIN LATERAL (
+        SELECT entries FROM public.scored_shortlist_versions v WHERE v.round_id=r.id AND v.state='PUBLISHED'
+        ORDER BY version DESC LIMIT 1
+      ) v ON true WHERE r.competition_id=${id}::uuid AND jsonb_array_length(v.entries)>0)
+        AND NOT EXISTS(SELECT FROM public.competition_final_publications WHERE competition_id=${id}::uuid) AS "finalPending"`;
+  if (check.uploads) return { code:"COMPETITION_UPLOADS_PENDING" };
+  if (check.pendingWeeks.length) return { code:"WEEKLY_PUBLICATIONS_PENDING", weeks:check.pendingWeeks };
+  if (check.finalPending) return { code:"FINAL_PUBLICATION_PENDING" };
+}
+
+export function competitionDraftRoutes(db: PrismaClient, operations = false, now = Date.now, official = false) {
   const router = Router();
   router.use("/competitions", (_request, response, next) => {
     if ((response.locals.staff as StaffIdentity | undefined)?.role !== "ADMIN") {
@@ -76,16 +93,22 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
     next();
   });
   router.get("/competitions", async (_request, response) => {
-    const rows = await db.$queryRaw<Pick<Competition, "id" | "name" | "status" | "startsAt" | "endsAt" | "revision">[]>`
+    const rows = await db.$queryRaw<(Pick<Competition, "id" | "name" | "status" | "startsAt" | "endsAt" | "revision"> & { roundCount:number; canActivate:boolean })[]>`
       SELECT id,name,CASE WHEN status IN ('ACTIVE','PAUSED') AND ends_at<=${new Date(now())} THEN 'ENDED' ELSE status END AS status,
         starts_at AS "startsAt", ends_at AS "endsAt",revision,
-        (SELECT count(*)::int FROM public.competition_round_settings r WHERE r.competition_id=c.id) AS "roundCount"
+        (SELECT count(*)::int FROM public.competition_round_settings r WHERE r.competition_id=c.id) AS "roundCount",
+        (status='DRAFT' AND ends_at>${new Date(now())} AND EXISTS(
+          SELECT FROM public.competition_round_settings r WHERE r.competition_id=c.id AND r.closes_at>${new Date(now())}
+        )) AS "canActivate"
       FROM public.competitions c WHERE deleted_at IS NULL
       ORDER BY created_at DESC, id`;
-    const legacy = operations ? (await db.$queryRaw<{ id:string;name:string;status:string;startsAt:Date;endsAt:Date;revision:number }[]>`
+    const legacy = operations && !official ? (await db.$queryRaw<{ id:string;name:string;status:string;startsAt:Date;endsAt:Date;revision:number }[]>`
       SELECT 'legacy' AS id,'Previous Sydney demo' AS name,'ARCHIVED' AS status,starts_at AS "startsAt",ends_at AS "endsAt",0 AS revision
       FROM public.competition_workflow WHERE id AND EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT')`)[0] : undefined;
-    return response.json({ rows:legacy ? [...rows,legacy] : rows,operations });
+    const competitions = await Promise.all(rows.map(async (row) => ({
+      ...row, completion:operations && row.status==="ENDED" ? await completionIssue(db,row.id) : undefined,
+    })));
+    return response.json({ rows:legacy ? [...competitions,legacy] : competitions,operations });
   });
   router.get("/competitions/:id", async (request, response) => {
     if (!competitionIdPattern.test(request.params.id)) return response.status(404).json({ code: "COMPETITION_NOT_FOUND" });
@@ -103,16 +126,24 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
       const current = await byId(tx,id);
       if (!current) return "COMPETITION_NOT_FOUND";
       if (current.revision !== revision) return "COMPETITION_CHANGED";
+      const ended = now() >= +current.endsAt;
       if (action === "delete") {
-        if (["ACTIVE","PAUSED"].includes(current.status) || confirmName !== current.name) return "COMPETITION_NOT_READY";
-        await tx.$executeRaw`UPDATE public.competitions SET deleted_at=now(),updated_at=now(),revision=revision+1 WHERE id=${id}::uuid`;
+        if (current.status==="ACTIVE" && !ended) return "ACTIVE_COMPETITION_DELETE";
+        if (confirmName !== current.name) return "COMPETITION_NAME_MISMATCH";
+        if ((await tx.$queryRaw<{ pending:boolean }[]>`SELECT EXISTS(
+          SELECT FROM public.submissions WHERE competition_id=${id}::uuid AND status='RESERVED') AS pending`)[0].pending) {
+          return "COMPETITION_UPLOADS_PENDING";
+        }
+        await tx.$executeRaw`UPDATE public.competitions SET status=CASE WHEN status IN ('ACTIVE','PAUSED') THEN 'ARCHIVED' ELSE status END,
+          deleted_at=now(),updated_at=now(),revision=revision+1 WHERE id=${id}::uuid`;
         return { id,status:"DELETED",revision:revision+1 };
       }
       if (action === "activate") {
-        if (current.status !== "DRAFT" || now() >= +current.endsAt || !current.weeks.length) return "COMPETITION_NOT_READY";
+        if (current.status !== "DRAFT") return "COMPETITION_NOT_READY";
+        if (ended || !current.weeks.some((week) => +week.closesAt>now())) return "DRAFT_SCHEDULE_EXPIRED";
         const [state] = await tx.$queryRaw<{ blocked:boolean;legacyOpen:boolean }[]>`SELECT
           EXISTS(SELECT FROM public.competitions WHERE status IN ('ACTIVE','PAUSED')) OR EXISTS(SELECT FROM public.submissions WHERE status='RESERVED') AS blocked,
-          NOT EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT')
+          NOT ${official} AND NOT EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT')
             AND EXISTS(SELECT FROM public.competition_workflow WHERE id AND ends_at>${new Date(now())}) AS "legacyOpen"`;
         if (state.blocked || state.legacyOpen && replaceLegacy !== true) return "ACTIVE_COMPETITION_EXISTS";
         if (typeof judgeId !== "string" || !competitionIdPattern.test(judgeId) ||
@@ -127,22 +158,20 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
           await tx.judgingAssignment.create({ data:{ roundId:round,judgeId },select:{ roundId:true } });
         }
       } else if (action === "pause" || action === "resume") {
-        if (current.status !== (action==="pause" ? "ACTIVE" : "PAUSED") || now()>=+current.endsAt) return "COMPETITION_NOT_READY";
+        if (ended) return "COMPETITION_ENDED";
+        if (current.status !== (action==="pause" ? "ACTIVE" : "PAUSED")) return "COMPETITION_NOT_READY";
       } else if (action === "complete") {
-        if (!["ACTIVE","PAUSED"].includes(current.status) || now() < +current.endsAt ||
-          (await tx.$queryRaw<{ pending:boolean }[]>`SELECT EXISTS(SELECT FROM public.submissions
-            WHERE competition_id=${id}::uuid AND status='RESERVED')
-            OR EXISTS(SELECT FROM public.rounds r WHERE r.competition_id=${id}::uuid AND NOT EXISTS(
-              SELECT FROM public.scored_shortlist_versions v WHERE v.round_id=r.id AND v.state='PUBLISHED'))
-            OR EXISTS(SELECT FROM public.rounds r JOIN public.scored_shortlist_versions v ON v.round_id=r.id
-              WHERE r.competition_id=${id}::uuid AND v.state='PUBLISHED' AND jsonb_array_length(v.entries)>0)
-              AND NOT EXISTS(SELECT FROM public.competition_final_publications WHERE competition_id=${id}::uuid) AS pending`)[0]?.pending) return "COMPETITION_NOT_READY";
+        if (!["ACTIVE","PAUSED"].includes(current.status)) return "COMPETITION_NOT_READY";
+        if (!ended) return "COMPETITION_STILL_RUNNING";
+        const issue = await completionIssue(tx,id);
+        if (issue) return issue;
       } else if (current.status !== "COMPLETED") return "COMPETITION_NOT_READY";
       const status = action === "activate" || action === "resume" ? "ACTIVE" : action==="pause" ? "PAUSED" : action === "complete" ? "COMPLETED" : "ARCHIVED";
       await tx.$executeRaw`UPDATE public.competitions SET status=${status},revision=revision+1,updated_at=now() WHERE id=${id}::uuid`;
       return { id,status,revision:revision+1 };
     }, { timeout:15000 });
     if (typeof outcome === "string") return response.status(outcome === "COMPETITION_NOT_FOUND" ? 404 : 409).json({ code:outcome });
+    if ("code" in outcome) return response.status(409).json(outcome);
     return response.json(outcome);
   });
   router.post(["/competitions", "/competitions/:id"], body, async (request, response) => {

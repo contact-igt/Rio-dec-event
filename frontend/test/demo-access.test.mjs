@@ -53,3 +53,18 @@ test("passwordless access requires the authenticated isolated status and stops a
   assert.equal((await hostedDemoAccess(wrongHost, config)).denial.status, 404);
   assert.equal(fetch.mock.callCount(), 5);
 });
+
+test("official client access requires an official gateway and cannot fall back to a demo", async (t) => {
+  const site = "https://registration.example.test";
+  const config = registrationDemoConfig({
+    RIO_REGISTRATION_PROFILE:"official",RIO_REGISTRATION_DEPLOYMENT:"vercel",VERCEL_ENV:"production",
+    RIO_REGISTRATION_SITE_ORIGIN:site,RIO_REGISTRATION_UPSTREAM_ORIGIN:"https://13.239.85.156",
+    RIO_REGISTRATION_PROXY_TOKEN:randomBytes(32).toString("hex"),
+  });
+  const request = new Request(site,{ headers:{ host:"registration.example.test" } });
+  t.mock.method(globalThis,"fetch",async () => Response.json({ enabled:true,demoDeadline:Date.now()+60000 }));
+  assert.equal((await hostedDemoAccess(request,config)).denial.status,503);
+  globalThis.fetch.mock.mockImplementation(async () => Response.json({ enabled:true,official:true }));
+  assert.equal((await hostedDemoAccess(request,config)).official,true);
+  assert.equal((await hostedDemoAccess(new Request(site,{ headers:{ host:"other.example.test" } }),config)).denial.status,404);
+});

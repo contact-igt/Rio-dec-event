@@ -8,7 +8,27 @@ import { PageHeading } from "../../../components/ui";
 import { DataState, useAdminData } from "../../../components/live";
 import { SponsorsPanel } from "./sponsors";
 
-type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number };
+type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number; canActivate?:boolean; completion?: { code:string; weeks?:number[] } };
+type Action = "activate" | "pause" | "resume" | "complete" | "archive" | "delete";
+const actionLabels: Record<Action,string> = {
+  activate:"Activate",pause:"Deactivate",resume:"Resume",complete:"Complete",archive:"Archive",delete:"Delete",
+};
+function lifecycleMessage(code?:string, weeks?:number[]) {
+  switch (code) {
+    case "WEEKLY_PUBLICATIONS_PENDING": return `Finish judging and publish the shortlist for ${weeks?.length ? "Week "+weeks.join(", ") : "each week with entries"}.`;
+    case "FINAL_PUBLICATION_PENDING": return "Publish the final results on the Winners page before completing this competition.";
+    case "COMPETITION_UPLOADS_PENDING": return "An upload is still being processed. Try again after it finishes.";
+    case "DRAFT_SCHEDULE_EXPIRED": return "Edit the draft to add a future submission window before activation.";
+    case "COMPETITION_ENDED": return "The competition has ended. Use Complete or Delete.";
+    case "COMPETITION_STILL_RUNNING": return "Wait until the competition ends before completing it.";
+    case "ACTIVE_COMPETITION_DELETE": return "Deactivate or end the active competition before deleting it.";
+    case "COMPETITION_NAME_MISMATCH": return "Type the competition name exactly as shown.";
+    case "JUDGE_REQUIRED": return "Select an active judge.";
+    case "COMPETITION_CHANGED": return "This competition changed. Refresh the list and try again.";
+    case "ACTIVE_COMPETITION_EXISTS": return "Finish or remove the current competition and wait for uploads to finish before activating another.";
+    default: return "This action is unavailable for the current competition status.";
+  }
+}
 type Week = { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number };
 type Draft = Summary & {
   finalOpensAt: string; finalClosesAt: string; resultsAt: string; winnerCount: number; weeks: Week[]; revision: number;
@@ -147,7 +167,7 @@ export default function CompetitionsPage() {
   const [selection, setSelection] = useState<string | null>(null);
   const [history, setHistory] = useState<Summary | null>(null);
   const [sponsors,setSponsors] = useState<Summary | null>(null);
-  const [lifecycle,setLifecycle] = useState<{ competition:Summary; action:"activate"|"pause"|"resume"|"complete"|"archive"|"delete" }>();
+  const [lifecycle,setLifecycle] = useState<{ competition:Summary; action:Action }>();
   const [lifecycleError,setLifecycleError] = useState("");
   const [saving,setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -165,15 +185,16 @@ export default function CompetitionsPage() {
         body:JSON.stringify({ action:lifecycle.action,revision:lifecycle.competition.revision,judgeId:form.get("judgeId"),replaceLegacy:form.has("replaceLegacy"),confirmName:form.get("confirmName") }) });
       setLifecycle(undefined);refresh();viewed?.refresh();
     } catch (error) {
-      setLifecycleError(error instanceof AdminError && error.code==="ACTIVE_COMPETITION_EXISTS" ?
-        "Complete the current competition and wait for uploads to finish before activating another competition." : "The competition cannot change status yet. Check the schedule, assigned judge and current state.");
+      setLifecycleError(error instanceof AdminError && error.status < 500
+        ? lifecycleMessage(error.code,lifecycle.competition.completion?.weeks)
+        : "Could not update the competition. Refresh and try again.");
     } finally { setSaving(false); }
   }
   return <>
     <PageHeading title="Competitions">Manage competition settings, schedules and past records.</PageHeading>
     {success && <p role="status">Competition settings saved.</p>}
     {lifecycle && <form className="panel inset form-stack" onSubmit={transition}>
-      <h2>{lifecycle.action[0].toUpperCase()+lifecycle.action.slice(1)} {lifecycle.competition.name}?</h2>
+      <h2>{actionLabels[lifecycle.action]} {lifecycle.competition.name}?</h2>
       {lifecycle.action==="activate" && <><label>Initial judge for all rounds
         <select name="judgeId" required defaultValue=""><option value="" disabled>Select an active judge</option>
           {judges.data?.rows.filter((judge) => judge.active).map((judge) => <option key={judge.id} value={judge.id}>{judge.name}</option>)}
@@ -184,7 +205,7 @@ export default function CompetitionsPage() {
         <label>Type the exact competition name to confirm<input name="confirmName" required autoComplete="off" /></label></>}
       {lifecycle.action === "pause" && <p>New entries will close until you resume this competition.</p>}
       {lifecycleError && <p className="field-error" role="alert">{lifecycleError}</p>}
-      <div className="form-actions"><button type="submit" className="button button--primary" disabled={saving}>Confirm {lifecycle.action}</button>
+      <div className="form-actions"><button type="submit" className="button button--primary" disabled={saving}>Confirm {actionLabels[lifecycle.action].toLowerCase()}</button>
         <button type="button" className="button button--secondary" onClick={() => setLifecycle(undefined)} disabled={saving}>Cancel</button></div>
     </form>}
     {sponsors ? <SponsorsPanel id={sponsors.id} name={sponsors.name} onClose={() => setSponsors(null)} /> :
@@ -198,27 +219,36 @@ export default function CompetitionsPage() {
           <button type="button" className="button button--primary" onClick={() => { setSuccess(false); setSelection("new"); }}>New competition</button>
         </div>
         {!data ? <DataState error={error} retry={refresh} /> : data.rows.length === 0 ? <p>No competitions configured.</p> :
-          <ul className="detail-list">{data.rows.map((competition) => {
-            const { id, name, status, startsAt, endsAt } = competition;
-            return (
-            <li key={id}><strong>{name}</strong><p>{status[0]+status.slice(1).toLowerCase()} {competition.roundCount ? `· ${competition.roundCount} weeks` : ""} · {ist(startsAt).replace("T"," ")} – {ist(endsAt).replace("T"," ")} IST</p>
+          <ul className="competition-list">{data.rows.map((competition) => {
+            const { id, name, status, startsAt, endsAt, canActivate, completion } = competition;
+            const edit = ["DRAFT","ACTIVE","PAUSED"].includes(status);
+            const manage = ["ACTIVE","PAUSED"].includes(status);
+            const actions: Action[] = status==="DRAFT" ? [...(canActivate ? ["activate" as const] : []),"delete"] :
+              status==="ACTIVE" ? ["pause"] : status==="PAUSED" ? ["resume","delete"] :
+              status==="ENDED" ? [...(!completion ? ["complete" as const] : []),"delete"] :
+              status==="COMPLETED" ? ["archive","delete"] : ["delete"];
+            return <li className="competition-card" key={id}>
+              <div><h3>{name}</h3>
+                <p>{status[0]+status.slice(1).toLowerCase()}{competition.roundCount ? ` · ${competition.roundCount} weeks` : ""}</p>
+                <p className="muted">{ist(startsAt).replace("T"," ")} – {ist(endsAt).replace("T"," ")} IST</p>
+                {completion && <p>{lifecycleMessage(completion.code,completion.weeks)}</p>}
+                {status==="DRAFT" && canActivate===false && <p>{lifecycleMessage("DRAFT_SCHEDULE_EXPIRED")}</p>}
+              </div>
               <div className="form-actions">
-              {(status === "DRAFT" || data.operations && ["ACTIVE","PAUSED"].includes(status)) && <button type="button" className="button button--secondary"
-                onClick={() => { setSuccess(false); setSelection(id); }}>{status==="DRAFT" ? "Edit draft" : "Edit schedule"} <span className="sr-only">{name}</span></button>}
-              {status !== "DRAFT" && <button type="button" className="button button--secondary" onClick={() => { setSuccess(false); setHistory(competition); }}>
-                  View records <span className="sr-only">{name}</span>
-                </button>}
-              {data.operations && (status==="DRAFT" || ["ACTIVE","PAUSED"].includes(status)) && <button type="button" className="button button--secondary"
-                onClick={() => setSponsors(competition)}>Sponsors</button>}
-              {status!=="DRAFT" && <button type="button" className="button button--secondary"
-                onClick={() => { viewed?.select(id);router.push("/dashboard"); }}>Open workspace</button>}
-              {data.operations && id!=="legacy" && (status === "DRAFT" ? ["activate","delete"] :
-                status === "ACTIVE" ? ["pause"] : status === "PAUSED" ? ["resume"] :
-                status === "ENDED" ? ["complete"] : status === "COMPLETED" ? ["archive","delete"] : ["delete"]).map((action) =>
-                  <button key={action} type="button" className="button button--secondary" onClick={() => {
-                    setLifecycleError("");setLifecycle({ competition,action:action as NonNullable<typeof lifecycle>["action"] });
-                  }}>{action[0].toUpperCase()+action.slice(1)}</button>)}
-              </div></li>);
+                {edit && (status==="DRAFT" || data.operations) && <button type="button" className="button button--secondary"
+                  onClick={() => { setSuccess(false);setSelection(id); }}>{status==="DRAFT" ? "Edit draft" : "Edit schedule"}</button>}
+                {manage && <button type="button" className="button button--secondary"
+                  onClick={() => { viewed?.select(id);router.push("/dashboard"); }}>Manage</button>}
+                {data.operations && ["DRAFT","ACTIVE"].includes(status) && <button type="button" className="button button--secondary"
+                  onClick={() => setSponsors(competition)}>Sponsors &amp; prizes</button>}
+                {!edit && <button type="button" className="button button--secondary"
+                  onClick={() => { setSuccess(false);setHistory(competition); }}>View records</button>}
+              </div>
+              {data.operations && id!=="legacy" && <div className="form-actions">
+                {actions.map((action) => <button key={action} type="button" className="button button--secondary"
+                  onClick={() => { setLifecycleError("");setLifecycle({ competition,action }); }}>{actionLabels[action]}</button>)}
+              </div>}
+            </li>;
           })}</ul>}
       </section>}
   </>;

@@ -18,6 +18,16 @@ export function isolatedDemoDeadline(environment: NodeJS.ProcessEnv) {
   return deadline;
 }
 
+export function officialCompetitionProfile(environment: NodeJS.ProcessEnv) {
+  if (environment.RIO_RDS_STAGE !== "official") return false;
+  if (environment.NODE_ENV !== "production" || environment.RIO_RDS_DATABASE !== "rio_kolam" ||
+      environment.RIO_RDS_REGION !== "ap-southeast-2" || !sydneyEndpoint.test(environment.RIO_RDS_HOST ?? "") ||
+      environment.RIO_PASSWORDLESS_DEMO_UNTIL !== undefined || environment.RIO_PRIVATE_REGISTRATION_EXPIRES_AT !== undefined) {
+    throw new Error("Invalid official competition profile");
+  }
+  return true;
+}
+
 export function readRdsFile(path: string | undefined) {
   if (!path || !isAbsolute(path)) throw new Error("Invalid RDS configuration file");
   try {
@@ -44,10 +54,13 @@ function readRdsCa(path: string | undefined) {
 
 export function sydneyRdsDatabase(
   environment: NodeJS.ProcessEnv,
-  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" | "rio_demo_photo_writer" | "rio_judging_writer" = "rio_runtime",
+  user: "rio_runtime" | "rio_private_registration_test" | "rio_private_photo_test" | "rio_admin_reader" | "rio_admin_live_reader" | "rio_demo_photo_writer" | "rio_judging_writer" | "rio_official_admin_reader" | "rio_official_judging_writer" | "rio_official_photo_writer" = "rio_runtime",
 ) {
   const host = environment.RIO_RDS_HOST;
   const demo = environment.RIO_RDS_STAGE === "client-demo";
+  const official = officialCompetitionProfile(environment);
+  const officialRole = user==="rio_official_admin_reader" || user==="rio_official_judging_writer" || user==="rio_official_photo_writer";
+  if (official !== officialRole) throw new Error("Invalid Sydney RDS role");
   const region = environment.RIO_RDS_REGION ?? "";
   const database = demo ? environment.RIO_RDS_DATABASE ?? "" : "rio_kolam";
   const target = demo && /^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region) && /^[a-z][a-z0-9_]{0,62}$/.test(database)
@@ -55,7 +68,7 @@ export function sydneyRdsDatabase(
     : undefined;
   if (environment.NODE_ENV !== "production" || !host || host !== host.trim() ||
       (demo ? !target?.test(host) || !["rio_demo_photo_writer", "rio_admin_live_reader", "rio_judging_writer"].includes(user)
-        : environment.RIO_RDS_STAGE !== "sydney-development" || !sydneyEndpoint.test(host) || user === "rio_demo_photo_writer") ||
+        : !official && (environment.RIO_RDS_STAGE !== "sydney-development" || !sydneyEndpoint.test(host) || user === "rio_demo_photo_writer")) ||
       environment.DATABASE_URL?.trim() || environment.MIGRATION_DATABASE_URL?.trim() ||
       environment.FRONTEND_ORIGIN?.trim() || environment.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
       Object.entries(environment).some(([name, value]) => value && pgOverride.test(name))) {
@@ -71,6 +84,9 @@ export function sydneyRdsDatabase(
     rio_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
     rio_admin_live_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
     rio_judging_writer: environment.RIO_JUDGING_DB_PASSWORD_FILE,
+    rio_official_photo_writer: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
+    rio_official_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
+    rio_official_judging_writer: environment.RIO_JUDGING_DB_PASSWORD_FILE,
   };
   const passwordFile = passwordFiles[user];
   const password = readRdsFile(passwordFile).replace(/\r?\n$/, "");

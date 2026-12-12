@@ -1042,3 +1042,31 @@ test("real person validation rejects bypassed and identical uploads before stora
   await assert.rejects(requirePerson(Buffer.alloc(0), async () => "uncertain"), { code: "PERSON_CHECK_INCONCLUSIVE" });
   await assert.rejects(requirePerson(Buffer.alloc(0), async () => { throw Error("fixture failure"); }), { code: "PERSON_CHECK_UNAVAILABLE" });
 });
+
+test("official adapter requires the authenticated official photo profile and never emits a demo deadline", async (t) => {
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  let verified = false;
+  const { app } = createPrivateWebsiteAdapterApp({
+    host:"127.0.0.1",port:4300,adapterOrigin:"https://registration.example.test",
+    upstreamBaseUrl:"http://127.0.0.1:4001",upstreamOrigin:"http://127.0.0.1:4401",
+    operatorToken:token,staticDir:tmpdir(),participantWorkflow:true,indianMobiles:true,clientWorkflow:true,
+    hosted:{ gatewayOrigin:"https://13.239.85.156",token:proxyToken,returningKey,recovery:true,official:true },
+  },async (url,options) => {
+    assert.equal(url,"http://127.0.0.1:4001/api/official-profile");
+    assert.equal(options.headers.Authorization,"Bearer "+token);
+    return Response.json(verified ? { official:true } : { clientWorkflow:true,expiresAt:Date.now()+60_000 });
+  });
+  const { origin } = await listen(t,app);
+  const endpoint = origin+"/api/private-test/status";
+  assert.equal((await fetch(endpoint)).status,401);
+  const headers = { Authorization:"Bearer "+proxyToken };
+  assert.equal((await fetch(endpoint,{ headers })).status,503);
+  verified = true;
+  const response = await fetch(endpoint,{ headers });
+  assert.equal(response.status,200);
+  const status = await response.json();
+  assert.equal(status.official,true);
+  assert.equal(status.demoDeadline,undefined);
+  assert.match(status.uploadTicket,/^\d{13}\.[A-Za-z0-9_-]{43}$/);
+});

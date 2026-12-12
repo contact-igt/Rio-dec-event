@@ -116,6 +116,15 @@ test("competition ownership enforces same-competition references and protects hi
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'"));
   await owner.query(await readFile(new URL("../deploy/demo-corrections-grants.sql",import.meta.url),"utf8"));
   await owner.query("GRANT SELECT (requested_at) ON returning_code_requests TO rio_demo_photo_writer");
+  await owner.query(`CREATE ROLE rio_official_admin_reader NOLOGIN; CREATE ROLE rio_official_photo_writer NOLOGIN;
+    CREATE ROLE rio_official_judging_writer NOLOGIN;`);
+  await owner.query((await readFile(new URL("../deploy/official-competition-grants.sql",import.meta.url),"utf8"))
+    .replaceAll("rio_kolam","postgres"));
+  const [access] = (await owner.query(`SELECT
+    has_column_privilege('rio_official_admin_reader','competitions','deleted_at','SELECT') AS read,
+    has_table_privilege('rio_official_admin_reader','participants','INSERT') AS can_write,
+    has_function_privilege('rio_official_photo_writer','check_submission_photos(uuid)','EXECUTE') AS can_check`)).rows;
+  assert.deepEqual(access,{ read:true,can_write:false,can_check:true });
   reader = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_admin_live_reader" }) });
   judge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_judging_writer" }) });
   photoDb = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_demo_photo_writer" }) });
@@ -371,6 +380,10 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(archivedBefore.active,false);
     await command(root+"/sponsors",{ action:"save",name:"Fixture sponsor",website:"javascript:alert(1)",position:1,visible:false },422);
     await command(root+"/sponsors",{ action:"save",name:"Fixture sponsor",position:2,visible:true,logo:main.toString("base64") },201);
+    clock = origin+(count*3+8)*3600000;
+    assert.equal((await command("/management/competitions")).rows.find(({ id }) => id===created.id).canActivate,false);
+    assert.equal((await command(root+"/lifecycle",{ action:"activate",judgeId,revision:1 },409)).code,"DRAFT_SCHEDULE_EXPIRED");
+    clock = origin;
     const activated = await command(root+"/lifecycle",{ action:"activate",judgeId,revision:1 });
     assert.equal(activated.status,"ACTIVE");
     const initial = await command("/active");
@@ -411,6 +424,14 @@ test("competition ownership enforces same-competition references and protects hi
       assert.equal(upload.status,201,upload.ok ? undefined : await upload.text());
       const { submissionId } = await upload.json();
       entries.push({ submissionId,registration });
+      if (i===0) {
+        const before = clock;
+        clock = origin+(count*3+8)*3600000;
+        const issue = await command(root+"/lifecycle",{ action:"complete",revision:5 },409);
+        assert.deepEqual(issue,{ code:"WEEKLY_PUBLICATIONS_PENDING",weeks:[1] });
+        assert.equal((await command(root+"/lifecycle",{ action:"pause",revision:5 },409)).code,"COMPETITION_ENDED");
+        clock = before;
+      }
       const marks = Object.fromEntries(rubric.map(({ key }) => [key,80+i]));
       await command(workflow+"/entry/"+submissionId,{ action:"score",marks,scale:"weighted-tenths-v1",comments:"",finalize:true,version:0 },403);
       await command(workflow+"/entry/"+submissionId,{ action:"score",marks,scale:"weighted-tenths-v1",comments:"",finalize:true,version:0 },200,"assigned");
@@ -502,5 +523,39 @@ test("competition ownership enforces same-competition references and protects hi
     const history = await (await get(created.id,"/awards","admin",200)).json();
     assert.equal(history.rows[0].participantId,entries[0].registration.publicId);
     assert.deepEqual((await owner.query("SELECT * FROM competition_workflow")).rows[0],legacySchedule);
+    if (count===4) {
+      clock = origin;
+      const extra = await command("/management/competitions",setup,201);
+      const extraRoot = "/management/competitions/"+extra.id;
+      await command(extraRoot+"/lifecycle",{ action:"activate",judgeId,revision:1 });
+      await command(extraRoot+"/lifecycle",{ action:"pause",revision:2 });
+      await command(extraRoot+"/lifecycle",{ action:"delete",revision:3,confirmName:setup.name });
+      assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
+      const next = await command("/management/competitions",setup,201);
+      const nextRoot = "/management/competitions/"+next.id;
+      await command(nextRoot+"/lifecycle",{ action:"activate",judgeId,revision:1 });
+      clock = origin+(count*3+8)*3600000;
+      await command(nextRoot+"/lifecycle",{ action:"complete",revision:2 });
+      const empty = await publicOwnedCompetition(reader,clock,true);
+      assert.deepEqual(empty,{ reusable:true,demo:false,active:false });
+    }
   }
+  const purge = (await readFile(new URL("../deploy/demo-competition-cleanup.sql",import.meta.url),"utf8"))
+    .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'");
+  await owner.query("UPDATE submission_images SET object_key=$1 WHERE submission_id=$2",
+    ["private-photo-tests/isolated-fixture/one.webp",first.submission]);
+  const removeScope = (scope,name,people,submissions,objects,rounds="{}") => execFileSync(
+    join(pgBin,process.platform==="win32" ? "psql.exe" : "psql"),["-X","-w","-h",target.host,"-p",String(port),
+      "-U",user,"-d","postgres","-v","scope="+scope,"-v","expected_name="+name,"-v","approved=DELETE VERIFIED DEMO DATA",
+      "-v","recovery_point="+new Date().toISOString(),"-v","expected_participants="+people,
+      "-v","expected_submissions="+submissions,"-v","expected_objects="+objects,"-v","legacy_round_ids="+rounds],
+    { input:purge,env:{ ...process.env,PGPASSWORD:password },encoding:"utf8",timeout:8000 });
+  const retainedCount = (await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[second.id])).rows[0].n;
+  assert.match(removeScope(first.id,"Fixture Competition",1,1,1),/submissions_removed/);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM competitions WHERE id=$1",[first.id])).rows[0].n,0);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM judges")).rows[0].n,2);
+  assert.match(removeScope("legacy","Previous Sydney demo",1,1,0,`{${legacy.round}}`),/submissions_removed/);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id IS NULL")).rows[0].n,0);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[second.id])).rows[0].n,retainedCount);
+
 });

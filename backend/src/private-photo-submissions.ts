@@ -27,7 +27,7 @@ export class PrivatePhotoError extends Error {
 }
 
 export function createPrivatePhotoSubmissions({
-  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled, clientWorkflow = false, demoFallbackDeadline, competitionId,
+  prisma, storage, roundId, allowParticipant, now = Date.now, scheduled = false, comparePhotos = scheduled, clientWorkflow = false, demoFallbackDeadline, competitionId, photoPrefix = privatePhotoPrefix, official = false,
 }: {
   prisma: PrismaClient;
   storage: PrivatePhotoStorage;
@@ -39,7 +39,10 @@ export function createPrivatePhotoSubmissions({
   clientWorkflow?: boolean;
   demoFallbackDeadline?: number;
   competitionId?: string;
+  photoPrefix?: string;
+  official?: boolean;
 }) {
+  const submissionPrefix = official ? "RIO-" : demoSubmissionPrefix;
   const owned = competitionId ? { competitionId } : {};
   async function eligibleParticipant(db: Prisma.TransactionClient, publicId: string) {
     const select = { id: true, publicId: true, name: true, relationName: true, age: true, whatsapp: true,
@@ -101,7 +104,7 @@ export function createPrivatePhotoSubmissions({
 
   function manifest(submissionId: string, photos: readonly SubmissionPhoto[]) {
     return photos.map((photo) => ({
-      submissionId, kind: photo.kind, objectKey: privatePhotoKey(roundId, submissionId, photo),
+      submissionId, kind: photo.kind, objectKey: privatePhotoKey(roundId, submissionId, photo,photoPrefix),
       contentType: photo.contentType, sizeBytes: photo.body.length,
     }));
   }
@@ -169,7 +172,7 @@ export function createPrivatePhotoSubmissions({
     }
     requireActiveGrant();
     const { id: participantId, publicId: registrationId } = await eligibleParticipant(prisma, participantRef);
-    const publicId = demoSubmissionPrefix + requestId;
+    const publicId = submissionPrefix + requestId;
     let reservation: { id: string; slot: number };
     try {
       requireActiveGrant();
@@ -196,7 +199,7 @@ export function createPrivatePhotoSubmissions({
       }
       await requireOpenRound(db);
       requireActiveGrant();
-      const writes = await Promise.allSettled(photos.map(async (photo) => storage.put(privatePhotoKey(roundId, id, photo), photo)));
+      const writes = await Promise.allSettled(photos.map(async (photo) => storage.put(privatePhotoKey(roundId, id, photo,photoPrefix), photo)));
       const failure = writes.find((write) => write.status === "rejected");
       if (failure) throw failure.reason;
       await requireOpenRound(db);
@@ -222,7 +225,7 @@ export function createPrivatePhotoSubmissions({
   async function reconcileExpired() {
     const expired = await prisma.submission.findMany({
       where: { roundId, status: "RESERVED", reservationExpiresAt: { lte: new Date(now()) },
-        publicId: { startsWith: demoSubmissionPrefix } },
+        publicId: { startsWith: submissionPrefix } },
       select: { id: true, participantId: true },
       orderBy: { reservationExpiresAt: "asc" },
       take: 5,
@@ -238,7 +241,7 @@ export function createPrivatePhotoSubmissions({
           });
           if (entry?.status !== "RESERVED" || !entry.reservationExpiresAt ||
               entry.reservationExpiresAt.getTime() > now()) return;
-          const prefix = `${privatePhotoPrefix}/${roundId}/${stale.id}/`;
+          const prefix = `${photoPrefix}/${roundId}/${stale.id}/`;
           if (entry.images.length !== 2 || entry.images.some(({ kind, objectKey }) =>
             !objectKey.startsWith(prefix) ||
             !new RegExp(`^${kind.toLowerCase()}-[a-f0-9]{64}\\.(jpg|png)$`).test(objectKey.slice(prefix.length)))) {

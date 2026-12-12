@@ -8,13 +8,13 @@ import { judgeReadScope } from "./judging.js";
 import { shortlistState, weeklyReviewRows } from "./weekly-scoring.js";
 
 export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient, signImage?: AdminImageSigner, reviewPhotos = false,
-  workflow?: ReturnType<typeof Router>, recovery?: ReturnType<typeof Router>) {
+  workflow?: ReturnType<typeof Router>, recovery?: ReturnType<typeof Router>, official = false) {
   const router = Router({ mergeParams: true });
   router.use(async (request, response, next) => {
     const id = request.params.competitionId;
     const staff = response.locals.staff as StaffIdentity | undefined;
     if (!staff) return response.status(401).json({ code: "AUTH_REQUIRED" });
-    if (id === "legacy" && workflow && staff.role === "ADMIN") {
+    if (id === "legacy" && !official && workflow && staff.role === "ADMIN") {
       response.locals.competitionId = null;
       response.locals.competition = { id:"legacy",name:"Previous Sydney demo",status:"ARCHIVED" };
       return next();

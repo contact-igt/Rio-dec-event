@@ -64,15 +64,15 @@ export async function publicClientResults(db: Db, scored = false, legacyOnly = f
     winners: final?.winners ?? [] };
 }
 
-export async function publicOwnedCompetition(db: PrismaClient, now: number) {
+export async function publicOwnedCompetition(db: PrismaClient, now: number, official = false) {
   return db.$transaction(async (tx) => {
     const [selected] = await tx.$queryRaw<{ id:string;name:string;status:string;giftHamper:string | null }[]>`
       SELECT id,name,status,gift_hamper AS "giftHamper" FROM public.competitions WHERE status<>'DRAFT' AND deleted_at IS NULL
       ORDER BY (status IN ('ACTIVE','PAUSED')) DESC,updated_at DESC,id LIMIT 1`;
-    if (!selected) return await hasManagedCompetition(tx) ? { reusable:true,demo:true,active:false } : undefined;
-    if (!["ACTIVE","PAUSED"].includes(selected.status)) return { reusable:true,demo:true,active:false };
+    if (!selected) return official || await hasManagedCompetition(tx) ? { reusable:true,demo:!official,active:false } : undefined;
+    if (!["ACTIVE","PAUSED"].includes(selected.status)) return { reusable:true,demo:!official,active:false };
     const { event,weeks } = await schedule(tx,true,selected.id);
-    if (!event) return { reusable:true,demo:true,active:false };
+    if (!event) return { reusable:true,demo:!official,active:false };
     const sponsors = await tx.$queryRaw<{ id:string;name:string;link:string | null }[]>`
       SELECT id,name,website AS link FROM public.competition_sponsors WHERE competition_id=${selected.id}::uuid AND visible
       ORDER BY position,id`;
@@ -86,7 +86,7 @@ export async function publicOwnedCompetition(db: PrismaClient, now: number) {
         SELECT max(version) FROM public.competition_final_publications WHERE competition_id=${selected.id}::uuid)
       ORDER BY a.position`;
     const entry = await openCompetitionEntry(tx,now);
-    return { reusable:true,demo:true,active:true,id:selected.id,name:selected.name,startsAt:event.startsAt,endsAt:event.endsAt,
+    return { reusable:true,demo:!official,active:true,id:selected.id,name:selected.name,startsAt:event.startsAt,endsAt:event.endsAt,
       registrationOpen:Boolean(entry),activeRound:entry?.number,status:selected.status==="PAUSED" ? "PAUSED" : now>=+event.endsAt ? "ENDED" : "ACTIVE",winnerCount:event.winnerCount,giftHamper:selected.giftHamper,prizeSettings:prizes,prizes:[],
       sponsors:sponsors.map(({ id,name,link }) => ({ name,link,logo:"/api/event/winners?logo="+id })),
       weeks:weeks.map(({ week,opensAt,closesAt,publishedAt,entries }) => ({ week,opensAt,closesAt,publishedAt,entries:entries ?? [] })),
@@ -237,7 +237,7 @@ export function workflowSchedule(input: unknown, existingDeadline?: number) {
 }
 
 export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadline?: number,
-  policy?: { publish: boolean; certificates: string; count?: number | null }, scored = false, owned = false) {
+  policy?: { publish: boolean; certificates: string; count?: number | null }, scored = false, owned = false, official = false) {
   const router = Router();
   const body = json({ limit: "8kb", inflate: false });
   const staff = (response: import("express").Response) => response.locals.staff as StaffIdentity;
@@ -613,7 +613,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       SELECT competition_id AS id,competition_name AS name FROM public.competition_final_publications
       WHERE competition_id=${competitionId}::uuid ORDER BY version DESC LIMIT 1` : [];
     if (competitionId && !event) return response.sendStatus(404);
-    const { certificateId, bytes } = await winnerCertificate(person.name, entry.participantId, "FINAL", place, true,event);
+    const { certificateId, bytes } = await winnerCertificate(person.name, entry.participantId, "FINAL", place, !official,event);
     return response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
   });
   router.use(((error, _request, response, next) => {

@@ -14,11 +14,12 @@ export function adminLiveImageRole(owner: string, role: string | undefined) {
   return role;
 }
 
-export function adminImageKey({ kind, objectKey, contentType }: AdminImage, roundId: string, submissionId: string) {
+export function adminImageKey({ kind, objectKey, contentType }: AdminImage, roundId: string, submissionId: string, storagePrefix = privatePhotoPrefix) {
   const extension = contentType === "image/png" ? "png" : contentType === "image/jpeg" ? "jpg" : undefined;
-  const parts = objectKey.split("/");
-  const [prefix, round, submission, file] = parts;
-  if (!extension || parts.length !== 4 || prefix !== privatePhotoPrefix || round !== roundId || submission !== submissionId ||
+  if (!objectKey.startsWith(storagePrefix+"/")) throw new Error("Invalid stored photo reference");
+  const parts = objectKey.slice(storagePrefix.length+1).split("/");
+  const [round, submission, file] = parts;
+  if (!extension || parts.length !== 3 || round !== roundId || submission !== submissionId ||
       !new RegExp(`^${kind.toLowerCase()}-[a-f0-9]{64}\\.${extension}$`).test(file)) {
     throw new Error("Invalid stored photo reference");
   }
@@ -38,7 +39,7 @@ export function createAdminImageSigner(owner: string, client?: S3Client, readRol
     ignoreConfiguredEndpointUrls: true,
   });
   return (image, roundId, submissionId) => getSignedUrl(storage, new GetObjectCommand({
-    Bucket: target.bucket, Key: adminImageKey(image, roundId, submissionId),
+    Bucket: target.bucket, Key: adminImageKey(image, roundId, submissionId,target.prefix),
     ExpectedBucketOwner: owner, ResponseCacheControl: "private, no-store",
   }), { expiresIn: adminImageLifetimeSeconds, hoistableHeaders: new Set(["x-amz-expected-bucket-owner"]) });
 }

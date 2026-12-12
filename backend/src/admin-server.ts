@@ -12,7 +12,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
-import { isolatedDemoDeadline, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { judgeAuthentication, judgeReadScope, judgingApi } from "./judging.js";
@@ -24,7 +24,7 @@ export const adminReadOnlyOptions = "-c search_path=public -c timezone=UTC -c de
 
 export function resolveAdminDatabase(environment: NodeJS.ProcessEnv) {
   if (environment.RIO_ADMIN_DB_MODE === "sydney-live") {
-    return { ...sydneyRdsDatabase(environment, "rio_admin_live_reader"), options: adminReadOnlyOptions };
+    return { ...sydneyRdsDatabase(environment, officialCompetitionProfile(environment) ? "rio_official_admin_reader" : "rio_admin_live_reader"), options: adminReadOnlyOptions };
   }
   if (environment.RIO_ADMIN_DB_MODE === "sydney-development") {
     return { ...sydneyRdsDatabase(environment, databaseRole), options: adminReadOnlyOptions };
@@ -78,6 +78,7 @@ export function createAdminApp(options: {
   clientWorkflow?: boolean;
   weeklyScoring?: boolean;
   reusable?: boolean;
+  official?: boolean;
   sponsorStore?:SponsorStorage;
 }) {
   const app = express();
@@ -88,12 +89,13 @@ export function createAdminApp(options: {
   });
   if (options.gatewayToken) app.use("/api/admin", requireGateway(options.gatewayToken));
   if (options.judging) app.get("/api/event/winners", async (request, response) => {
-    const managed = options.reusable && await hasManagedCompetition(options.db);
+    if (options.official) response.set("X-RIO-Profile","official");
+    const managed = options.official || options.reusable && await hasManagedCompetition(options.db);
     const demoDeadline = !managed && options.clientWorkflow && options.demoDeadline !== undefined
       ? await demoAccessDeadline(options.db, options.demoDeadline) : options.demoDeadline;
     const demo = demoDeadline !== undefined;
     if (request.query.logo !== undefined) {
-      if (!options.reusable || !demo || (options.now ?? Date.now)()>=demoDeadline ||
+      if (!options.reusable || !options.official && (!demo || (options.now ?? Date.now)()>=demoDeadline) ||
           typeof request.query.logo !== "string" || !competitionIdPattern.test(request.query.logo)) return response.sendStatus(404);
       const [image] = await options.db.$queryRaw<{ logo:Uint8Array|null; key:string|null }[]>`SELECT s.logo,s.logo_object_key AS key FROM public.competition_sponsors s
         JOIN public.competitions c ON c.id=s.competition_id AND c.status IN ('ACTIVE','PAUSED') AND c.deleted_at IS NULL
@@ -102,13 +104,14 @@ export function createAdminApp(options: {
       return body ? response.type("image/webp").send(body) : response.sendStatus(404);
     }
     if (request.query.workflow === "1") {
-      if (!options.clientWorkflow || !demo || (options.now ?? Date.now)() >= demoDeadline) return response.json({ active: false });
+      if (!options.clientWorkflow || !options.official && (!demo || (options.now ?? Date.now)() >= demoDeadline)) return response.json({ active: false });
       if (options.reusable) {
-        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)());
+        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)(),options.official);
         if (owned) return response.json(owned);
       }
       return response.json(await publicClientResults(options.db,options.weeklyScoring));
     }
+    if (options.official) return response.json([]);
     const results = demo && (options.now ?? Date.now)() >= demoDeadline ? [] : await publishedResults(options.db);
     response.json(results.map(({ week, winners }) => ({ week, ...(demo ? { demo: true } : {}),
       winners: winners.map(({ participantId }, index) => ({ participantId, place: index + 1 })) })));
@@ -123,11 +126,11 @@ export function createAdminApp(options: {
       if (options.reusable) app.use("/api/admin/competitions/:competitionId/sponsors",competitionSponsorRoutes(options.judging,options.sponsorStore));
       app.use("/api/admin/competitions/:competitionId/history",
         competitionHistoryRoutes(options.db, options.judging, options.signImage, options.reviewPhotos ?? options.reviewSafeguards,
-          options.reusable ? clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true) : undefined,
-          options.reusable ? recovery : undefined));
-      app.use("/api/admin", competitionDraftRoutes(options.judging,options.reusable,options.now));
+          options.reusable ? clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true,options.official) : undefined,
+          options.reusable ? recovery : undefined,options.official));
+      app.use("/api/admin", competitionDraftRoutes(options.judging,options.reusable,options.now,options.official));
       if (options.reusable) {
-        const ownedWorkflow = clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true);
+        const ownedWorkflow = clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true,options.official);
         const ownedRead = adminReadApi(options.db,options.signImage,options.now ?? Date.now,options.reviewPhotos,true,true,options.judging);
         const ownedJudgeScope = judgeReadScope(options.judging,true,true);
         const ownedJudging = judgingApi(options.judging,options.account.email,options.candidate?.email,
@@ -137,6 +140,7 @@ export function createAdminApp(options: {
           const choice = response.locals.staff?.role==="ADMIN" ? request.get("X-RIO-View-Competition") : undefined;
           if (choice && choice!=="legacy" && !competitionIdPattern.test(choice)) return response.status(400).json({ code:"INVALID_COMPETITION" });
           if (choice==="legacy") {
+            if (options.official) return response.sendStatus(404);
             if (request.method!=="GET" && !request.path.startsWith("/recovery")) return response.sendStatus(403);
             response.locals.competitionId = null;
             if (request.path.startsWith("/recovery") && recovery) return recovery(request,response,next);
@@ -149,7 +153,11 @@ export function createAdminApp(options: {
             ORDER BY (status IN ('ACTIVE','PAUSED')) DESC,updated_at DESC,id LIMIT 1`;
           if (choice && !active) return response.status(404).json({ code:"COMPETITION_NOT_FOUND" });
           if (!active) {
-            if (!await hasManagedCompetition(options.db)) return next();
+            if (!options.official && !await hasManagedCompetition(options.db)) return next();
+            if (options.official && request.method==="GET") {
+              if (request.path==="/dashboard") return response.json({ participants:0,submissions:0,rounds:[],recent:[],currentRound:null });
+              if (["/participants","/rounds","/submissions"].includes(request.path)) return response.json({ rows:[],total:0,page:1,limit:12 });
+            }
             if (request.path.startsWith("/recovery") && recovery) return recovery(request,response,next);
             return response.status(404).json({ code:"COMPETITION_NOT_FOUND" });
           }
@@ -194,15 +202,17 @@ export function createAdminApp(options: {
 
 async function start(environment: NodeJS.ProcessEnv) {
   const demoDeadline = isolatedDemoDeadline(environment);
+  const official = officialCompetitionProfile(environment);
   const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
   const weeklyScoring = environment.RIO_WEEKLY_SCORING === "true";
   const reusable = environment.RIO_REUSABLE_COMPETITION_ENABLED === "true";
-  if (reusable && (!weeklyScoring || !clientWorkflow || demoDeadline === undefined && environment.RIO_ADMIN_DB_MODE !== "local")) {
+  if (reusable && (!weeklyScoring || !clientWorkflow || demoDeadline === undefined && !official && environment.RIO_ADMIN_DB_MODE !== "local")) {
     throw new Error("Reusable workflows require the isolated scored competition profile");
   }
   if (weeklyScoring && !clientWorkflow) throw new Error("Weekly scoring requires the client workflow");
-  if (clientWorkflow && demoDeadline === undefined && environment.RIO_ADMIN_DB_MODE !== "local") throw new Error("Client workflow requires an isolated demo");
-  if (environment.RIO_RDS_STAGE === "client-demo" && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
+  if (clientWorkflow && demoDeadline === undefined && !official && environment.RIO_ADMIN_DB_MODE !== "local") throw new Error("Client workflow requires an isolated demo");
+  if (official && (!reusable || environment.RIO_ENABLE_JUDGING!=="true") ||
+      (official || environment.RIO_RDS_STAGE === "client-demo") && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
     throw new Error("Hosted demo requires the authenticated read-only admin profile");
   }
   const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
@@ -220,7 +230,7 @@ async function start(environment: NodeJS.ProcessEnv) {
       const password = readRdsFile(environment.RIO_JUDGING_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
       if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid judging credential");
       return { ...config, user: "rio_judging_writer", password, options: "-c search_path=public -c timezone=UTC" };
-    })() : sydneyRdsDatabase(environment, "rio_judging_writer")), max: 3, connectionTimeoutMillis: 5000,
+    })() : sydneyRdsDatabase(environment, official ? "rio_official_judging_writer" : "rio_judging_writer")), max: 3, connectionTimeoutMillis: 5000,
   }) }) : undefined;
   try {
     if (candidate && judging && await judging.judge.findUnique({ where: { email: candidate.email }, select: { id: true } })) {
@@ -230,8 +240,8 @@ async function start(environment: NodeJS.ProcessEnv) {
     await Promise.allSettled([db.$disconnect(), judging?.$disconnect()]);
     throw error;
   }
-  const corrections = demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,
+  const corrections = official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,
     demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true,
     sponsorStore:reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
       sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined });

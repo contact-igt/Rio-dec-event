@@ -69,3 +69,7 @@ SSH to the existing instance timed out. A fresh RDS recovery point, read-only da
 ## 2026-12-11 — Handover limits
 
 The current hosted website is demo-only and retains the existing deadline. The final official dates, production profile and public launch are pending separate approval. The original participant-specific one-chance report was not reproduced on live data. The traced UI did restore the prior returning code automatically; the new code clears it and refreshes the context. Existing and newly normalized sponsor assets coexist until an Admin replaces an older logo. A permanent test-data purge remains pending exact-ID approval.
+
+## 2026-12-12 — Official activation remains a client decision
+
+The isolated demo gate expired as scheduled. The official profile must verify the empty public snapshot and private service readiness before Vercel release. Preserve the three existing official legacy round rows without exposing them as the active schedule. The operator creates and activates the actual competition when dates and details are approved.

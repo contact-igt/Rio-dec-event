@@ -272,3 +272,7 @@ The user approved the five-criterion tie order for the provisional demo and a ma
 ## 2026-12-11 — Client handover boundaries
 
 Keep Mangaiyarum Margaliyum as the fixed public brand. Internal competition names belong in the Admin workspace. The selected Admin browsing context never activates a public competition. Pause retains the public competition and stops entries; completion requires published results where applicable. Deletion requires the exact name and hides the competition without removing its records. Permanent cleanup is a separate approved exact-ID operation. Store newly uploaded sponsor images privately in S3 and serve visible assets through the existing gateway. Keep the demo disclosure until the separately verified official profile is in service.
+
+## 2026-12-12 — Official profile and cleanup separation
+
+Admin publication safeguards apply to ended competitions with real entries. An operator can instead use named soft deletion of an ended or paused competition. The official app uses dedicated roles and the configured active schedule. An authenticated gateway profile distinguishes official mode from the expired demo. The operator approved the exact two managed demo IDs and the three exact legacy round IDs in the verified inventory, with the official database, Admin accounts and Judge account excluded.

@@ -132,12 +132,14 @@ function Footer({ name }: { name:string }) {
 
 export default function Home() {
   const { state,loading,failed,retry } = usePublicCompetition();
-  const owned = state?.reusable === true;
-  const active = owned && state.active;
+  const hosted = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
+  const official = process.env.NEXT_PUBLIC_RIO_OFFICIAL_SITE === "true" || state?.reusable===true && state.demo===false;
+  const owned = official || state?.reusable === true || hosted && (loading || failed);
+  const active = state?.reusable && state.active;
   const weekCount = active ? state.weeks.length : owned ? 0 : competition.rounds;
   const scheduleWeeks = active ? state.weeks.map((week) => ({ label:"Week "+week.week,opens:week.opensAt,closes:week.closesAt })) :
     owned ? [] : weeks.map((label) => ({ label,opens:undefined,closes:undefined }));
-  const startDate = active && state.startsAt ? dateInIndia(state.startsAt) : owned ? "Schedule to be announced" : competition.startDate;
+  const startDate = active && state.startsAt ? dateInIndia(state.startsAt) : owned ? "Dates to be announced" : competition.startDate;
   const displayedPrizes = active ? Array.from({ length:state.winnerCount ?? 0 },(_,i) => {
     const prize = state.prizeSettings?.find((item) => item.position===i+1);
     return { label:prize?.title ?? `Prize ${i+1}`,description:prize?.details,photo:undefined };
@@ -149,7 +151,7 @@ export default function Home() {
       <Header />
       <RegistrationDraftProvider key={owned ? `${state?.id ?? ""}:${state?.activeRound ?? ""}` : "standard"}>
         <main id="main-content" className="landing">
-          {process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true" && (
+          {hosted && state?.demo && !official && (
             <p className="shell demo-notice">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
           )}
           <section className="hero" aria-labelledby="hero-heading">
@@ -157,6 +159,7 @@ export default function Home() {
             <div className="shell hero-grid">
               <div className="hero-story">
                 <h1 id="hero-heading">{competition.title} <span>{competition.titleAccent}</span></h1>
+                {official && <p className="hero-tagline" lang="ta">மங்கையரும் மார்கழியும்</p>}
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the competition for a chance to be shortlisted for combined final judging.</p>
@@ -165,7 +168,7 @@ export default function Home() {
                 </div>
                 <dl className="highlights">
                   <div><dt><LandingIcon name="calendar" />Competition starts</dt><dd>{startDate}</dd></div>
-                  <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{weekCount || "—"} {weekCount === 1 ? "week" : "weeks"}</dd></div>
+                  <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{weekCount ? `${weekCount} ${weekCount===1 ? "week" : "weeks"}` : "To be announced"}</dd></div>
                   <div><dt><LandingIcon name="photo" />Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
                   <div><dt><LandingIcon name="prize" />Weekly shortlist</dt><dd>Qualify for final judging</dd></div>
                 </dl>
@@ -174,7 +177,7 @@ export default function Home() {
             </div>
           </section>
 
-          <SponsorSection sponsors={owned ? state.sponsors ?? [] : state?.active && state.sponsors?.length ? state.sponsors : undefined} />
+          <SponsorSection sponsors={owned ? state?.sponsors ?? [] : state?.active && state.sponsors?.length ? state.sponsors : undefined} />
 
           <div className="band">
             <div className="shell about-grid">
@@ -252,7 +255,7 @@ export default function Home() {
                   <div className="schedule-information">
                     <div className="schedule-date">
                       <LandingIcon name="calendar" />
-                      <strong>{owned && !active ? "Registration is unavailable" : <>Starts <span>{startDate}.</span></>}</strong>
+                      <strong>{owned && !active ? "Competition dates will be announced soon." : <>Starts <span>{startDate}.</span></>}</strong>
                       {active && state.endsAt && <span>Ends {dateInIndia(state.endsAt)}.</span>}
                     </div>
                     <ul className="rules-list schedule-points" role="list">
@@ -260,8 +263,8 @@ export default function Home() {
                       <li>Final winners will be announced at the end of the competition.</li>
                       <li>{active && state.giftHamper ? state.giftHamper : "Prize and gift hamper details will be shared once confirmed."}</li>
                     </ul>
-                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state.registrationOpen ? "Submissions are open." :
-                      state.status==="PAUSED" ? "Submissions are temporarily paused." : state.status==="ENDED" ? "Submissions have ended." :
+                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state?.registrationOpen ? "Submissions are open." :
+                      state?.status==="PAUSED" ? "Submissions are temporarily paused." : state?.status==="ENDED" ? "Submissions have ended." :
                         "Submissions are currently closed." : competition.scheduleNote}</p>
                   </div>
                 </div>
@@ -306,7 +309,7 @@ export default function Home() {
 
           <div className="band winners-band">
             <div className="shell">
-              <WeeklyWinners key={state?.id ?? "legacy"} workflow={state} loading={loading} failed={failed} retry={retry} />
+              <WeeklyWinners key={state?.id ?? "legacy"} workflow={state ?? (official ? { reusable:true,active:false,prizes:[],weeks:[],winners:[] } : undefined)} loading={loading} failed={failed} retry={retry} />
             </div>
           </div>
 
@@ -324,14 +327,14 @@ export default function Home() {
 
           <section className="band closing-band" aria-labelledby="cta-heading">
             <div className="shell">
-              <Registration id="registration" competitionOpen={owned ? Boolean(active && state.registrationOpen) : undefined}>
+              <Registration id="registration" official={official} competitionOpen={owned ? Boolean(active && state?.registrationOpen) : undefined}>
                 <div className="prose">
                   <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
                   <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
                   <ul className="closing-highlights" role="list">
                     <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
                     <li><LandingIcon name="photo" />Up to {competition.weeklyEntries} Kolams per participant each week</li>
-                    <li><LandingIcon name="calendar" />{weekCount || "—"} {weekCount === 1 ? "week" : "weeks"} of competition</li>
+                    <li><LandingIcon name="calendar" />{weekCount ? `${weekCount} ${weekCount===1 ? "week" : "weeks"} of competition` : "Registrations will open soon"}</li>
                     <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
                 </div>
