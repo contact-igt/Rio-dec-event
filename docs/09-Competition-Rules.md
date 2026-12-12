@@ -32,3 +32,7 @@ A submitted zero is a valid mark. A missing criterion cannot be finalized. Missi
 ## 2026-12-07 — Provisional pre-deployment demo rules
 
 Use First Prize, Second Prize and Third Prize by default. Repeat winners across weeks are allowed and each participant may receive only one prize per week. Rank the highest fully finalized entry per participant from the exact weighted totals, then compare the averaged criteria in the priority above. Entries still equal share rank and a winner selection involving a remaining tie requires a written administrator decision. No random or submission-time tie-break is used. Publication requires a closed, elapsed round and complete judging. A week with too few eligible participants remains unpublished. The demo policy is approved for implementation. Final live rules and actual publication remain separate decisions.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+The public Terms & Conditions dialog shows every rule in English and Tamil, including exact client-approved wording for religious deities and sacred figures and the official Instagram follow requirement. Staff may verify Instagram follow status before prize distribution. Weekly shortlisted entries qualify for combined final judging and final winners are announced at the end of the competition.

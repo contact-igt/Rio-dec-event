@@ -304,3 +304,7 @@ Preserve global public recovery responses and rate limits. Prefer the matching a
 ## 2026-12-12 — Admin winner contacts and layout
 
 Extend the existing Admin-only history awards response with an opt-in phone and locality projection. Use the publication snapshot for the score and bind certificate links to that version. Reuse the scoped participant detail view. Keep address and email in the existing on-demand details response. Public results are unaffected.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+Confirmed client feedback authorizes bilingual public registration and rules, the approved religious-design and Instagram prize eligibility wording, and a single-column mobile registration form. The existing consent meanings, mandatory Instagram confirmation and optional promotional checkbox are retained.

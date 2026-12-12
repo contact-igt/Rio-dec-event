@@ -595,3 +595,28 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   .sponsor-track { flex-wrap: wrap; justify-content: center; }
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+@font-face {
+  font-family: "RIO Tamil";
+  src: url("/fonts/noto-sans-tamil.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+.tamil-copy {
+  display: block;
+  margin-block-start: 3px;
+  font-family: "RIO Tamil", sans-serif;
+  font-size: .86em;
+  font-weight: 400;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.registration .file-button { max-width: 57%; white-space: normal; }
+.registration .terms > span { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 780px) {
+  .registration .form-grid,
+  .registration .upload-list { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .registration .field :is(input:not([type="checkbox"]), textarea),
+  .registration .file-picker { min-height: 44px; }
+}

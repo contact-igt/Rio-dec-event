@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { Bilingual, RegistrationText, tamilFields } from "./registration-copy";
+import { TermsAndConditionsLink } from "./competition-rules";
 import { competition, instagram, legalLinks, photoGuidelines, registrationFields } from "./content";
 import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
@@ -102,7 +104,7 @@ function RequiredMark() {
 }
 
 function FieldError({ id, message }: { id: string; message?: string }) {
-  return message ? <p className="form-status field-error" id={`${id}-error`} role="alert">{message}</p> : null;
+  return message ? <p className="form-status field-error" id={`${id}-error`} role="alert"><RegistrationText text={message} field={Object.keys(tamilFields).find((field) => id.endsWith("-" + field)) as keyof typeof tamilFields | undefined} /></p> : null;
 }
 
 function RegistrationField({ field, prefix, indianMobiles = false, returning = false, error }: {
@@ -122,7 +124,7 @@ function RegistrationField({ field, prefix, indianMobiles = false, returning = f
 
   return (
     <div className={field === "address" || returning ? "field full" : "field"}>
-      <label htmlFor={id}>{returning ? "Registered WhatsApp Number" : label}{required ? <RequiredMark /> : <span> (optional)</span>}</label>
+      <label htmlFor={id}><Bilingual tamil={(returning ? "பதிவுசெய்த வாட்ஸ்அப் எண்" : tamilFields[field]) + (required ? "" : " (விருப்பம்)")}>{returning ? "Registered WhatsApp Number" : label}{required ? <RequiredMark /> : <span> (optional)</span>}</Bilingual></label>
       {field === "address" ? (
         <textarea name={field} id={id} required={required} rows={2} defaultValue={value} onChange={updateValue} {...feedback} />
       ) : (
@@ -186,11 +188,11 @@ function PhotoInput({
 
   return (
     <div className="upload">
-      <label htmlFor={id}>{guide.title}{required && <RequiredMark />}</label>
-      <span className="sr-only" id={`${id}-hint`}>{guide.summary}</span>
+      <label htmlFor={id}><Bilingual tamil={index === 0 ? "கோலத்தின் புகைப்படம்" : "கோலத்துடன் பங்கேற்பாளரின் புகைப்படம்"}>{guide.title}{required && <RequiredMark />}</Bilingual></label>
+      <span className="sr-only" id={`${id}-hint`}><RegistrationText text={guide.summary} /></span>
       <div className="file-picker">
-        <span className="file-button" aria-hidden="true">{selection?.file ? "Replace" : "Choose file"}</span>
-        <span className="file-name" aria-hidden="true">{selection?.file?.name ?? "No file chosen"}</span>
+        <span className="file-button" aria-hidden="true"><RegistrationText text={selection?.file ? "Replace" : "Choose file"} /></span>
+        <span className="file-name" aria-hidden="true">{selection?.file?.name ?? <RegistrationText text="No file chosen" />}</span>
         <input
           ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
           aria-describedby={`${id}-hint${photoError ? ` ${id}-error` : ""}`} aria-invalid={photoError ? true : undefined}
@@ -210,7 +212,7 @@ function PhotoInput({
           <button type="button" className="text-button" onClick={() => {
             updateSelection();
             input.current?.focus();
-          }}>Remove photograph {index + 1}</button>
+          }}><Bilingual tamil={`புகைப்படம் ${index + 1}-ஐ நீக்கவும்`}>Remove photograph {index + 1}</Bilingual></button>
         </div>
       )}
     </div>
@@ -699,13 +701,13 @@ export function Registration({ id, children, competitionOpen, official = false }
   if (local && publicId) {
     return (
       <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
-        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>Thank you for registering!</h2>
-        <p>Your registration was successful. No competition entry was submitted.</p>
+        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}><RegistrationText text="Thank you for registering!" /></h2>
+        <p><RegistrationText text="Your registration was successful. No competition entry was submitted." /></p>
         <dl className="registration-reference">
-          <dt>Registration ID</dt>
+          <dt><RegistrationText text="Registration ID" /></dt>
           <dd>{publicId}</dd>
         </dl>
-        <p>Please keep your registration ID for future reference.</p>
+        <p><RegistrationText text="Please keep your registration ID for future reference." /></p>
       </section></RegistrationLayout>
     );
   }
@@ -713,21 +715,21 @@ export function Registration({ id, children, competitionOpen, official = false }
   if (privateSubmission && publicId && submissionId) {
     return (
       <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
-        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}>{(receipt?.returning ?? returning) ? "Entry submitted successfully!" : "Thank you for registering!"}</h2>
-        <p>Your entry has been submitted successfully.</p>
+        <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}><RegistrationText text={(receipt?.returning ?? returning) ? "Entry submitted successfully!" : "Thank you for registering!"} /></h2>
+        <p><RegistrationText text="Your entry has been submitted successfully." /></p>
         <dl className="registration-reference">
-          <dt>Registration ID</dt>
+          <dt><RegistrationText text="Registration ID" /></dt>
           <dd>{publicId}</dd>
-          <dt>Submission ID</dt>
+          <dt><RegistrationText text="Submission ID" /></dt>
           <dd>{submissionId}</dd>
         </dl>
-        {receipt && <p>Remaining entries this week: {receipt.remaining}</p>}
+        {receipt && <p><Bilingual tamil={`இந்த வாரம் மீதமுள்ள சமர்ப்பிப்பு வாய்ப்புகள்: ${receipt.remaining}`}>Remaining entries this week: {receipt.remaining}</Bilingual></p>}
         {workflow && issuedCode && <div className="registration-reference">
-          <strong>Private Returning Code</strong>
+          <strong><RegistrationText text="Private Returning Code" /></strong>
           <p><code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code></p>
         </div>}
-        <p>{workflow && issuedCode ? "Save your Registration ID, Submission ID and Returning Code for future entries."
-          : "Save your Registration ID and Submission ID."}</p>
+        <p><RegistrationText text={workflow && issuedCode ? "Save your Registration ID, Submission ID and Returning Code for future entries."
+          : "Save your Registration ID and Submission ID."} /></p>
         {workflow && (receipt?.remaining ?? 0) > 0 && <button type="button" className="button secondary" onClick={() => {
           if (!returning) toggleMode();
           setReturningCode("");
@@ -743,15 +745,15 @@ export function Registration({ id, children, competitionOpen, official = false }
           registeredParticipantRef.current = undefined;
           uploadIdempotencyKeyRef.current = undefined;
           submissionLock.current = "idle";
-        }}>Submit another entry</button>}
+        }}><RegistrationText text="Submit another entry" /></button>}
       </section></RegistrationLayout>
     );
   }
 
   if (submitting) return (
     <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
-      <h2 id={headingId}>Submitting…</h2>
-      <p role="status">{submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"}</p>
+      <h2 id={headingId}><RegistrationText text="Submitting…" /></h2>
+      <p role="status"><RegistrationText text={submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"} /></p>
     </section></RegistrationLayout>
   );
 
@@ -773,12 +775,12 @@ export function Registration({ id, children, competitionOpen, official = false }
     <RegistrationLayout introduction={children} participantId={verifiedMember?.publicId}
       credentials={isReturning && lookupCode && verifiedMember?.registered ? { whatsapp: mobile, returningCode: lookupCode } : undefined}>
     <section className="registration" id={id} aria-labelledby={headingId}>
-      <h2 ref={heading} id={headingId} tabIndex={-1}>{isReturning ? "Submit Another Kolam" : "Register for the Competition"}</h2>
-      <p className="preview-note" id={previewId}>{local
+      <h2 ref={heading} id={headingId} tabIndex={-1}><RegistrationText text={isReturning ? "Submit Another Kolam" : "Register for the Competition"} /></h2>
+      <p className="preview-note" id={previewId}><RegistrationText text={local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
         : official || privateSubmission
           ? "Upload your Kolam photo and a photo of yourself with your Kolam. Use JPEG or PNG, up to 5 MB each."
-          : "Development preview · Details and photos stay in this browser. Submission is disabled."}</p>
+          : "Development preview · Details and photos stay in this browser. Submission is disabled."} /></p>
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
@@ -788,7 +790,7 @@ export function Registration({ id, children, competitionOpen, official = false }
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
             indianMobiles={official || indianMobiles} returning={isReturning} error={formIssues[field]} />)}
           {(official || workflow) && isReturning && <div className="field full">
-            <label htmlFor={`${id}-returning-code`}>Private returning code <RequiredMark /></label>
+            <label htmlFor={`${id}-returning-code`}><Bilingual tamil="மீண்டும் சமர்ப்பிப்பதற்கான தனிப்பட்ட குறியீடு">Private returning code <RequiredMark /></Bilingual></label>
             <input id={`${id}-returning-code`} name="returning-code" type="password" value={returningCode} required
               aria-invalid={formIssues["returning-code"] ? true : undefined}
               aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
@@ -796,50 +798,50 @@ export function Registration({ id, children, competitionOpen, official = false }
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
           </div>}
         </div>}
-        {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
+        {checkingMobile && <p className="form-status" role="status"><RegistrationText text="Checking the competition week and submission chances…" /></p>}
         {!submissionWindowClosed && workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
-          <p className="form-status" role="status">Enter your code to check your weekly allowance.</p>
+          <p className="form-status" role="status"><RegistrationText text="Enter your code to check your weekly allowance." /></p>
         )}
         {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
-          {verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
-            : `Week ${verifiedMember.week}: ${verifiedMember.remaining} remaining ${verifiedMember.remaining === 1 ? "chance" : "chances"}.`}
+          <Bilingual tamil={verifiedMember.remaining === 0 ? `வாரம் ${verifiedMember.week}: சமர்ப்பிப்பு வரம்பை அடைந்துவிட்டீர்கள்.` : `வாரம் ${verifiedMember.week}: மீதமுள்ள வாய்ப்புகள் ${verifiedMember.remaining}.`}>{verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
+            : `Week ${verifiedMember.week}: ${verifiedMember.remaining} remaining ${verifiedMember.remaining === 1 ? "chance" : "chances"}.`}</Bilingual>
         </p>}
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
             <dl ref={partialConfirmation} tabIndex={-1}>
-              <dt>Registration ID (Registration Saved)</dt>
+              <dt><RegistrationText text="Registration ID (Registration Saved)" /></dt>
               <dd>{registeredParticipantId}</dd>
             </dl>
             <p className="registration-partial-note">
-              Registration saved. Retry your photo upload below.
+              <RegistrationText text="Registration saved. Retry your photo upload below." />
             </p>
             {workflow && issuedCode && <p className="registration-partial-note">
-              Save your private returning code: <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
+              <Bilingual tamil="மீண்டும் சமர்ப்பிப்பதற்கான தனிப்பட்ட குறியீட்டைப் பத்திரமாக வைத்துக்கொள்ளுங்கள்.">Save your private returning code:</Bilingual> <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
             </p>}
           </div>
         )}
         {showCompetitionFields && (needsProfile || missing?.instagram) && <div className="field full">
-          <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
+          <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer"><RegistrationText text="Follow on Instagram" /></a>
           <label className="terms">
             <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
               checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
               aria-describedby={formIssues.instagramConfirmed ? `${id}-instagramConfirmed-error` : undefined}
               onChange={(event) => setDraft((current) => ({ ...current, instagramConfirmed: event.target.checked }))} />
-            <span>I confirm that I follow RIO Hospital on Instagram.</span>
+            <span><Bilingual tamil="ரியோ மருத்துவமனையின் இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர்கிறேன் என்பதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
           </label>
           <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
         </div>}
         {showCompetitionFields && (needsProfile || missing?.consent) && <label className="terms">
           <input type="checkbox" name="photoUsageConsent" checked={draft.photoUsageConsent ?? false}
             onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />
-          <span>I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages.</span>
+          <span><RegistrationText text="I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages. (optional)" /></span>
         </label>}
         <div className="upload-list">
           <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
           <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
         </div>
-        {checkingPhoto && <p role="status" className="form-status">Checking photo...</p>}
-        {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
+        {checkingPhoto && <p role="status" className="form-status"><RegistrationText text="Checking photo..." /></p>}
+        {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}><RegistrationText text="Retry photo check" /></button>}
         {!awaitingPhotoRetry && (!(official || workflow) || !isReturning) && (
           <>
             <label className="terms">
@@ -851,7 +853,12 @@ export function Registration({ id, children, competitionOpen, official = false }
                   setDraft((current) => ({ ...current, accepted }));
                 }}
               />
-              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : official ? " and consent to saving my details and photographs for the competition." : privateSubmission ? " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
+              <span><Bilingual tamil={local ? "போட்டி விதிமுறைகளை ஏற்று, இந்த விவரங்களை உள்ளூர்ச் சோதனைத் தரவுத்தளத்தில் சேமிக்க ஒப்புதல் அளிக்கிறேன்."
+                : official ? "போட்டி விதிமுறைகளை ஏற்று, போட்டிக்காக எனது விவரங்களையும் புகைப்படங்களையும் சேமிக்க ஒப்புதல் அளிக்கிறேன்."
+                : privateSubmission ? "போட்டி விதிமுறைகளை ஏற்று, இந்தப் பாதுகாக்கப்பட்ட சோதனைக்காகச் சோதனை விவரங்களையும் புகைப்படங்களையும் சேமிக்க ஒப்புதல் அளிக்கிறேன்."
+                : "போட்டி விதிமுறைகளை ஏற்கிறேன்."}>
+                I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <TermsAndConditionsLink />}{local ? " and consent to saving these details in the local test database." : official ? " and consent to saving my details and photographs for the competition." : privateSubmission ? " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark />
+              </Bilingual></span>
             </label>
             <FieldError id={`${id}-accepted`} message={formIssues.accepted} />
             {(official || submissionActive) && <><label className="terms">
@@ -859,21 +866,21 @@ export function Registration({ id, children, competitionOpen, official = false }
                 aria-invalid={formIssues.eligible ? true : undefined}
                 aria-describedby={formIssues.eligible ? `${id}-eligible-error` : undefined}
                 onChange={(event) => setEligible(event.currentTarget.checked)} />
-              <span>I confirm I meet the women-only eligibility requirement.<RequiredMark /></span>
+              <span><Bilingual tamil="பெண்களுக்கு மட்டுமே இப்போட்டி என்ற தகுதி நிபந்தனையைப் பூர்த்திசெய்கிறேன் என்பதை உறுதிசெய்கிறேன்.">I confirm I meet the women-only eligibility requirement.<RequiredMark /></Bilingual></span>
             </label><FieldError id={`${id}-eligible`} message={formIssues.eligible} /></>}
           </>
         )}
         <div className="form-actions">
           <button type="submit" className="button" disabled={submitting} aria-describedby={previewId}>
-            {submitLabel}
+            <RegistrationText text={submitLabel} />
           </button>
         </div>
-        {error && <p className="form-status" role="alert">{error}</p>}
+        {error && <p className="form-status" role="alert"><RegistrationText text={error} /></p>}
       </form>
       {recoveryEnabled && isReturning && <ReturningCodeRecovery mobile={draft.values.whatsapp} />}
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
-      }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>
+      }}><RegistrationText text={returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"} /></button>
     </section>
     </RegistrationLayout>
   );

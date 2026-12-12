@@ -207,3 +207,7 @@ The user approved the five public and Admin correction groups and the existing g
 ## 2026-12-12 — Admin winner contacts and layout
 
 The user approved these Admin UI and winner-contact improvements and the guarded Admin API and Vercel rollout. Official data creation, activation, schedule changes and cleanup are outside this task.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+The client feedback attachment authorizes the targeted landing-page implementation and push to rio/feature/admin-panel. Scope is public frontend only. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.

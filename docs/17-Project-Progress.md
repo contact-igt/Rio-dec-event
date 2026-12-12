@@ -213,3 +213,7 @@ Implemented — Awaiting Review. Mobile-only recovery shares one public form and
 ## 2026-12-12 — Admin winner contacts and layout
 
 Implemented — Awaiting Review. The Admin Winners workspace shows published certificate cards with scoped winner contact actions and a saved-state indicator in Combined Ranking. Schedule groups the current IST dates and metrics, and Dashboard weekly cards stretch together on desktop and stack on smaller screens.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+The public registration form stacks fields and uploads through 780 px and retains its desktop grid. The form, recovery controls and public rules now carry English-first Tamil translations. Registration, publication, infrastructure and competition state were outside the scope. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.

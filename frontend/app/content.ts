@@ -63,17 +63,26 @@ export const steps = [
 ];
 
 export const rules = [
-  `The competition is open to women aged ${competition.minimumAge} to ${competition.maximumAge}, inclusive.`,
-  `Each participant may enter up to ${competition.weeklyEntries} Kolams per week, with two clear photographs per entry.`,
-  "All Kolams must be original, handmade and creative.",
-  "AI-generated Kolam images and other people's Kolams are not accepted.",
-  "Choose decorative themes and avoid depictions of sacred figures.",
-  "Only one Kolam per participant can be shortlisted each week.",
-  "Each participant can win only one final prize.",
-  "Social awareness and healthcare-related themes are welcome as optional themes.",
-  "The judges' decision will be final.",
-  "Collect prizes in person at an approved RIO hospital unit. Prize payments through GPay or NEFT are unavailable.",
-];
+  [`The competition is open to women aged ${competition.minimumAge} to ${competition.maximumAge}, inclusive.`,
+    `${competition.minimumAge} முதல் ${competition.maximumAge} வயது வரையிலான பெண்கள் இப்போட்டியில் பங்கேற்கலாம்.`],
+  [`Each participant may enter up to ${competition.weeklyEntries} Kolams per week, with two clear photographs per entry.`,
+    `ஒவ்வொரு பங்கேற்பாளரும் வாரத்திற்கு அதிகபட்சம் ${competition.weeklyEntries} கோலங்களைச் சமர்ப்பிக்கலாம். ஒவ்வொரு கோலத்திற்கும் இரண்டு தெளிவான புகைப்படங்கள் தேவை.`],
+  ["All Kolams must be original, handmade and creative.", "அனைத்துக் கோலங்களும் சொந்த வடிவமைப்பில், கையால் வரையப்பட்டு, படைப்பாற்றலுடன் இருக்க வேண்டும்."],
+  ["AI-generated Kolam images and other people's Kolams are not accepted.", "செயற்கை நுண்ணறிவால் உருவாக்கப்பட்ட கோலப் படங்களும் பிறர் வரைந்த கோலங்களும் ஏற்கப்படாது."],
+  ["To maintain the artistic focus of the competition, Kolam designs featuring religious deities or sacred figures are not permitted.",
+    "போட்டியின் கலைநயத்தைப் பேணும் வகையில், மதத் தெய்வங்கள் அல்லது புனித உருவங்கள் இடம்பெற்ற கோலங்கள் அனுமதிக்கப்படாது."],
+  ["Choose decorative themes.", "அலங்கார வடிவங்களைத் தேர்ந்தெடுங்கள்."],
+  ["Only one Kolam per participant can be shortlisted each week.", "வாரந்தோறும் ஒவ்வொரு பங்கேற்பாளரின் ஒரு கோலம் மட்டுமே இறுதிச் சுற்றுக்குத் தேர்வாகலாம்."],
+  ["Each participant can win only one final prize.", "ஒவ்வொரு பங்கேற்பாளரும் இறுதியில் ஒரு பரிசை மட்டுமே வெல்ல முடியும்."],
+  ["Social awareness and healthcare-related themes are welcome as optional themes.", "சமூக விழிப்புணர்வு மற்றும் உடல்நலம் சார்ந்த கருப்பொருள்களையும் விருப்பப்பட்டால் தேர்ந்தெடுக்கலாம்."],
+  ["The judges' decision will be final.", "நடுவர்களின் முடிவே இறுதியானது."],
+  ["Collect prizes in person at an approved RIO hospital unit. Prize payments through GPay or NEFT are unavailable.",
+    "அங்கீகரிக்கப்பட்ட ரியோ மருத்துவமனைக் கிளையில் பரிசுகளை நேரில் பெற்றுக்கொள்ள வேண்டும். GPay அல்லது NEFT மூலம் பரிசுத் தொகை வழங்கப்படாது."],
+  ["Submit one clear photograph of the complete Kolam and one clear photograph of yourself with the same Kolam.",
+    "முழுக் கோலமும் தெரியும் ஒரு தெளிவான புகைப்படத்தையும் அதே கோலத்துடன் நீங்கள் இருக்கும் ஒரு தெளிவான புகைப்படத்தையும் சமர்ப்பியுங்கள்."],
+  ["Weekly shortlisted entries qualify for combined final judging. Final winners are announced at the end of the competition.",
+    "வாரந்தோறும் தேர்வான கோலங்கள் ஒருங்கிணைந்த இறுதிச் சுற்று மதிப்பீட்டுக்குத் தகுதி பெறும். போட்டியின் முடிவில் இறுதி வெற்றியாளர்கள் அறிவிக்கப்படுவார்கள்."],
+] as const;
 
 export const judgingCriteria = [
   ["Creativity & Originality", "Original ideas and creative use of traditional Kolam techniques.", 25, "kolam"],

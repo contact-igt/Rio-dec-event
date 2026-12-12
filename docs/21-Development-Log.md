@@ -696,3 +696,7 @@ Parent mobile input was not passed to the recovery component, whose validation r
 ## 2026-12-12 — Admin winner contacts and layout
 
 Added winner cards with the published prize position, score, submission and week, plus scoped contact, certificate and details actions. Removed the empty assignment column after publication and preserved saved assignment states and review controls. Grouped schedule information and aligned Dashboard progress with the timeline. Added official-role coverage for contact privacy, historical association, correct certificate downloads and rejection of stale PDF links.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+Updated frontend/app/registration.tsx, returning-code-recovery.tsx, registration-copy.tsx, competition-rules.tsx, content.ts and globals.css. Added a self-hosted Noto Sans Tamil subset and its OFL. Verified with frontend lint, typecheck, official-profile production build, three demo-access tests and Chromium checks at 320, 360, 375, 390, 414, 768 and 1440 px. Browser fixtures covered form layout, Tamil font loading, rules link and Escape dismissal, unchecked optional consent, mandatory Instagram validation and the closed-window response. The tested validation paths sent no write requests. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.

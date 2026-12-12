@@ -1,5 +1,6 @@
 "use client";
 
+import { RegistrationText } from "./registration-copy";
 import { useId, useRef, useState } from "react";
 
 export function ReturningCodeRecovery({ mobile = "" }: { mobile?: string }) {
@@ -39,19 +40,19 @@ export function ReturningCodeRecovery({ mobile = "" }: { mobile?: string }) {
   }
 
   return <details className="code-recovery">
-    <summary>Forgot returning code?</summary>
+    <summary><RegistrationText text="Forgot returning code?" /></summary>
     <div className="code-recovery-fields">
       <div className="field">
-        <label htmlFor={id}>Registered WhatsApp number</label>
+        <label htmlFor={id}><RegistrationText text="Registered WhatsApp number" /></label>
         <input ref={input} id={id} type="tel" autoComplete="tel" maxLength={40} value={number ?? mobile}
           aria-invalid={invalid || undefined} aria-describedby={notice ? id + "-notice" : undefined}
           onChange={(event) => { setNumber(event.target.value); setInvalid(false); setNotice(""); }}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void send(); } }} />
       </div>
       <button className="button" type="button" disabled={working} onClick={() => void send()}>
-        {working ? "Sending…" : "Request Recovery"}
+        <RegistrationText text={working ? "Sending…" : "Request Recovery"} />
       </button>
-      {notice && <p id={id + "-notice"} className="form-status" role={invalid ? "alert" : "status"}>{notice}</p>}
+      {notice && <p id={id + "-notice"} className="form-status" role={invalid ? "alert" : "status"}><RegistrationText text={notice} /></p>}
     </div>
   </details>;
 }

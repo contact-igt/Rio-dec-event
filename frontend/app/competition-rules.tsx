@@ -3,6 +3,23 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { instagram, rules } from "./content";
 
+import { Bilingual } from "./registration-copy";
+
+function openRules(dialog: HTMLDialogElement | null) {
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+  dialog.querySelector(".rules-dialog-body")?.scrollTo(0, 0);
+}
+
+export function TermsAndConditionsLink() {
+  return <a href="#rules" aria-haspopup="dialog" onClick={(event) => {
+    const dialog = document.querySelector<HTMLDialogElement>("#competition-terms");
+    if (!dialog) return;
+    event.preventDefault();
+    openRules(dialog);
+  }}>terms and conditions</a>;
+}
+
 const previewRules = rules.slice(0, 7);
 
 export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode }) {
@@ -29,34 +46,29 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
   return <section className="competition-panel rules-section" id="rules" aria-labelledby="rules-heading">
     <div className="competition-panel-heading">{headingIcon}
       <div><h2 id="rules-heading">Competition Rules &amp; Guidelines</h2>
-        <p className="rules-note">Detailed terms and prize collection instructions will be shared once available.</p></div>
+        <p className="rules-note"><Bilingual tamil="போட்டி விதிமுறைகளையும் பரிசு பெறும் நிபந்தனைகளையும் படியுங்கள்.">Read the terms and prize collection rules.</Bilingual></p></div>
     </div>
     <div className="rules-preview" ref={preview}>
       <ul className="rules-list" role="list" ref={previewList}>
-        {previewRules.map((rule, index) => <li key={rule} data-fits={index < visibleCount} data-mobile-extra={index >= 5}>{rule}</li>)}
+        {previewRules.map(([rule, tamil], index) => <li key={rule} data-fits={index < visibleCount} data-mobile-extra={index >= 3}><span><Bilingual tamil={tamil}>{rule}</Bilingual></span></li>)}
       </ul>
     </div>
-    <button className="button rules-open" type="button" aria-haspopup="dialog" onClick={() => {
-      const modal = dialog.current;
-      if (!modal || modal.open) return;
-      modal.showModal();
-      modal.querySelector(".rules-dialog-body")?.scrollTo(0, 0);
-    }}>
-      View All Rules
+    <button className="button rules-open" type="button" aria-haspopup="dialog" onClick={() => openRules(dialog.current)}>
+      <span><Bilingual tamil="அனைத்து விதிமுறைகளையும் பார்க்கவும்">View All Rules</Bilingual></span>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M4 12h15m-6-6 6 6-6 6" />
       </svg>
     </button>
-    <dialog className="rules-dialog" ref={dialog} aria-labelledby="rules-dialog-heading">
+    <dialog id="competition-terms" className="rules-dialog" ref={dialog} aria-labelledby="rules-dialog-heading">
       <div className="rules-dialog-layout">
         <div className="rules-dialog-header">
-          <h2 id="rules-dialog-heading">Competition Rules &amp; Guidelines</h2>
-          <button className="button" type="button" onClick={() => dialog.current?.close()}>Close</button>
+          <h2 id="rules-dialog-heading"><Bilingual tamil="போட்டி விதிமுறைகள் மற்றும் நிபந்தனைகள்">Terms &amp; Conditions</Bilingual></h2>
+          <button className="button" type="button" onClick={() => dialog.current?.close()}><Bilingual tamil="மூடவும்">Close</Bilingual></button>
         </div>
         <div className="rules-dialog-body" tabIndex={0} role="region" aria-labelledby="rules-dialog-heading">
           <ul className="rules-list" role="list">
-            {rules.map((rule) => <li key={rule}>{rule}</li>)}
-            <li><span>Participants must follow <a className="text-button" href={instagram}>RIO&apos;s official Instagram page</a>.</span></li>
+            {rules.map(([rule, tamil]) => <li key={rule}><span><Bilingual tamil={tamil}>{rule}</Bilingual></span></li>)}
+            <li><span><Bilingual tamil="பங்கேற்பாளர்கள் ரியோ மருத்துவமனையின் அதிகாரப்பூர்வ இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர வேண்டும். பரிசு வழங்குவதற்கு முன், அவர்கள் பக்கத்தைப் பின்தொடர்கிறார்களா என்பது சரிபார்க்கப்படலாம். அதிகாரப்பூர்வ பக்கத்தைப் பின்தொடராதது பரிசு பெறும் தகுதியைப் பாதிக்கலாம்.">Participants must follow the <a className="text-button" href={instagram}>official RIO Hospital Instagram page</a>. Instagram follow status may be verified before prize distribution. Failure to follow the official page may affect prize eligibility.</Bilingual></span></li>
           </ul>
         </div>
       </div>

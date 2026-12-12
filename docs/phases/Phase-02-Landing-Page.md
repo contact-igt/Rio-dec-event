@@ -43,3 +43,7 @@ The floating contact icons and footer retain +91 76390 75222. The duplicate regi
 ## 2026-12-12 — Recovery and final UI corrections
 
 The sponsors carousel uses one rendered card per configured record and centres a sole sponsor. Rewards are labelled by position and configured type; only explicitly marked cash is formatted as INR. Published winner names require documented consent. Forgot Returning Code accepts just an editable WhatsApp number.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+Registration fields, upload controls and returning-participant inputs use a single full-width column on mobile and tablet through 780 px. Tamil follows English on the form, receipt and rules, using a self-hosted font. All rules remain available in the existing dialog.
