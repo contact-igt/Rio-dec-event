@@ -229,7 +229,10 @@ test("competition ownership enforces same-competition references and protects hi
   const adminOrigin = "https://fixture-admin.example.invalid";
   const adminPassword = randomBytes(32).toString("base64url");
   const adminAccount = await createAdminAccount("official-fixture@example.invalid",adminPassword);
-  app.use("/authenticated",adminAuth(adminAccount,adminOrigin),recoveryAdmin(officialJudge,officialReader,[adminAccount],true,true));
+  const authenticated = adminAuth(adminAccount,adminOrigin);
+  app.use("/authenticated",authenticated,recoveryAdmin(officialJudge,officialReader,[adminAccount],true,true));
+  app.use("/authenticated-history/:competitionId",authenticated,competitionHistoryRoutes(officialReader,officialJudge,undefined,false,
+    clientWorkflowRoutes(officialJudge,entryNow,undefined,{ publish:true,certificates:"winners" },true,true,true),undefined,true));
   app.use("/api/private-results-official",participantResults(officialPhoto,true,{ certificates:"winners" },false,true,true,true,true));
   app.use("/api/returning-codes",(request,response,next) => {
     if (request.get("authorization") !== "Bearer "+token) return response.sendStatus(401);
@@ -659,7 +662,35 @@ test("competition ownership enforces same-competition references and protects hi
       consentedNames:[ranking.ranking[0].participantId] });
     const published = await command("/active");
     assert.equal(published.winners.length,count-1);
+    const scopedHistory = "/authenticated-history/"+created.id;
+    const contactPath = scopedHistory+"/awards?contact=1";
+    assert.equal((await fetch(managed+contactPath)).status,401);
+    await get(created.id,"/awards?contact=1","assigned",403);
+    const management = await officialCommand(contactPath);
+    assert.equal(management.rows.length,count-1);
+    for (const winner of management.rows) {
+      assert.equal(winner.submissionId,awards[winner.position-1]);
+      const matching = ranking.ranking[winner.position-1];
+      assert.equal(winner.score,matching.average);
+      assert.equal(winner.participantId,matching.participantId);
+      const details = await officialCommand(scopedHistory+"/participants/"+winner.participantId);
+      assert.equal(winner.whatsapp,details.whatsapp);
+      assert.equal(winner.locality,details.locality);
+      assert.equal(winner.name,details.name);
+      assert.equal("address" in winner,false);
+      assert.equal("email" in winner,false);
+      assert.ok(details.submissions.some((entry) => (entry.submissionId ?? entry.publicId)===winner.submissionId));
+      const certPath = managed+scopedHistory+"/workflow/final/certificate/"+winner.position;
+      assert.equal((await fetch(certPath+"?publication=9999",{ headers:{ Cookie:cookie } })).status,409);
+      const pdf = await fetch(certPath+"?publication="+winner.version,{ headers:{ Cookie:cookie } });
+      assert.equal(pdf.status,200);
+      assert.match(pdf.headers.get("content-type"),/^application\/pdf/);
+      assert.match(pdf.headers.get("content-disposition"),new RegExp("FINAL-P"+winner.position+"-"+winner.participantId+"\\.pdf"));
+      await pdf.arrayBuffer();
+      await officialCommand("/authenticated-history/"+first.id+"/participants/"+winner.participantId,undefined,404);
+    }
     const recordedWinners = await (await get(created.id,"/awards","admin",200)).json();
+    assert.ok(recordedWinners.rows.every((winner) => !("whatsapp" in winner) && !("locality" in winner)));
     assert.equal(recordedWinners.rows.length,count-1);
     assert.equal(recordedWinners.rows[0].position,1);
     assert.equal(recordedWinners.rows[0].week,count);
@@ -667,6 +698,8 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(published.winners[0].prizeTitle,"Fixture award");
     assert.equal(published.winners[0].name,"Synthetic Participant");
     assert.ok(published.winners.slice(1).every(({ name }) => name === undefined));
+    assert.ok(published.winners.every((winner) => !("whatsapp" in winner) && !("locality" in winner) &&
+      !("address" in winner) && !("email" in winner)));
     assert.equal(published.weeks.filter((week) => week.publishedAt).length,count);
     if (count===4) {
       const correctionPath = workflow+"/entry/"+entries[0].submissionId;
@@ -693,6 +726,9 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await command("/active")).active,false);
     const history = await (await get(created.id,"/awards","admin",200)).json();
     assert.equal(history.rows[0].participantId,entries[0].registration.publicId);
+    const archivedContacts = await officialCommand(contactPath);
+    assert.equal(archivedContacts.rows[0].participantId,history.rows[0].participantId);
+    assert.equal(archivedContacts.rows[0].whatsapp,management.rows.find((winner) => winner.participantId===archivedContacts.rows[0].participantId).whatsapp);
     assert.deepEqual((await owner.query("SELECT * FROM competition_workflow")).rows[0],legacySchedule);
     if (count===4) {
       clock = origin;

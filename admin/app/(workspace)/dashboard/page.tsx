@@ -33,7 +33,7 @@ export default function DashboardPage() {
         <div><h2>{label}</h2><strong>{count ?? (data.rounds.length ? "—" : 0)}</strong></div>
       </section>)}</div>
       <div className="dashboard-split">
-        <section className="panel inset"><h2>Weekly progress</h2>
+        <section className="panel inset dashboard-week-card"><div className="section-title"><h2>Weekly progress</h2></div>
           {data.rounds.length ? <div className="table-scroll" role="region" aria-label="Weekly progress" tabIndex={0}>
             <table className="compact-table"><thead><tr><th scope="col">Week</th><th scope="col">Submitted</th><th scope="col">Reviewed</th><th scope="col">Pending</th></tr></thead>
               <tbody>{data.rounds.map((round) => {
@@ -43,7 +43,7 @@ export default function DashboardPage() {
               })}</tbody></table>
           </div> : <EmptyState title="No rounds recorded" />}
         </section>
-        <section className="panel inset">
+        <section className="panel inset dashboard-week-card">
           <div className="section-title"><CalendarDays size={20} aria-hidden /><h2>Competition timeline</h2></div>
           {data.rounds.length ? <div className="table-scroll" role="region" aria-label="Competition timeline" tabIndex={0}>
             <table className="compact-table"><thead><tr><th scope="col">Week</th><th scope="col">Opens (IST)</th><th scope="col">Closes (IST)</th><th scope="col">Status</th></tr></thead>
@@ -51,7 +51,7 @@ export default function DashboardPage() {
                 <td>{dateTime(round.opensAt)}</td><td>{dateTime(round.closesAt)}</td>
                 <td><Status value={round.status==="CLOSED" ? "Closed" : round.status!=="OPEN" ? "Upcoming" : competition?.status==="PAUSED" ? "Paused" : "Open"} /></td></tr>)}</tbody></table>
           </div> : <EmptyState title="No schedule configured" />}
-          <Link href="/rounds" className="text-link">View schedule <ArrowRight size={15} /></Link>
+          <Link href="/rounds" className="text-link dashboard-view-schedule">View schedule <ArrowRight size={15} /></Link>
         </section>
       </div>
       <section className="panel table-panel">

@@ -3,7 +3,7 @@ import type { StaffIdentity } from "./admin-auth.js";
 import type { AdminImageSigner } from "./admin-images.js";
 import { adminReadApi } from "./admin-read.js";
 import { competitionIdPattern } from "./competition-identity.js";
-import type { PrismaClient } from "./generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { judgeReadScope } from "./judging.js";
 import { shortSubmissionId } from "./submission-reference.js";
 import { shortlistState, weeklyReviewRows, type Candidate } from "./weekly-scoring.js";
@@ -33,7 +33,7 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
   });
   router.get("/overview", (_request, response) => response.locals.staff.role === "ADMIN"
     ? response.json(response.locals.competition) : response.status(403).json({ code: "FORBIDDEN" }));
-  router.get("/awards", async (_request, response) => {
+  router.get("/awards", async (request, response) => {
     if (response.locals.staff.role !== "ADMIN") return response.status(403).json({ code: "FORBIDDEN" });
     const id = response.locals.competitionId as string | null;
     if (id === null) {
@@ -43,9 +43,12 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
         WHERE v.state='PUBLISHED' ORDER BY v.version DESC,item.ordinality`;
       return response.json({ rows });
     }
+    const includeContact = request.query.contact === "1";
     const rows = await db.$queryRaw<{ version:number; position:number; participantId:string; name:string; submissionId:string;
+      whatsapp?:string; locality?:string;
       week:number; slot:number; prizeTitle:string|null; prizeDetails:string|null; snapshot:Candidate[]|null }[]>`
       SELECT v.version,a.position,p.public_id AS "participantId",p.name,s.public_id AS "submissionId",r.number AS week,s.slot,
+        ${includeContact ? Prisma.sql`p.whatsapp,p.locality,` : Prisma.empty}
         a.prize_title AS "prizeTitle",a.prize_details AS "prizeDetails",published.entries AS snapshot
       FROM public.competition_final_publications v
       JOIN public.competition_final_awards a ON (a.competition_id,a.publication_version)=(v.competition_id,v.version)

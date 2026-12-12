@@ -1443,3 +1443,7 @@ Roll out the versioned shortlist API to the Sydney Admin service only. Verify a 
 ## 2026-12-12 — Recovery and final UI corrections
 
 Roll out the compatible Sydney Admin and private photo/recovery services with a fresh recovery point covering protected writes. Gate the photo process restart on registration being closed and zero upload reservations. Keep port 4000 and the website adapter running. Compare protected records, request and verifier fingerprints, and verify TLS and gateway readiness. No migration or role change.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+The winner-contact release changes only the Admin API on Sydney. Use the existing fresh RDS recovery check and compare official data fingerprints and registration service PIDs before and after. Do not restart port 4000, the private photo API or the website adapter. No migration or grant changes are needed.

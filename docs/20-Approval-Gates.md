@@ -203,3 +203,7 @@ The user approved the shortlist publication correction, Rankings UI and existing
 ## 2026-12-12 — Recovery and final UI corrections
 
 The user approved the five public and Admin correction groups and the existing guarded Sydney and Vercel rollout. Existing registrations, images, scores, published results, codes, accounts and schedules are excluded from hosted test writes or cleanup.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+The user approved these Admin UI and winner-contact improvements and the guarded Admin API and Vercel rollout. Official data creation, activation, schedule changes and cleanup are outside this task.

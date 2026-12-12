@@ -659,14 +659,22 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
     if (staff(response).role !== "ADMIN" || !owned && !(await active()) || policy?.certificates !== "winners") return response.sendStatus(403);
     if (!/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place)) return response.sendStatus(404);
     const place = Number(request.params.place);
-    const entry = (await publishedFinal(db,scope(response)))?.winners[place - 1];
+    const competitionId = scope(response);
+    const publication = await publishedFinal(db,competitionId);
+    const expected = request.query.publication;
+    if (expected !== undefined && (!competitionId || typeof expected !== "string" || !/^[1-9]\d{0,9}$/.test(expected))) {
+      return response.status(400).json({ code:"INVALID_VERSION" });
+    }
+    if (expected !== undefined && Number(expected) !== publication?.version) {
+      return response.status(409).json({ code:"RESULT_CHANGED" });
+    }
+    const entry = publication?.winners[place - 1];
     if (!entry) return response.sendStatus(404);
     const person = await db.participant.findUnique({ where: { publicId: entry.participantId }, select: { name: true } });
     if (!person) return response.sendStatus(404);
-    const competitionId = scope(response);
     const [event] = competitionId ? await db.$queryRaw<{ id: string; name: string }[]>`
       SELECT competition_id AS id,competition_name AS name FROM public.competition_final_publications
-      WHERE competition_id=${competitionId}::uuid ORDER BY version DESC LIMIT 1` : [];
+      WHERE competition_id=${competitionId}::uuid AND version=${publication?.version}` : [];
     if (competitionId && !event) return response.sendStatus(404);
     const { certificateId, bytes } = await winnerCertificate(person.name, entry.participantId, "FINAL", place, !official,event);
     return response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));

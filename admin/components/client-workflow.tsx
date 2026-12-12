@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
-import { AdminError, adminAsset, adminRequest, dateTime, type Round } from "../lib/api";
+import { AdminError, adminRequest, dateTime, type Round } from "../lib/api";
 import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { EmptyState, Modal, PageHeading, Status } from "./ui";
 import { ScoreForm, type Criterion, type Score } from "./judging-score";
 import { formatJudgingScore } from "../lib/judging-scale";
+import { PublishedWinnerCertificates, prizePosition } from "./published-winner-certificates";
+import { useCompetitionSelection } from "./shell";
 
 type PublishedEntry = { participantId: string; submissionId: string };
 type Workflow = {
@@ -214,6 +216,7 @@ function ScoredShortlist({ week }: { week: number }) {
 export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | "ranking" | "winners" | "judge" }) {
   const { data, error, refresh } = useAdminData<Workflow>("/workflow");
   const rounds = useAdminData<{ rows: Round[] }>(view === "schedule" ? "/rounds" : null);
+  const competition = useCompetitionSelection();
   const action = useWorkflowAction(refresh,data?.competitionId);
   const [selectedWeek, setSelectedWeek] = useState<number>();
   const [editing, setEditing] = useState(false);
@@ -223,7 +226,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
   const version = current?.version ?? 0;
   const winnerLimit = data?.winnerCount ?? 3;
   const slots = data?.scored ? Math.min(winnerLimit,data.ranking.length) : winnerLimit;
-  const names = Array.from({ length:slots }, (_,index) => ["First Prize","Second Prize","Third Prize"][index] ?? `Prize ${index+1}`);
+  const names = Array.from({ length:slots }, (_,index) => prizePosition(index+1));
   const assigned = (draft?.version === version ? draft.entries : current?.winners.map(({ submissionId }) => submissionId)) ?? [];
   const activeWeek = data?.weeks.find(({ week }) => week === selectedWeek)?.week ?? data?.weeks[0]?.week;
   const scheduleWeeks = data?.weeks.length ? data.weeks : (rounds.data?.rows ?? [])
@@ -274,6 +277,8 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
   const titles = { dashboard: "Judging progress", schedule: "Rounds & Schedule", ranking: "Weekly rankings",
     winners: "Final winners", judge: "Final Judging" };
   const combined = data?.scored && view === "winners";
+  const competitionStatus = competition?.id === data?.competitionId ? competition?.status : data?.event?.status;
+  const showAssignment = data?.canAssign && current?.state !== "PUBLISHED";
   return <>
     <PageHeading title={titles[view]} />
     {!data ? view==="schedule" && error===404 ? <section className="panel inset"><EmptyState title="No competition schedule" />
@@ -286,13 +291,14 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
             : !data.competitionId && data.canEditSchedule && !editing
               ? <button type="button" className="button button--secondary" onClick={() => setEditing(true)}>Edit schedule</button> : null}</div>
         <dl className="detail-grid schedule-values">
-          <div><dt>Starts (IST)</dt><dd>{dateTime(data.event.startsAt)}</dd></div>
-          <div><dt>Ends (IST)</dt><dd>{dateTime(data.event.endsAt)}</dd></div>
+          <div><dt>Competition start (IST)</dt><dd>{dateTime(data.event.startsAt)}</dd></div>
+          <div><dt>Competition end (IST)</dt><dd>{dateTime(data.event.endsAt)}</dd></div>
           <div><dt>Configured weeks</dt><dd>{data.weeks.length}</dd></div>
           <div><dt>Final prizes</dt><dd>{winnerLimit}</dd></div>
           <div><dt>Final announcement (IST)</dt><dd>{dateTime(data.event.resultsAt)}</dd></div>
-          <div><dt>Status</dt><dd>{data.event.status==="PAUSED" ? "Paused" : data.weeks.some((week) => week.submissionStatus==="Submissions Open")
-            ? "Submissions open" : "Submissions closed"}</dd></div>
+          <div><dt>Competition status</dt><dd><Status value={competitionStatus
+            ? competitionStatus.charAt(0) + competitionStatus.slice(1).toLowerCase()
+            : data.weeks.some((week) => week.submissionStatus==="Submissions Open") ? "Submissions open" : "Submissions closed"} /></dd></div>
         </dl>
         {data.competitionId && data.canEditOwnedSchedule===false &&
           <p className="muted small">This competition has ended or been archived. Its schedule is read-only.</p>}
@@ -305,15 +311,15 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
             week.publicationState==="APPROVED" ? "Approved" : week.publishedAt ? "Previous shortlist published · updated scores pending" : "Awaiting publication";
           return <section className="panel inset" key={week.week}>
             <div className="section-title"><h2>Week {week.week}</h2><Status value={submissionStatus} /></div>
-            <dl className="detail-grid"><div><dt>Opens (IST)</dt><dd>{dateTime(week.opensAt)}</dd></div>
-              <div><dt>Closes (IST)</dt><dd>{dateTime(week.closesAt)}</dd></div></dl>
+            <dl className="detail-grid schedule-dates"><div><dt>Submissions open (IST)</dt><dd>{dateTime(week.opensAt)}</dd></div>
+              <div><dt>Submissions close (IST)</dt><dd>{dateTime(week.closesAt)}</dd></div></dl>
             <dl className="detail-grid schedule-counts">
               <div><dt>Submitted</dt><dd>{week.total}</dd></div><div><dt>Reviewed</dt><dd>{week.completed ?? week.total-week.pending}</dd></div>
               <div><dt>Pending</dt><dd>{week.pending}</dd></div><div><dt>Shortlist limit</dt><dd>{week.limit}</dd></div>
             </dl>
-            <dl className="detail-grid"><div><dt>Shortlist publication (IST)</dt><dd>{dateTime(week.publishAfter)}</dd></div>
+            <dl className="detail-grid schedule-publication"><div><dt>Shortlist publication (IST)</dt><dd>{dateTime(week.publishAfter)}</dd></div>
               <div><dt>Publication status</dt><dd>{publicationStatus}</dd></div></dl>
-            <Link className="text-link" href={data.competitionId ? `/competitions?records=${data.competitionId}&tab=submissions&round=${week.week}` :
+            <Link className="text-link schedule-view-entries" href={data.competitionId ? `/competitions?records=${data.competitionId}&tab=submissions&round=${week.week}` :
               `/gallery?round=${week.week}`}>View entries</Link>
           </section>;
         })}
@@ -362,22 +368,26 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
       </section>}
       {combined && <section className="panel table-panel"><div className="section-header"><h2>Combined ranking</h2></div>
         {data.ranking.length ? <div className="table-scroll" role="region" aria-label="Combined final ranking" tabIndex={0}><table>
-          <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Entry</th><th>Week</th><th>Kolam photo</th><th>Score</th><th>Prize status</th><th>Assignment</th></tr></thead>
+          <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Entry</th><th>Week</th><th>Kolam photo</th><th>Score</th><th>Prize status</th>{showAssignment && <th>Assign prize</th>}</tr></thead>
           <tbody>{data.ranking.map((row) => row.entryIds.map((id) => {
             const published = data.published?.findIndex((entry) => entry.submissionId === id) ?? -1;
             const selected = assigned.indexOf(id);
+            const savedPlace = current?.winners.findIndex((entry) => entry.submissionId === id) ?? -1;
             const assignment = names.flatMap((label,index) => data.ranking[index]?.rank === row.rank ? [{ label,index }] : []);
             const sameParticipant = assigned.some((entry) => entry !== id && row.entryIds.includes(entry));
             return <tr key={id}><th scope="row">{row.rank}</th><td>{row.participantId}</td><td>{row.name}</td>
               <td><Link className="text-link" href={`/gallery/${id}`}>{id}</Link></td><td>{data.entryWeeks?.[id] ?? id.match(/-W(\d+)-/)?.[1] ?? "—"}</td>
               <td><div className="workflow-thumbnail"><PrivatePhoto id={id} kind="MAIN" /></div></td>
-              <td>{formatJudgingScore(row.average)}</td><td>{published >= 0 ? `Prize ${published+1} published` : selected >= 0 ? `Prize ${selected+1} selected` : "Unassigned"}</td>
-              <td>{data.canAssign && current?.state !== "PUBLISHED" && assignment.map(({ label,index }) =>
+              <td>{formatJudgingScore(row.average)}</td><td><div className="winner-table-status">
+                <Status value={published >= 0 ? "Published" : savedPlace >= 0 ? "Assigned" : "Not Assigned"} />
+                {(published >= 0 || savedPlace >= 0) && <span>{prizePosition((published >= 0 ? published : savedPlace)+1)}</span>}
+              </div></td>
+              {showAssignment && <td className="winner-table-actions">{assignment.map(({ label,index }) =>
                 <button type="button" key={label} className="button button--secondary"
                   disabled={action.busy || (selected >= 0 && selected !== index) || sameParticipant}
                   onClick={() => setDraft({ version, entries:Array.from({ length:slots },
                     (_,slot) => slot === index ? (selected === index ? "" : id) : assigned[slot] ?? "") })}>
-                  {selected === index ? `Remove ${label}` : `Assign ${label}`}</button>)}</td></tr>;
+                  {selected === index ? `Remove ${label}` : `Assign ${label}`}</button>)}</td>}</tr>;
           }))}</tbody>
         </table></div> : <p className="inset">Publish all weekly shortlists to see the combined ranking.</p>}
       </section>}
@@ -386,11 +396,10 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
         {data.ranking.length ? <ol>{data.ranking.map((row) => <li key={row.participantId}>
           {row.rank}. {row.participantId} · {row.entryIds.join(", ")} · {formatJudgingScore(row.average)}</li>)}</ol> : <p>No final scores yet.</p>}
       </section>}
-      {view === "winners" && <section className="panel inset">
-        {(data.published ?? []).map((entry, index) => <p key={entry.participantId}>
-          {names[index] ?? `Prize ${index+1}`} · {entry.submissionId} · <a className="text-link"
-            href={adminAsset(`/workflow/final/certificate/${index + 1}`)}>Download published certificate</a></p>)}
-        {current?.state !== "PUBLISHED" && (!slots || data.ranking.length < slots || data.pendingFinal || data.scored && !data.canAssign ?
+      {view === "winners" && Boolean(data.published?.length) && <PublishedWinnerCertificates
+        key={data.competitionId ?? "legacy"} competitionId={data.competitionId} published={data.published ?? []} />}
+      {view === "winners" && current?.state !== "PUBLISHED" && <section className="panel inset">
+        {!slots || data.ranking.length < slots || data.pendingFinal || data.scored && !data.canAssign ?
           <p>{data.weeks.some((week) => !week.publishedAt) ? `Awaiting shortlist publication for ${data.weeks.filter((week) => !week.publishedAt).map((week) => `Week ${week.week}`).join(", ")}.` :
             !data.canAssign && data.scored ? "Winner assignment opens during the configured final review window." : "No eligible final ranking is available."}</p> :
           <form className="form-stack" onSubmit={selectWinners} key={current?.version ?? 0}>
@@ -412,7 +421,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
               <button type="button" className="button button--secondary" disabled={action.busy || draft?.version === version || data.scored && !data.canPublishFinal}
                 onClick={() => setConfirmFinal(true)}>Confirm &amp; publish winners</button>
             </>}
-          </form>)}
+          </form>}
       </section>}
     </>}
     {confirmFinal && current?.state === "APPROVED" && <Modal title="Publish final winners?" onClose={() => setConfirmFinal(false)}>

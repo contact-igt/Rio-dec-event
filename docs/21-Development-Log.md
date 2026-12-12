@@ -692,3 +692,7 @@ The Admin production build, TypeScript, lint and five Admin tests passed. The ba
 ## 2026-12-12 — Recovery and final UI corrections
 
 Parent mobile input was not passed to the recovery component, whose validation read separate state. Some controls lacked the standard field wrapper. Dashboard recovery loaded only the selected competition. The Judges summary queried a legacy publication table unavailable to the official role. The replacement keeps scoped assignment and reassignment controls and uses the weekly scoring store. Isolated PostgreSQL with official role grants passed recovery through the real adapter, persistence, generic unknown and invalid responses, duplicate requests, active preference, historical ambiguity, password-confirmed reset, old-code rejection and certificate download. It also passed weekly and final publication and consented name projection. Admin and frontend lint, TypeScript builds, Prisma validation, five Admin and three site tests, and desktop/tablet/mobile browser fixtures passed.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Added winner cards with the published prize position, score, submission and week, plus scoped contact, certificate and details actions. Removed the empty assignment column after publication and preserved saved assignment states and review controls. Grouped schedule information and aligned Dashboard progress with the timeline. Added official-role coverage for contact privacy, historical association, correct certificate downloads and rejection of stale PDF links.

@@ -300,3 +300,7 @@ Keep the shortlist approval audit version. Record approval and publication in on
 ## 2026-12-12 — Recovery and final UI corrections
 
 Preserve global public recovery responses and rate limits. Prefer the matching active registration. If historical matches are ambiguous, the existing request anchors the queue item and an administrator selects a verified registration before resetting one code. Keep the consent to publish a winner name in the existing publication snapshot. Older awards without recorded consent display registration IDs.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Extend the existing Admin-only history awards response with an opt-in phone and locality projection. Use the publication snapshot for the score and bind certificate links to that version. Reuse the scoped participant detail view. Keep address and email in the existing on-demand details response. Public results are unaffected.

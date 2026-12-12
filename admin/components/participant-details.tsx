@@ -7,7 +7,7 @@ import { Modal, Pagination, Status } from "./ui";
 import { dateTime, entryReference, type Person, type ParticipantDetail } from "../lib/api";
 import { useWorkspaceProfile } from "./shell";
 
-export function ParticipantDetails({ person, onClose, root = "", entryHref }: { person: Person; onClose(): void; root?:string; entryHref?(id:string):string }) {
+export function ParticipantDetails({ person, onClose, root = "", entryHref }: { person: Pick<Person,"publicId"|"name">; onClose(): void; root?:string; entryHref?(id:string):string }) {
   const judge = useWorkspaceProfile()?.role === "JUDGE";
   const [page, setPage] = useState(1);
   const { data, error, refresh } = useAdminData<ParticipantDetail>(`${root}/participants/${person.publicId}?page=${page}&limit=5`);

@@ -102,8 +102,12 @@ a, button, input, textarea, select, summary { outline-offset: 3px; }
 .stat-icon--pink { background: var(--pink-tint); }
 .stat-icon--lavender { background: var(--background); }
 .stat-icon--green { background: #def1e8; color: #225741; }
-.dashboard-split { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 17px; margin-bottom: 17px; }
-.dashboard-split > :first-child { display: flex; flex-direction: column; }
+.dashboard-split { display: grid; align-items: stretch; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 17px; margin-bottom: 17px; }
+.dashboard-week-card { display: flex; flex-direction: column; min-width: 0; }
+.dashboard-week-card .section-title { min-height: 24px; }
+.dashboard-week-card :is(th,td) { line-height: 1.45; }
+.dashboard-week-card td .status { padding-block: 0; font-size: inherit; line-height: inherit; }
+.dashboard-view-schedule { align-self: flex-start; margin-top: auto; padding-top: 8px; }
 .chart { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 22px 3px 0; min-height: 215px; }
 .chart-column { display: grid; grid-template-rows: 1fr auto; align-items: end; min-width: 0; text-align: center; gap: 9px; }
 .bar-track { display: flex; justify-content: center; align-items: end; height: 155px; border-bottom: 1px solid #c9cde4; background: repeating-linear-gradient(to top, transparent 0, transparent 37px, #eff0f7 37px, #eff0f7 38px); }
@@ -317,7 +321,11 @@ select { padding-right: 8px; }
 .schedule-values { grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); }
 .schedule-cards { align-items: start; }
 .schedule-cards .section-title { justify-content: space-between; gap: 8px; }
-.schedule-counts { grid-template-columns: repeat(4,minmax(0,1fr)); padding-block: 8px; border-block: 1px solid var(--line); }
+.schedule-counts { grid-template-columns: repeat(auto-fit,minmax(min(100%,76px),1fr)); gap: 6px; }
+.schedule-values > div, .schedule-counts > div { background: #f3f3fb; border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.schedule-counts dd { font-variant-numeric: tabular-nums; }
+.schedule-dates, .schedule-publication { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.schedule-view-entries { display: flex; width: fit-content; margin-inline-start: auto; }
 
 .ranking-action { min-width: 110px; }
 .ranking-action .button { width: 100%; justify-content: center; margin: 0; }
@@ -331,3 +339,25 @@ select { padding-right: 8px; }
 }
 .shortlist-preview li div { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .shortlist-preview li > span { white-space: nowrap; font-weight: 700; }
+
+
+.winner-table-status { display: flex; align-items: center; gap: 6px; }
+.winner-table-actions .button { margin: 2px 5px 2px 0; }
+.published-certificates { margin-block: 16px; }
+.winner-certificate-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); gap: 14px; margin-top: 12px; }
+.winner-certificate {
+  --award-bg: #eeeff9; --award-ink: #383d78;
+  display: flex; flex-direction: column; padding: clamp(12px, 2vw, 18px);
+  border: 1px solid var(--line); border-radius: 11px; background: white; min-width: 0;
+}
+.winner-certificate[data-place="1"] { --award-bg: #fbf0dc; --award-ink: #81560b; }
+.winner-certificate[data-place="2"] { --award-bg: #eef0f8; --award-ink: #4f617a; }
+.winner-certificate[data-place="3"] { --award-bg: #f9ece4; --award-ink: #834823; }
+.winner-certificate-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.winner-certificate-heading > div { flex: 1 1 125px; overflow-wrap: anywhere; }
+.winner-certificate-heading p { color: var(--award-ink); font-size: .76rem; font-weight: 750; margin: 0 0 2px; }
+.winner-trophy { display: grid; place-items: center; width: 36px; height: 36px; background: var(--award-bg); color: var(--award-ink); border-radius: 8px; }
+.winner-certificate-details { gap: 9px; padding: 10px 0; border-block: 1px solid var(--line); }
+.winner-certificate-actions { display: grid; gap: 8px; margin-top: auto; }
+.winner-certificate-actions .button { justify-content: center; min-height: 40px; }
+.winner-contact-actions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,110px),1fr)); gap: 6px; }

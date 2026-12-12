@@ -209,3 +209,7 @@ Implemented — Awaiting Review. The Rankings confirmation now publishes a valid
 ## 2026-12-12 — Recovery and final UI corrections
 
 Implemented — Awaiting Review. Mobile-only recovery shares one public form and shows all eligible official requests in the Admin queue. Judges retains round assignments, Rankings hides unavailable controls, sponsor cards rotate without generated copies, and prize and winner information is clearly labelled.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Implemented — Awaiting Review. The Admin Winners workspace shows published certificate cards with scoped winner contact actions and a saved-state indicator in Combined Ranking. Schedule groups the current IST dates and metrics, and Dashboard weekly cards stretch together on desktop and stack on smaller screens.

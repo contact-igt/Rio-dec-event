@@ -71,3 +71,7 @@ Open the Rankings tab, choose the week and save the entries via Shortlist. Confi
 ## 2026-12-12 — Recovery and final UI corrections
 
 Dashboard recovery lists official requests across competitions. For ambiguous historical matches, verify identity and select the matching registration before confirming your password. The Judges page retains round assignments and omits the duplicate score table. Winner publication can include names individually when consent is verified.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Open Final Winners for the selected competition to view Published Winner Certificates. Copy Number and WhatsApp use the winner’s registered phone. View Details opens the existing competition-scoped participant record. A stale certificate link is blocked if the publication changes.
