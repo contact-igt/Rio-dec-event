@@ -318,3 +318,16 @@ select { padding-right: 8px; }
 .schedule-cards { align-items: start; }
 .schedule-cards .section-title { justify-content: space-between; gap: 8px; }
 .schedule-counts { grid-template-columns: repeat(4,minmax(0,1fr)); padding-block: 8px; border-block: 1px solid var(--line); }
+
+.ranking-action { min-width: 110px; }
+.ranking-action .button { width: 100%; justify-content: center; margin: 0; }
+.shortlist-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.shortlist-modal { max-width: 580px; }
+.shortlist-modal p + p { margin-top: 8px; }
+.shortlist-preview { display: grid; gap: 0; margin: 14px 0; padding: 0; list-style: none; }
+.shortlist-preview li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.shortlist-preview li div { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.shortlist-preview li > span { white-space: nowrap; font-weight: 700; }

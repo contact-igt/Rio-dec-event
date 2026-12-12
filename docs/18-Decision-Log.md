@@ -292,3 +292,7 @@ Treat draft HTTP 401 as a session failure before validation or persistence. Use 
 ## 2026-12-12 — Sponsor, prize and contact presentation
 
 The approved sponsor carousel moves for all non-empty sponsor lists. It repeats display elements only, pauses during interaction and shows a static wrapping list for reduced motion. The prize grid uses visible prize settings and actual prize positions. Missing details and unconfigured gift hampers are omitted.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Keep the shortlist approval audit version. Record approval and publication in one transaction when an authorized Admin confirms a valid saved selection. Keep exact scoring, unique participants, limit, round scope and version checks. The final winner save, approval and publication remain separate actions.

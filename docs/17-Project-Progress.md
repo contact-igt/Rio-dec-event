@@ -201,3 +201,7 @@ Implemented — Awaiting Review. The public page uses +91 76390 75222 from one c
 ## 2026-12-12 — Sponsor, prize and contact presentation
 
 Implemented — Awaiting Review. Public landing page only. The Sponsors section rotates any non-empty configured list and reveals names and optional websites on interaction. Prizes use published configuration, and the duplicate registration WhatsApp button is removed.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Implemented — Awaiting Review. The Rankings confirmation now publishes a valid persisted selection in one explicit action. Changed scores, recommendations and shortlist limits prompt review without replacing old publications. Rankings actions and the confirmation dialog have separate controls.

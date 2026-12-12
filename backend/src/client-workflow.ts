@@ -5,7 +5,7 @@ import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { rubric, scoreInput } from "./judging.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
 import { winnerCertificate } from "./winner-certificate.js";
-import { currentWeeklyScore, recommendShortlist, shortlistState, weeklyReviewRows } from "./weekly-scoring.js";
+import { currentWeeklyScore, recommendShortlist, shortlistState, weeklyReviewRows, type Candidate } from "./weekly-scoring.js";
 import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 
@@ -479,6 +479,17 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
     });
     return response.json({ ok:true });
   });
+  function selectionIssue(saved: Candidate[], recommended: Candidate[], limit: number) {
+    if (saved.length > limit) return "SHORTLIST_LIMIT_CHANGED";
+    const current = new Map(recommended.map((row) => [row.submissionId,row]));
+    if (saved.some(({ submissionId }) => !current.has(submissionId))) return "SHORTLIST_RECOMMENDATIONS_CHANGED";
+    if (saved.some(({ submissionId,participantId,sum,criteria }) => {
+      const row = current.get(submissionId)!;
+      return row.participantId !== participantId || row.sum !== sum ||
+        row.criteria.length !== criteria.length || row.criteria.some((value,index) => value !== criteria[index]);
+    })) return "SHORTLIST_SCORES_CHANGED";
+  }
+
   if (scored) router.get("/workflow/shortlist/:week", async (request,response) => {
     if (staff(response).role !== "ADMIN") return response.sendStatus(403);
     const data = await db.$transaction(async (tx) => {
@@ -498,6 +509,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         selected: publication?.entries.map(({ submissionId }) => submissionId) ?? [],
         published: published?.entries.map(({ submissionId }) => submissionId) ?? [],
         state:publication?.state ?? "REVIEW", publishedAt:published?.recordedAt,
+        selectionIssue:publication?.state === "PUBLISHED" ? undefined : selectionIssue(publication?.entries ?? [],recommended,week.limit),
         canSelect:demoActive && Boolean(policy?.publish) && publication?.state !== "PUBLISHED",
         canPublish:demoActive && policy?.publish && !pending && now() >= Math.max(+week.closesAt,+week.publishAfter) };
     },{ isolationLevel:"RepeatableRead" });
@@ -517,29 +529,51 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         const published = request.params.action === "publish";
         const selecting = request.params.action === "select";
         const current = await shortlistState(tx,week.id);
-        if (current?.state === "PUBLISHED" && published && request.body?.version === current.version-1) return;
-        if (!Number.isInteger(request.body?.version) || request.body.version !== (current?.version ?? 0)) contestError(409,"RESULT_CHANGED");
-        if (current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
-        if (owned && published && current?.state !== "APPROVED") contestError(409,"SHORTLIST_APPROVAL_REQUIRED");
+        const expected = request.body?.version;
+        if (current?.state === "PUBLISHED" && published) {
+          if (expected === current.version-1) return;
+          const [approval] = await tx.$queryRaw<{ selectedVersion: number | null }[]>`
+            SELECT approved_version AS "selectedVersion" FROM public.scored_shortlist_versions
+            WHERE round_id=${week.id}::uuid AND version=${current.approvedVersion} AND state='APPROVED'`;
+          if (Number.isInteger(expected) && expected === approval?.selectedVersion) return;
+        }
         const entries = await weeklyReviewRows(tx,week.id);
+        const { recommended } = recommendShortlist(entries.flatMap(({ value,submissionId,participantId }) =>
+          value && submissionId ? [{...value,submissionId,participantId}] : []),week.limit);
+        if (!Number.isInteger(expected) || expected !== (current?.version ?? 0) || current?.state === "PUBLISHED") {
+          if (!selecting && Number.isInteger(expected) && expected > 0 && current?.state !== "PUBLISHED") {
+            const [previous] = await tx.$queryRaw<{ entries: Candidate[] }[]>`
+              SELECT entries FROM public.scored_shortlist_versions WHERE round_id=${week.id}::uuid AND version=${expected}`;
+            const issue = previous && selectionIssue(previous.entries,recommended,week.limit);
+            if (issue) contestError(409,issue);
+          }
+          contestError(409,"RESULT_CHANGED");
+        }
         if (!selecting && (now() < Math.max(+week.publishAfter,+week.closesAt) || entries.some(({ submissionId,value }) => !submissionId || !value))) {
           contestError(409,"SHORTLIST_NOT_READY");
         }
-        const { recommended } = recommendShortlist(entries.flatMap(({ value,submissionId,participantId }) =>
-          value && submissionId ? [{...value,submissionId,participantId}] : []),week.limit);
-        const ids: unknown = selecting ? request.body?.entryIds : current?.entries.map(({ submissionId }) => submissionId) ?? [];
+        const saved = current?.entries ?? [];
+        if (!selecting) {
+          const issue = selectionIssue(saved,recommended,week.limit);
+          if (issue) contestError(409,issue);
+          if (recommended.length && !saved.length) contestError(409,"SHORTLIST_SELECTION_REQUIRED");
+        }
+        const ids: unknown = selecting ? request.body?.entryIds : saved.map(({ submissionId }) => submissionId);
         if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.length > week.limit ||
             ids.some((id) => !recommended.some(({ submissionId }) => id === submissionId))) contestError(422,"INVALID_SHORTLIST");
         const picks = recommended.filter(({ submissionId }) => ids.includes(submissionId));
-        const fingerprint = (rows: typeof recommended) => JSON.stringify(rows.map(({ participantId,submissionId,sum,criteria }) =>
-          [participantId,submissionId,sum,criteria]));
-        if (!selecting && recommended.length && (!picks.length || fingerprint(current?.entries ?? []) !== fingerprint(picks))) {
-          contestError(409,"SHORTLIST_APPROVAL_REQUIRED");
+        const snapshot = JSON.stringify(picks);
+        let version = (current?.version ?? 0)+1;
+        let approvedVersion = published ? current?.version ?? null : null;
+        // The explicit confirmation records approval and publication together under the competition lock.
+        if (owned && published && current?.state !== "APPROVED") {
+          await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by,approved_version)
+            VALUES(${week.id}::uuid,${version},'APPROVED',${snapshot}::jsonb,${actor.email},${current?.version ?? 0})`;
+          approvedVersion = version++;
         }
-        const version = (current?.version ?? 0)+1;
         await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by,approved_version)
           VALUES(${week.id}::uuid,${version},${published ? "PUBLISHED" : selecting ? "REVIEW" : "APPROVED"},
-          ${JSON.stringify(picks)}::jsonb,${actor.email},${published ? current?.version ?? null : null})`;
+          ${snapshot}::jsonb,${actor.email},${approvedVersion})`;
         if (published && !scope(response)) await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
           SELECT version+1,'DRAFT','[]','',${actor.email} FROM public.final_result_versions ORDER BY version DESC LIMIT 1`;
         return;

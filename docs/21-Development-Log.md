@@ -682,3 +682,9 @@ The operator reported HTTP 401 on POST /api/admin/competitions. Authentication r
 ## 2026-12-12 — Sponsor, prize and contact presentation
 
 Updated the public page, sponsor component, sponsor section, styles, content and public configuration types. Verified one, two and four sponsors in Playwright on desktop, tablet and mobile, including hover, click, tap, keyboard, optional links, reduced motion, configuration refresh, visible prizes and no overflow. Frontend lint, TypeScript, three access tests and the official profile production build passed. Live verification follows deployment.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Read-only TLS review confirmed both saved Week 1 entries exactly matched the finalized scores and current recommendations. The limit was two, the participants were distinct, judging was complete, publication was open and the writer had SELECT and INSERT. The saved state was REVIEW, while the publish API required APPROVED and the UI never sent that step. The confirmation now writes both audited versions atomically. Isolated PostgreSQL regression passed two-, three- and four-week workflows, real Admin authentication for shortlist and final publication, duplicate retries, selection persistence, stale limits and score revisions, participant status, public results and final rankings.
+
+The Admin production build, TypeScript, lint and five Admin tests passed. The backend build and Prisma validation passed. The general suite passed 40 tests with three PostgreSQL suites skipped in that run; the affected PostgreSQL ownership suite passed separately. Playwright verified the action spacing, confirmation dialog, duplicate-click prevention and stale-limit refresh at desktop, tablet and mobile widths.

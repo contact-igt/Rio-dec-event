@@ -195,3 +195,7 @@ The operator approved the official contact and draft-save fixes and deployment. 
 ## 2026-12-12 — Sponsor, prize and contact presentation
 
 The user approved the three public UI refinements and the existing GitHub and Vercel rollout. Admin, Judge, schedule, database and AWS changes were outside this scope.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+The user approved the shortlist publication correction, Rankings UI and existing AWS and Vercel deployment workflow. The user will retry official publication. Isolated test mutations do not authorize hosted score, selection, schedule or result changes.

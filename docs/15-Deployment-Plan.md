@@ -1435,3 +1435,7 @@ The existing official profile remains in service. Sydney staging reuses the offi
 ## 2026-12-12 — Official contact and draft saves
 
 The official gateway uses the existing Admin API JSON limit of 128 KiB only for the competition collection and individual UUID settings routes. All other limits and routing remain unchanged. The rollout used nginx -t and a graceful reload with a configuration rollback copy. Probes verified unsigned requests still return 401, oversized requests return 413, and application PIDs remain unchanged. No database or application-service cutover was required.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Roll out the versioned shortlist API to the Sydney Admin service only. Verify a fresh RDS recovery point, official registration and port 4000 readiness, and unchanged registration service PIDs and official data fingerprints. No migration or grant change is required. The previous Admin symlink is the rollback target.

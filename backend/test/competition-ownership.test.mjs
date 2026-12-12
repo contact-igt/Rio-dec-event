@@ -12,6 +12,7 @@ import express from "express";
 import pg from "pg";
 import sharp from "sharp";
 import { openCompetitionEntry } from "../src/competition-entry.ts";
+import { adminAuth, createAdminAccount } from "../src/admin-auth.ts";
 import { adminReadApi } from "../src/admin-read.ts";
 import { privateReturningCodes, recoveryAdmin } from "../src/returning-code-recovery.ts";
 import { competitionDraftRoutes } from "../src/competition-drafts.ts";
@@ -223,6 +224,14 @@ test("competition ownership enforces same-competition references and protects hi
     response.locals.competitionId = request.params.competitionId;
     next();
   },clientWorkflowRoutes(judge,entryNow,entryExpiry,{ publish:true,certificates:"winners" },true,true));
+  const adminOrigin = "https://fixture-admin.example.invalid";
+  const adminPassword = randomBytes(32).toString("base64url");
+  const adminAccount = await createAdminAccount("official-fixture@example.invalid",adminPassword);
+  app.use("/authenticated",adminAuth(adminAccount,adminOrigin));
+  app.use("/authenticated/:competitionId", (request,response,next) => {
+    response.locals.competitionId = request.params.competitionId;
+    next();
+  },clientWorkflowRoutes(officialJudge,entryNow,undefined,{ publish:true,certificates:"winners" },true,true,true));
   app.get("/active",async (_request,response) => response.json(await publicOwnedCompetition(reader,clock)));
   app.use((error,_request,response,_next) => response.status(500).json({ message:error.message }));
   server = app.listen(0,"127.0.0.1");
@@ -369,6 +378,21 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(response.status,expected,`${path}: ${response.status===expected ? "" : await response.text()}`);
     return response.json().catch(() => null);
   }
+  const unsigned = await fetch(managed+"/authenticated/"+first.id+"/workflow/shortlist/1");
+  assert.equal(unsigned.status,401);
+  const login = await fetch(managed+"/authenticated/auth/login",{
+    method:"POST",headers:{ Origin:adminOrigin,"Content-Type":"application/json" },
+    body:JSON.stringify({ email:adminAccount.email,password:adminPassword }),
+  });
+  assert.equal(login.status,200);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  async function officialCommand(path,input,expected=200) {
+    const response = await fetch(managed+path,{ method:input===undefined ? "GET" : "POST",
+      ...(input===undefined ? {} : { body:JSON.stringify(input) }),
+      headers:{ Origin:adminOrigin,Cookie:cookie,"Content-Type":"application/json" } });
+    assert.equal(response.status,expected,`${path}: ${response.status===expected ? "" : await response.text()}`);
+    return response.json();
+  }
   for (const count of [2,3,4]) {
     const origin = Date.UTC(2031,count,1);
     const hour = (hour) => new Date(origin+hour*3600000).toISOString();
@@ -400,6 +424,7 @@ test("competition ownership enforces same-competition references and protects hi
     const created = await command("/management/competitions",setup,201);
     const root = "/management/competitions/"+created.id;
     const workflow = "/manage-scope/"+created.id+"/workflow";
+    const officialWorkflow = "/authenticated/"+created.id+"/workflow";
     const archivedBefore = await command("/active");
     assert.equal(archivedBefore.active,false);
     await command(root+"/sponsors",{ action:"save",name:"Fixture sponsor",website:"javascript:alert(1)",position:1,visible:false },422);
@@ -472,12 +497,31 @@ test("competition ownership enforces same-competition references and protects hi
         selected.push(extra);
       }
       clock = origin+(i*3+2)*3600000;
-      const shortlist = workflow+"/shortlist/"+(i+1);
-      assert.equal((await command(shortlist)).limit,i+1);
-      await command(shortlist+"/select",{ entryIds:selected,version:0 });
-      await command(shortlist+"/publish",{ version:1 },409);
-      await command(shortlist+"/approve",{ version:1 });
-      await command(shortlist+"/publish",{ version:2 });
+      const shortlist = officialWorkflow+"/shortlist/"+(i+1);
+      assert.equal((await officialCommand(shortlist)).limit,i+1);
+      if (i===0) {
+        assert.equal((await officialCommand(shortlist+"/publish",{ version:0 },409)).code,"SHORTLIST_SELECTION_REQUIRED");
+        assert.equal((await officialCommand(shortlist+"/select",{ entryIds:[submissionId,submissionId],version:0 },422)).code,"INVALID_SHORTLIST");
+      }
+      await officialCommand(shortlist+"/select",{ entryIds:selected,version:0 });
+      assert.deepEqual((await officialCommand(shortlist)).selected,selected);
+      if (i===1) {
+        await owner.query("UPDATE competition_workflow_rounds SET shortlist_limit=1 WHERE round_id=$1",[round.id]);
+        assert.equal((await officialCommand(shortlist+"/publish",{ version:1 },409)).code,"SHORTLIST_LIMIT_CHANGED");
+        await owner.query("UPDATE competition_workflow_rounds SET shortlist_limit=2 WHERE round_id=$1",[round.id]);
+      }
+      await Promise.all([1,1].map(version => officialCommand(shortlist+"/publish",{ version })));
+      const published = await officialCommand(shortlist);
+      assert.equal(published.version,3);
+      assert.equal(published.state,"PUBLISHED");
+      assert.deepEqual(published.published,selected);
+      const snapshot = (await command("/active")).weeks.find(({ week }) => week === i+1);
+      assert.deepEqual(snapshot.entries.map(({ submissionId }) => submissionId),selected);
+      const update = await fetch(managed+"/api/private-results/updates",{ method:"POST", headers:{ Authorization:"Bearer "+token,"Content-Type":"application/json" },body:JSON.stringify({
+        whatsapp:firstPhone,publicId:registration.publicId,
+      }) });
+      assert.equal(update.status,200);
+      assert.equal((await update.json()).entries.find((entry) => entry.submissionId===submissionId).status,"SHORTLISTED");
     }
     const historyRounds = await (await get(created.id,"/rounds","admin",200)).json();
     assert.deepEqual(historyRounds.rows.map(({ number }) => number),Array.from({ length:count },(_,i) => i+1));
@@ -534,11 +578,11 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(ranking.winnerCount,count-1);
     assert.deepEqual(ranking.ranking[0].entryIds,[entries.at(-1).submissionId]);
     const awards = ranking.ranking.slice(0,count-1).map(({ entryIds }) => entryIds[0]);
-    await command(workflow+"/final",{ action:"save",version:0,entryIds:awards,resolution:"" });
-    await command(workflow+"/final",{ action:"approve",version:1 });
-    await command(workflow+"/final",{ action:"publish",version:2 },409);
+    await officialCommand(officialWorkflow+"/final",{ action:"save",version:0,entryIds:awards,resolution:"" });
+    await officialCommand(officialWorkflow+"/final",{ action:"approve",version:1 });
+    await officialCommand(officialWorkflow+"/final",{ action:"publish",version:2 },409);
     clock = origin+(count*3+3)*3600000;
-    await command(workflow+"/final",{ action:"publish",version:2 });
+    await officialCommand(officialWorkflow+"/final",{ action:"publish",version:2 });
     const published = await command("/active");
     assert.equal(published.winners.length,count-1);
     const recordedWinners = await (await get(created.id,"/awards","admin",200)).json();
@@ -556,9 +600,10 @@ test("competition ownership enforces same-competition references and protects hi
       assert.deepEqual((await command("/active")).winners,published.winners);
       await command(workflow+"/final",{ action:"save",version:3,entryIds:awards,resolution:"" },409);
       const shortlist = workflow+"/shortlist/1";
+      assert.equal((await command(shortlist+"/publish",{ version:1 },409)).code,"SHORTLIST_SCORES_CHANGED");
+      assert.deepEqual((await command(shortlist)).published,[entries[0].submissionId]);
       await command(shortlist+"/select",{ entryIds:[entries[0].submissionId],version:4 });
-      await command(shortlist+"/approve",{ version:5 });
-      await command(shortlist+"/publish",{ version:6 });
+      await command(shortlist+"/publish",{ version:5 });
       const revised = await command(workflow);
       assert.deepEqual(revised.ranking[0].entryIds,[entries[0].submissionId]);
       const revisedAwards = revised.ranking.slice(0,3).map(({ entryIds }) => entryIds[0]);

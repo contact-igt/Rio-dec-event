@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AdminError, adminAsset, adminRequest, dateTime, type Round } from "../lib/api";
 import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { EmptyState, Modal, PageHeading, Status } from "./ui";
@@ -30,13 +30,21 @@ type Workflow = {
   canPublishFinal?: boolean;
 };
 
-function useWorkflowAction(refresh: () => void, competitionId?: string) {
+const shortlistChanges: Record<string,string> = {
+  SHORTLIST_LIMIT_CHANGED: "The weekly shortlist limit changed. Review the current recommendations and select entries within the new limit.",
+  SHORTLIST_RECOMMENDATIONS_CHANGED: "The eligible recommendations changed. Review the updated rankings and select the entries again.",
+  SHORTLIST_SCORES_CHANGED: "The selected entries’ finalized scores changed. Review the new scores and save the selection again.",
+};
+
+function useWorkflowAction(refresh: () => void, competitionId?: string, onStale?: () => void) {
+  const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [fields, setFields] = useState<Record<string,string>>({});
   async function act(path: string, data: unknown = {}) {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true); setError(""); setSuccess(""); setFields({});
     try {
       await adminRequest(path, { method:"POST",headers:{ "Content-Type":"application/json",...(competitionId ? { "X-RIO-Competition":competitionId } : {}) },
@@ -46,10 +54,15 @@ function useWorkflowAction(refresh: () => void, competitionId?: string) {
       return true;
     } catch (failure) {
       if (failure instanceof AdminError && failure.fields) setFields(failure.fields);
-      const messages: Record<string,string> = { SHORTLIST_NOT_READY: "Wait until submissions close, publication opens and all entries are scored.",
-        SHORTLIST_APPROVAL_REQUIRED: "Select the recommended entries again before publishing.",
+      const code = failure instanceof AdminError ? failure.code : undefined;
+      if (onStale && code && (Object.hasOwn(shortlistChanges,code) || ["RESULT_CHANGED","INVALID_SHORTLIST","SHORTLIST_NOT_READY","SHORTLIST_SELECTION_REQUIRED"].includes(code))) {
+        onStale();
+        refresh();
+      }
+      const messages: Record<string,string> = { ...shortlistChanges, SHORTLIST_NOT_READY: "Wait until submissions close, publication opens and all entries are scored.",
+        SHORTLIST_SELECTION_REQUIRED: "Choose at least one eligible entry before publishing.",
         INVALID_SHORTLIST: "Choose only the currently recommended entries within the weekly limit.",
-        RESULT_CHANGED: "The scores or results changed. Refresh and review the latest version.",
+        RESULT_CHANGED: "The saved selection or results changed. Review the latest version before confirming again.",
         INVALID_SCHEDULE: "Check the date ranges, overlaps and shortlist limits.", SCHEDULE_LOCKED: "Published rounds cannot be rescheduled.",
         RESULT_NOT_READY: "Check the publication window and confirm all weekly shortlists are published.",
         UPLOAD_IN_PROGRESS: "An upload is still processing. Retry once it finishes.",
@@ -59,7 +72,7 @@ function useWorkflowAction(refresh: () => void, competitionId?: string) {
         "Could not save. Check permissions and the latest status, then retry.");
       return false;
     }
-    finally { setBusy(false); }
+    finally { inFlight.current = false; setBusy(false); }
   }
   return { act, busy, error, setError, success, fields, setFields };
 }
@@ -124,52 +137,71 @@ function ScoredShortlist({ week }: { week: number }) {
   const { data, error, refresh } = useAdminData<{
     competitionId?: string;
     limit: number; pending: number; completed: number; recommended: string[]; selected: string[]; published: string[];
-    version: number; state: string; canPublish: boolean; canSelect: boolean;
+    version: number; state: string; canPublish: boolean; canSelect: boolean; selectionIssue?: string;
     entries: { participantId: string; name: string; submissionId: string; score: number | null; rank: number | null; status: string }[];
   }>(path);
-  const action = useWorkflowAction(refresh,data?.competitionId);
   const [confirmation, setConfirmation] = useState(false);
+  const action = useWorkflowAction(refresh,data?.competitionId,() => setConfirmation(false));
   const selected = data?.selected ?? [];
   const published = data?.published ?? [];
+  const selectedRows = data?.entries.filter(({ submissionId }) => selected.includes(submissionId)) ?? [];
   return <section className="panel inset">
     <h2>Week {week} rankings</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <p>{data.limit} shortlist places · {selected.length} selected · {data.completed} scored · {data.pending} pending</p>
       <p>{data.pending ? "Provisional ranking. Finalize all reviews before publishing." : data.state === "PUBLISHED" ?
         "Shortlist published." : !data.canPublish ? "Publication opens after submissions close and the scheduled publication time arrives." :
+        data.selectionIssue ? "Review the updated recommendations before publishing." :
         selected.length || !data.recommended.length ? "Ready to publish." : "Select the recommended entries you want to publish."}</p>
+      {data.selectionIssue && <p className="field-error" role="status">{shortlistChanges[data.selectionIssue]}</p>}
+      {data.selectionIssue === "SHORTLIST_SCORES_CHANGED" && <button type="button" className="button button--secondary"
+        disabled={action.busy || !data.canSelect} onClick={() => void action.act(`${path}/select`, { version:data.version, entryIds:selected })}>
+        Save selection with updated scores
+      </button>}
       {!data.entries.length ? <p>No submissions for this week.</p> : !data.completed ? <p>Rankings will appear after judging begins.</p> :
         <div className="table-scroll" role="region" aria-label={`Week ${week} ranked entries`} tabIndex={0}><table>
           <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Submission ID</th><th>Kolam photo</th>
-            <th>Weighted score</th><th>Review</th><th>Shortlist</th><th>Actions</th></tr></thead>
+            <th>Weighted score</th><th>Review</th><th>Shortlist status</th><th>Entry</th><th>Shortlist action</th></tr></thead>
           <tbody>{data.entries.filter(({score}) => score !== null).map((entry) => {
             const id = entry.submissionId;
             const picked = selected.includes(id);
             const recommended = data.recommended.includes(id);
-            const state = published.includes(id) && data.state === "PUBLISHED" ? "Published" : picked ? "Selected" :
+            const state = published.includes(id) && data.state === "PUBLISHED" ? "Published" : picked ? data.selectionIssue ? "Review selection" : "Selected" :
               published.includes(id) ? "Previously published" : recommended && data.state !== "PUBLISHED" ? "Recommended" : "Not selected";
             return <tr key={id}><th scope="row">{entry.rank}</th><td>{entry.participantId}</td><td>{entry.name}</td><td>{id}</td>
               <td><div className="workflow-thumbnail"><PrivatePhoto id={id} kind="MAIN" /></div></td>
               <td>{formatJudgingScore(entry.score!)}</td><td>{entry.status}</td><td>{state}</td>
-              <td><div className="form-actions"><Link className="text-link" href={`/gallery/${id}`}>View entry</Link>
-                {data.canSelect && (recommended || picked) && <button type="button" className="button button--secondary" disabled={action.busy}
-                  onClick={() => void action.act(`${path}/select`, { version:data.version,
-                    entryIds:picked ? selected.filter((value) => value !== id) : [...selected,id] })}>{picked ? "Remove" : "Shortlist"}</button>}
-              </div></td></tr>;
+              <td className="ranking-action"><Link className="button button--secondary" href={`/gallery/${id}`}>View Entry</Link></td>
+              <td className="ranking-action">{data.canSelect && (recommended || picked) && <button type="button" className="button button--secondary" disabled={action.busy}
+                onClick={() => {
+                  const eligible = selected.filter((value) => data.recommended.includes(value));
+                  void action.act(`${path}/select`, { version:data.version,
+                    entryIds:picked ? eligible.filter((value) => value !== id) : [...eligible,id] });
+                }}>{picked ? "Remove" : "Shortlist"}</button>}</td></tr>;
           })}</tbody>
         </table></div>}
-      <div className="form-actions">
+      <div className="form-actions shortlist-actions">
         <button type="button" className="button button--primary"
-          disabled={!data.canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
+          disabled={Boolean(data.selectionIssue) || !data.canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
           onClick={() => setConfirmation(true)}>Publish shortlist</button>
       </div>
-      {confirmation && <Modal title="Publish shortlist?" onClose={() => setConfirmation(false)}>
-        <p>Week {week} · {selected.length} shortlisted participants</p>
-        {selected.length > 0 && <ul className="detail-list">{selected.map((id) => <li key={id}>{id}</li>)}</ul>}
-        <button type="button" className="button button--primary" disabled={action.busy} onClick={() => {
-          void action.act(`${path}/publish`, { version: data.version }).then((saved) => { if (saved) setConfirmation(false); });
-        }}>Confirm publication</button>
+      {confirmation && <Modal title={`Publish Week ${week} shortlist?`} className="shortlist-modal"
+        onClose={() => { if (!action.busy) setConfirmation(false); }}>
+        <p>{selected.length} shortlisted {selected.length === 1 ? "participant" : "participants"}</p>
+        <p>Publish these entries to the competition website and include them in combined final judging.</p>
+        {selectedRows.length > 0 && <ul className="shortlist-preview" aria-label="Entries to publish">
+          {selectedRows.map(({ submissionId, name, score }) => <li key={submissionId}>
+            <div><strong>{name}</strong><span>{submissionId}</span></div>
+            <span>{score === null ? "Score pending" : formatJudgingScore(score)}</span>
+          </li>)}
+        </ul>}
         {action.error && <p className="field-error" role="alert">{action.error}</p>}
+        <div className="form-actions shortlist-actions" aria-busy={action.busy}>
+          <button type="button" className="button button--secondary" disabled={action.busy} onClick={() => setConfirmation(false)}>Cancel</button>
+          <button type="button" className="button button--primary" disabled={action.busy} onClick={() => {
+            void action.act(`${path}/publish`, { version:data.version }).then((saved) => { if (saved) setConfirmation(false); });
+          }}>{action.busy ? "Publishing…" : "Confirm & Publish"}</button>
+        </div>
       </Modal>}
     </>}
     {action.error && !confirmation && <p className="field-error" role="alert">{action.error}</p>}

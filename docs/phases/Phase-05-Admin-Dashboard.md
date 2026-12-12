@@ -63,3 +63,7 @@ Participant tables begin with Registration ID and Participant Name. The Rio Hosp
 ## 2026-12-12 — Official contact and draft saves
 
 If a draft save returns HTTP 401, sign in from the new-tab link and retry in the original tab. Its fields are preserved. Without an active competition, a workflow lookup may return HTTP 404 while drafts remain independently manageable.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Open the Rankings tab, choose the week and save the entries via Shortlist. Confirm & Publish verifies the stored selections and records approval and publication. If the API reports a changed limit, score or recommendation, review the refreshed rankings before confirming again.
