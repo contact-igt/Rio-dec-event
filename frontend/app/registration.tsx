@@ -274,6 +274,8 @@ function RegistrationLayout({ introduction, children, credentials, participantId
   </div>;
 }
 
+const registrationClosedMessage = "Registrations are currently closed. Please check the competition schedule for updates.";
+
 export function Registration({ id, children, competitionOpen, official = false }: { id: "registration"; children: ReactNode; competitionOpen?:boolean; official?:boolean }) {
   const { returning, toggleMode, clearDrafts, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
@@ -317,7 +319,8 @@ export function Registration({ id, children, competitionOpen, official = false }
   const lookupCode = returning && completeReturningCode(code) ? code : "";
   const verifiedMember = currentMember?.code === lookupCode ? currentMember : undefined;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
-  const checkingMobile = workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
+  const submissionWindowClosed = competitionOpen === false;
+  const checkingMobile = !submissionWindowClosed && workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
   const missing = !registeredParticipantId && isReturning ? verifiedMember?.missingProfile : undefined;
   const fields: FieldName[] = isReturning ? ["whatsapp", ...(missing?.address ? ["address" as const] : [])] : Object.keys(registrationFields) as FieldName[];
   const headingId = `${id}-heading`;
@@ -326,7 +329,7 @@ export function Registration({ id, children, competitionOpen, official = false }
   const privateSubmission = Boolean(privateTestActive && !local && (!returning || workflow));
   const submissionActive = local || privateSubmission;
   const exhausted = workflow && verifiedMember?.remaining === 0;
-  const needsProfile = !registeredParticipantId && (!workflow || !isReturning);
+  const needsProfile = !registeredParticipantId && (!(official || workflow) || !isReturning);
   const [kolam, verification] = draft.photos;
   const mainFile = kolam?.error ? undefined : kolam?.file;
   const personFile = verification?.error ? undefined : verification?.file;
@@ -334,15 +337,15 @@ export function Registration({ id, children, competitionOpen, official = false }
   const [photoCheck, setPhotoCheck] = useState<{ main?: File; person: File; attempt: number; error: string }>();
   const currentPhotoCheck = photoCheck && photoCheck.main === mainFile && photoCheck.person === personFile && photoCheck.attempt === photoAttempt
     ? photoCheck : undefined;
-  const checkingPhoto = Boolean(privateSubmission && personFile && !currentPhotoCheck);
+  const checkingPhoto = Boolean(!submissionWindowClosed && privateSubmission && personFile && !currentPhotoCheck);
   useEffect(() => {
-    if (!privateSubmission || !personFile) return;
+    if (submissionWindowClosed || !privateSubmission || !personFile) return;
     const controller = new AbortController();
     void checkSelectedPhotos(mainFile, personFile, controller.signal).catch(() => checkRetry).then(error => {
       if (!controller.signal.aborted) setPhotoCheck({ main: mainFile, person: personFile, attempt: photoAttempt, error });
     });
     return () => controller.abort();
-  }, [privateSubmission, mainFile, personFile, photoAttempt]);
+  }, [submissionWindowClosed, privateSubmission, mainFile, personFile, photoAttempt]);
 
 
   useEffect(() => {
@@ -397,7 +400,7 @@ export function Registration({ id, children, competitionOpen, official = false }
   }
 
   useEffect(() => {
-    if (!workflow || !mobile || registeredParticipantId || publicId) return;
+    if (submissionWindowClosed || !workflow || !mobile || registeredParticipantId || publicId) return;
     const controller = new AbortController();
     const report = (message: string, reason?: string) => {
       if (!controller.signal.aborted) setLookupError({ mobile, code: lookupCode, message, reason });
@@ -430,7 +433,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       }
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [workflow, mobile, lookupCode, registeredParticipantId, publicId]);
+  }, [submissionWindowClosed, workflow, mobile, lookupCode, registeredParticipantId, publicId]);
 
   function changeMode() {
     toggleMode();
@@ -525,6 +528,9 @@ export function Registration({ id, children, competitionOpen, official = false }
           } else if (regResponse.status === 422 && regResult?.fields && typeof regResult.fields === "object") {
             showBackendIssues(regResult.fields);
             return;
+          } else if (regResult?.code === "ROUND_CLOSED") {
+            setError(registrationClosedMessage);
+            return;
           } else if (regResponse.status === 409 && (!workflow || regResult?.code === "ALREADY_REGISTERED")) {
             if (workflow) {
               setMember((current) => current && current.mobile === mobile ? { ...current, registered: true, remaining: null } : current);
@@ -607,9 +613,11 @@ export function Registration({ id, children, competitionOpen, official = false }
         registeredParticipantRef.current = undefined;
       }
       setError(
-        typeof uploadResult?.message === "string"
-          ? uploadResult.message
-          : "Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.",
+        uploadResult?.code === "ROUND_CLOSED"
+          ? registrationClosedMessage
+          : typeof uploadResult?.message === "string"
+            ? uploadResult.message
+            : "Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.",
       );
       partialConfirmation.current?.focus();
     } finally {
@@ -623,14 +631,18 @@ export function Registration({ id, children, competitionOpen, official = false }
     event.preventDefault();
     if (submissionLock.current !== "idle") return;
     setError("");
-    if (competitionOpen===false) { setError("Submissions are currently closed.");return; }
+    if (submissionWindowClosed) {
+      setFormIssues({});
+      setError(registrationClosedMessage);
+      return;
+    }
     if (!submissionActive) {
       setError("Registration is unavailable on this page.");
       return;
     }
     if (activeLookupError?.reason === "ROUND_CLOSED" || exhausted) {
       setFormIssues({});
-      setError(exhausted ? weeklyLimitMessage : activeLookupError?.message ?? "The competition is closed.");
+      setError(exhausted ? weeklyLimitMessage : registrationClosedMessage);
       return;
     }
     const form = event.currentTarget;
@@ -698,13 +710,6 @@ export function Registration({ id, children, competitionOpen, official = false }
     );
   }
 
-  if (official && !competitionOpen) return (
-    <RegistrationLayout introduction={children}><section className="registration" id={id} aria-labelledby={headingId}>
-      <h2 id={headingId}>Register for the Competition</h2>
-      <p>Submissions are currently closed. Check the competition schedule for updates.</p>
-    </section></RegistrationLayout>
-  );
-
   if (privateSubmission && publicId && submissionId) {
     return (
       <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
@@ -750,6 +755,7 @@ export function Registration({ id, children, competitionOpen, official = false }
     </section></RegistrationLayout>
   );
 
+  const showCompetitionFields = official || clientWorkflow;
   const awaitingPhotoRetry = Boolean(privateSubmission && registeredParticipantId && !submissionId);
   const submitLabel = local
     ? submitting ? "Registering…" : "Register participant"
@@ -770,7 +776,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       <h2 ref={heading} id={headingId} tabIndex={-1}>{isReturning ? "Submit Another Kolam" : "Register for the Competition"}</h2>
       <p className="preview-note" id={previewId}>{local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
-        : privateSubmission
+        : official || privateSubmission
           ? "Upload your Kolam photo and a photo of yourself with your Kolam. Use JPEG or PNG, up to 5 MB each."
           : "Development preview · Details and photos stay in this browser. Submission is disabled."}</p>
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
@@ -780,8 +786,8 @@ export function Registration({ id, children, competitionOpen, official = false }
         }} onSubmit={submit}>
         {!awaitingPhotoRetry && <div className="form-grid">
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
-            indianMobiles={indianMobiles} returning={isReturning} error={formIssues[field]} />)}
-          {workflow && isReturning && <div className="field full">
+            indianMobiles={official || indianMobiles} returning={isReturning} error={formIssues[field]} />)}
+          {(official || workflow) && isReturning && <div className="field full">
             <label htmlFor={`${id}-returning-code`}>Private returning code <RequiredMark /></label>
             <input id={`${id}-returning-code`} name="returning-code" type="password" value={returningCode} required
               aria-invalid={formIssues["returning-code"] ? true : undefined}
@@ -792,10 +798,10 @@ export function Registration({ id, children, competitionOpen, official = false }
           </div>}
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
-        {workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
+        {!submissionWindowClosed && workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
           <p className="form-status" role="status">Enter your code to check your weekly allowance.</p>
         )}
-        {workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
+        {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
           {verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
             : `Week ${verifiedMember.week}: ${verifiedMember.remaining} remaining ${verifiedMember.remaining === 1 ? "chance" : "chances"}.`}
         </p>}
@@ -813,7 +819,7 @@ export function Registration({ id, children, competitionOpen, official = false }
             </p>}
           </div>
         )}
-        {clientWorkflow && (needsProfile || missing?.instagram) && <div className="field full">
+        {showCompetitionFields && (needsProfile || missing?.instagram) && <div className="field full">
           <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
           <label className="terms">
             <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
@@ -824,7 +830,7 @@ export function Registration({ id, children, competitionOpen, official = false }
           </label>
           <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
         </div>}
-        {clientWorkflow && (needsProfile || missing?.consent) && <label className="terms">
+        {showCompetitionFields && (needsProfile || missing?.consent) && <label className="terms">
           <input type="checkbox" name="photoUsageConsent" checked={draft.photoUsageConsent ?? false}
             onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />
           <span>I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages.</span>
@@ -835,7 +841,7 @@ export function Registration({ id, children, competitionOpen, official = false }
         </div>
         {checkingPhoto && <p role="status" className="form-status">Checking photo...</p>}
         {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
-        {!awaitingPhotoRetry && (!workflow || !isReturning) && (
+        {!awaitingPhotoRetry && (!(official || workflow) || !isReturning) && (
           <>
             <label className="terms">
               <input name="accepted" id={`${id}-accepted`} type="checkbox" required checked={draft.accepted}
@@ -846,10 +852,10 @@ export function Registration({ id, children, competitionOpen, official = false }
                   setDraft((current) => ({ ...current, accepted }));
                 }}
               />
-              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : privateSubmission ? official ? " and consent to saving my details and photographs for the competition." : " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
+              <span>I accept the {legalLinks.terms ? <a href={legalLinks.terms}>terms and conditions</a> : <a href="#rules">competition rules</a>}{local ? " and consent to saving these details in the local test database." : official ? " and consent to saving my details and photographs for the competition." : privateSubmission ? " and consent to saving these test details and photographs for this protected test." : legalLinks.terms ? "." : " shown in this preview."}<RequiredMark /></span>
             </label>
             <FieldError id={`${id}-accepted`} message={formIssues.accepted} />
-            {submissionActive && <><label className="terms">
+            {(official || submissionActive) && <><label className="terms">
               <input name="eligible" id={`${id}-eligible`} type="checkbox" required checked={eligible}
                 aria-invalid={formIssues.eligible ? true : undefined}
                 aria-describedby={formIssues.eligible ? `${id}-eligible-error` : undefined}

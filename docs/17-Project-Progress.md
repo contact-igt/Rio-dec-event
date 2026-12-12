@@ -189,3 +189,7 @@ Sydney has verified the official profile with registration closed and all three 
 ## 2026-12-12 — Admin weekly records and compact schedules
 
 Implemented — Awaiting Review. Competition Records has scoped Participants, Submissions, Rankings, Shortlists and published Winners views. Configured weeks, row counts, search and pagination stay within the selected competition and week. Existing authorized participant details and entry details are reused. Historical entry links preserve the records tab and week. The dashboard and schedule show compact counts and IST windows. Official registration remains closed.
+
+## 2026-12-12 — Public hero and closed registration form
+
+Implemented — Awaiting Review. The public landing page keeps the English hero title and now shows the full registration form outside an authorized window. Closed attempts are blocked before the entry workflow. Official registration remains closed.

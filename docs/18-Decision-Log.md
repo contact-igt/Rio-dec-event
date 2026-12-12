@@ -280,3 +280,7 @@ Admin publication safeguards apply to ended competitions with real entries. An o
 ## 2026-12-12 — Historical browsing and publication records
 
 Use the existing authenticated history API and private photo routes. Historical rankings reuse the existing finalized ordering. The shortlist view reads stored publication candidates and scores. The winner view reads the latest published prize positions and the score from the shortlist snapshot available when those prizes were published. If older data lacks a publication score or original rank, leave it unspecified. Historical score and publication routes are read-only, while the existing active workflows and authorized returning-code recovery are preserved.
+
+## 2026-12-12 — Public hero and closed registration form
+
+Separate form visibility from submission authorization. Use the existing public schedule refresh to reopen the workflow after activation. Keep server-side window enforcement, returning-code recovery, participant results and certificate access independent.

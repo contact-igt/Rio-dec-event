@@ -27,3 +27,7 @@ Build the RIO Margazhi Kolam Competition 2026 landing page for RIO Children's Ho
 Use navy primary actions and the existing RIO branding. Preserve the exact approved competition copy and placeholders. Decorative Kolam imagery may be generated and must be identified as illustrative. Use licensed real photos where people appear. Place the compact registration component in the closing section only, with a page-local draft for each mode. Keep local previews, field validation and disabled submission. Verify the hero and closing form across devices, CTA scrolling and photo controls, sticky navigation, FAQ, winner tabs and overflow. Capture desktop and mobile screenshots.
 
 Use a tighter responsive crop of the existing hero artwork. Frame the Kolam close to the right edge on desktop and tablet and keep the full motif in view in the stacked mobile image. Preserve the left readability gradient, hero dimensions and content, and check for horizontal overflow.
+
+## 2026-12-12 — Public hero and closed registration form
+
+The hero displays the English title and hospital presenter. The registration form remains visible when no competition is active or an entry window is closed. Submit shows the closed-window message while the page keeps recovery, participant results and certificates accessible.

@@ -183,3 +183,7 @@ The operator explicitly approved the guarded official cutover, scoped migration 
 ## 2026-12-12 — Admin records and usability corrections
 
 The operator approved the scoped Admin redesign, its non-destructive Sydney deployment and the existing GitHub/Vercel workflow. Official competition creation, activation and changes to schedules, scores or cleanup scope were outside this release.
+
+## 2026-12-12 — Public hero and closed registration form
+
+The user approved removal of the Tamil hero subtitle, closed-state form visibility and the existing GitHub/Vercel rollout. Official scheduling and activation remain outside this change.

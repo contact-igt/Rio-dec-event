@@ -668,3 +668,9 @@ Sydney official migration and scoped grants passed at the 10:07 IST recovery poi
 Replaced history text lists with five record views, real private photo thumbnails and scoped links back from the existing participant and submission details. Week filters derive from stored rounds, registered participants are counted only when they have entries in that week, and published result views use snapshots instead of rebuilding historical results. Added separate historical rankings and shortlists, latest final prize order, and the existing certificate authorization. Historical workflow writes are rejected.
 
 Dashboard progress now shows submitted, reviewed and pending counts alongside the IST timeline. Rounds & Schedule uses compact sections, links to the existing authorized editor and opens the correct week's entries. The disposable PostgreSQL regression exercised 2-, 3- and 4-week publications, scoped counts, historical image routes, read-only enforcement and stored winner scores. The Sydney candidate built with the same dependency lockfile. Final browser checks passed on desktop, tablet and mobile. The confirmed 10:37 IST recovery point passed the guard, and Sydney verified the Admin-only cutover.
+
+## 2026-12-12 — Public hero and closed registration form
+
+Updated frontend/app/page.tsx and frontend/app/registration.tsx. Removed only the Tamil hero subtitle. Retained all form controls when closed and blocked registration, photo checks and uploads from the closed form. Lint, TypeScript, the official-profile production build and all three access regression tests passed.
+
+Playwright verified desktop, tablet and mobile layouts. Closed first-time and returning submissions sent no POST requests with sample files selected. A simulated opening restored form validation through the existing schedule refresh without reloading.
