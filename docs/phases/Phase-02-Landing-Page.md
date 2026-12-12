@@ -51,3 +51,7 @@ Registration fields, upload controls and returning-participant inputs use a sing
 ## 2026-12-12 - Bilingual public landing page refinement
 
 Bilingual public registration and terms use a shared English-first layout. Controls wrap within their containers and photo status has its own row. The single-column mobile and tablet grids and two-column desktop grids are retained.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Routine controls and file technical labels appear in English. Important participant content stays bilingual. Desktop photo cards share aligned control and status rows and mobile and tablet photo cards remain stacked.

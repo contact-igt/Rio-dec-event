@@ -163,6 +163,7 @@ h2 + p { margin-top: 12px; }
   border-radius: 7px; background: var(--white); padding: 6px 8px; line-height: 1.35;
 }
 .field textarea { resize: vertical; min-height: 47px; }
+.photo-limits { display: block; margin-top: 4px; }
 .upload-list { margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .upload { min-width: 0; display: flex; flex-direction: column; }
 .upload-area {
@@ -178,6 +179,15 @@ h2 + p { margin-top: 12px; }
 .file-picker:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .file-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .file-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: .78rem; }
+@media (min-width: 781px) {
+  .upload-list { row-gap: 0; }
+  .upload {
+    display: grid; grid-row: span 5; grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .upload-area { grid-row: span 3; grid-template-rows: subgrid; align-content: normal; row-gap: 0; }
+  .upload-hint, .file-picker { margin-bottom: 8px; }
+}
 .upload-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .upload-preview img { width: 68px; height: 48px; object-fit: cover; border-radius: 4px; }
 .upload-preview button { min-height: 40px; font-size: .8rem; text-align: left; }
@@ -321,7 +331,7 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .competition-panel-heading > .landing-icon { width: 33px; height: 33px; flex: none; }
 .judging-section .competition-panel-heading > .landing-icon { color: #9e622c; }
 .competition-panel .rules-list li { background: rgb(255 255 255 / .72); }
-.rules-open { display: flex; width: fit-content; max-width: 100%; margin: 12px auto 0; }
+.rules-open { display: flex; gap: 8px; width: fit-content; max-width: 100%; margin: 12px auto 0; }
 @media (min-width: 781px) {
   .competition-panel.rules-section { contain: size; display: flex; flex-direction: column; }
   .rules-preview { flex: 1 1 auto; min-height: 0; overflow: clip; }
@@ -618,8 +628,7 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .english-copy, .tamil-copy { min-width: 0; overflow-wrap: anywhere; }
 .tamil-copy { font-family: "RIO Tamil", sans-serif; font-size: max(.84em, .72rem); font-weight: 400; line-height: 1.5; }
 :is(.registration h2, .registration-confirmation h2) .tamil-copy { font-size: .63em; }
-:is(button, .file-picker) .bilingual { text-align: center; line-height: 1.25; }
-.button:has(> .bilingual) { max-width: 100%; padding: 8px 16px; border-radius: 14px; }
+.registration .button, .rules-open { max-width: 100%; padding: 8px 16px; border-radius: 14px; }
 .code-recovery summary { display: flex; align-items: baseline; gap: 8px; }
 .code-recovery summary::before {
   content: ""; width: 6px; height: 6px; flex: none; border: solid currentColor;

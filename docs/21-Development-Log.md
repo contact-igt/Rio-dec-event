@@ -704,3 +704,7 @@ Updated frontend/app/registration.tsx, returning-code-recovery.tsx, registration
 ## 2026-12-12 - Bilingual public landing page refinement
 
 Updated frontend/app/registration.tsx, registration-copy.tsx, participant-updates.tsx, competition-rules.tsx and globals.css. Frontend lint, TypeScript, all three access regression tests and the official-profile production build passed. Chromium screenshots at 320, 360, 375, 390, 414, 768, 1024 and 1440 px were reviewed. Isolated browser requests covered a long filename and preview, closed and invalid submission, a successful receipt, recovery loading, participant update and certificate actions, and rules dialog opening, keyboard dismissal, and scrolling. No production data was written.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Updated public registration, registration copy, recovery, participant updates, competition rules and styles. Frontend lint, TypeScript, three access regression tests and the official-profile production build passed. Chromium checks at 320, 390, 768, 1024 and 1440 px covered card sizing, picker and file-status alignment, filename wrapping, image preview and removal, closed-registration feedback, returning-code labels and all 14 rules. Screenshot review confirmed stacked mobile and tablet cards and aligned desktop cards.

@@ -312,3 +312,7 @@ Confirmed client feedback authorizes bilingual public registration and rules, th
 ## 2026-12-12 - Bilingual public landing page refinement
 
 Use one English-first bilingual text layout. Keep the approved legal and consent meanings, the existing Tamil font and all rules. Use a compact close icon with a bilingual accessible name. Apply bilingual text to the existing update and certificate actions without translating unrelated sections.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Keep bilingual content where it supports participant understanding. Use English for routine actions, transient loading states and technical file labels. Retain bilingual approved rules, consents and Instagram prize eligibility wording.

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { RegistrationText } from "./registration-copy";
 import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { prizes } from "./content";
 
@@ -97,14 +96,14 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
     <details className="participant-updates" open={credentials ? true : undefined}>
       <summary>Access Participant Updates &amp; Certificates</summary>
       <div className="registration updates-lookup">
-      {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}><RegistrationText text="Check Updates" /></button> :
+      {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}>Check Updates</button> :
       <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
         <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
           <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40}
             value={mobileInput} onChange={(event) => setMobileInput(event.target.value)} /></div>
         <div className="field full"><label htmlFor="updates-code">Private returning code</label>
           <input id="updates-code" name="returningCode" type="password" autoComplete="new-password" required maxLength={84} /></div>
-        <button type="submit" className="button" disabled={busy}><RegistrationText text="Check Updates" /></button>
+        <button type="submit" className="button" disabled={busy}>Check Updates</button>
       </form>}
       {!credentials && <ReturningCodeRecovery mobile={mobileInput} />}
       {busy && <p className="form-status" role="status">Checking participant updates…</p>}
@@ -121,10 +120,10 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
         {updates.final && <p>{
           !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${updates.final.prizeTitle ??
             prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."
-        } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}><RegistrationText text="Download Final Certificate" /></button>}</p>}
+        } {updates.final.certificate && <button type="button" className="button" disabled={busy} onClick={() => void request("FINAL")}>Download Final Certificate</button>}</p>}
         {updates.weeks.length ? <ul>{updates.weeks.map(({ week, place, certificate }) => <li key={week}>
           Week {week}: {place ? `Congratulations! You won ${prizes[place - 1]?.label ?? `place ${place}`}.` : "Results published"}
-          {certificate && <> Certificate available. <button type="button" className="button" disabled={busy} onClick={() => void request(week)}><RegistrationText text="Download Certificate" /></button></>}
+          {certificate && <> Certificate available. <button type="button" className="button" disabled={busy} onClick={() => void request(week)}>Download Certificate</button></>}
         </li>)}</ul> : !updates.final && <p>Weekly results and certificates will appear here when available.</p>}
       </div>}
       </div>

@@ -215,3 +215,7 @@ The client feedback attachment authorizes the targeted landing-page implementati
 ## 2026-12-12 - Bilingual public landing page refinement
 
 The user approved the public bilingual UI refinement and the push to rio/feature/admin-panel. Implemented - Awaiting Review. Hosted data, configuration, APIs and staff interfaces are outside the scope.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+The user approved this public frontend refinement and push to rio/feature/admin-panel. Competition data, workflows and hosted configuration were outside scope.

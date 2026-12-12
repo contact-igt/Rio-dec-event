@@ -50,7 +50,7 @@ export function ReturningCodeRecovery({ mobile = "" }: { mobile?: string }) {
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void send(); } }} />
       </div>
       <button className="button" type="button" disabled={working} onClick={() => void send()}>
-        <RegistrationText text={working ? "Sending…" : "Request Recovery"} />
+        {working ? "Sending…" : "Request Recovery"}
       </button>
       {notice && <p id={id + "-notice"} className="form-status" role={invalid ? "alert" : "status"}><RegistrationText text={notice} /></p>}
     </div>

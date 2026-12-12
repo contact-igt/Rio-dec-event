@@ -54,7 +54,7 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
       </ul>
     </div>
     <button className="button rules-open" type="button" aria-haspopup="dialog" onClick={() => openRules(dialog.current)}>
-      <Bilingual tamil="அனைத்து விதிகளும்">View All Rules</Bilingual>
+      View All Rules
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M4 12h15m-6-6 6 6-6 6" />
       </svg>
@@ -67,7 +67,7 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="m6 6 12 12M18 6 6 18" />
             </svg>
-            <span className="sr-only"><Bilingual tamil="மூடவும்">Close</Bilingual></span>
+            <span className="sr-only">Close</span>
           </button>
         </div>
         <div className="rules-dialog-body" tabIndex={0} role="region" aria-labelledby="rules-dialog-heading">

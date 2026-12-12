@@ -192,7 +192,7 @@ function PhotoInput({
       <div className="upload-area">
         <p className="upload-hint" id={`${id}-hint`}><RegistrationText text={index === 0 ? "Show your full Kolam clearly." : "Show yourself with the same Kolam."} /></p>
         <div className="file-picker">
-          <span aria-hidden="true"><RegistrationText text={selection?.file ? "Replace" : "Choose file"} /></span>
+          <span aria-hidden="true">{selection?.file ? "Replace" : "Choose File"}</span>
           <input
             ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
             aria-describedby={`${id}-hint${photoError ? ` ${id}-error` : ""}`} aria-invalid={photoError ? true : undefined}
@@ -203,20 +203,22 @@ function PhotoInput({
             }}
           />
         </div>
-        <p className="file-name" aria-hidden="true">{selection?.file?.name ?? <RegistrationText text="No file chosen" />}</p>
+        <p className="file-name" aria-hidden="true">{selection?.file?.name ?? "No File Chosen"}</p>
       </div>
-      <FieldError id={id} message={photoError} />
-      {selection?.url && (
-        <div className="upload-preview">
-          <Image unoptimized src={selection.url} alt={`Local preview of ${guide.title}`} width={68} height={48}
-            onError={() => updateSelection({ error: "This image cannot be displayed. Please choose another file." }, selection.url)}
-          />
-          <button type="button" className="text-button" onClick={() => {
-            updateSelection();
-            input.current?.focus();
-          }}><Bilingual tamil={`படம் ${index + 1} நீக்கு`}>Remove photo {index + 1}</Bilingual></button>
-        </div>
-      )}
+      <div className="upload-feedback">
+        <FieldError id={id} message={photoError} />
+        {selection?.url && (
+          <div className="upload-preview">
+            <Image unoptimized src={selection.url} alt={`Local preview of ${guide.title}`} width={68} height={48}
+              onError={() => updateSelection({ error: "This image cannot be displayed. Please choose another file." }, selection.url)}
+            />
+            <button type="button" className="text-button" onClick={() => {
+              updateSelection();
+              input.current?.focus();
+            }}>Remove photo {index + 1}</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -747,15 +749,15 @@ export function Registration({ id, children, competitionOpen, official = false }
           registeredParticipantRef.current = undefined;
           uploadIdempotencyKeyRef.current = undefined;
           submissionLock.current = "idle";
-        }}><RegistrationText text="Submit another entry" /></button>}
+        }}>Submit another entry</button>}
       </section></RegistrationLayout>
     );
   }
 
   if (submitting) return (
     <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
-      <h2 id={headingId}><RegistrationText text="Submitting…" /></h2>
-      <p role="status"><RegistrationText text={submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"} /></p>
+      <h2 id={headingId}>Submitting…</h2>
+      <p role="status">{submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"}</p>
     </section></RegistrationLayout>
   );
 
@@ -781,8 +783,10 @@ export function Registration({ id, children, competitionOpen, official = false }
       <p className="preview-note" id={previewId}><RegistrationText text={local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
         : official || privateSubmission
-          ? "Both photos are required. JPEG or PNG, up to 5 MB each."
-          : "Development preview · Details and photos stay in this browser. Submission is disabled."} /></p>
+          ? "Both photos are required."
+          : "Development preview · Details and photos stay in this browser. Submission is disabled."} />
+        {!local && (official || privateSubmission) && <span className="photo-limits">JPEG / PNG · Max 5 MB per photo</span>}
+      </p>
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
@@ -800,7 +804,7 @@ export function Registration({ id, children, competitionOpen, official = false }
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
           </div>}
         </div>}
-        {checkingMobile && <p className="form-status" role="status"><RegistrationText text="Checking the competition week and submission chances…" /></p>}
+        {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
         {!submissionWindowClosed && workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
           <p className="form-status" role="status"><RegistrationText text="Enter your code to check your weekly allowance." /></p>
         )}
@@ -842,8 +846,8 @@ export function Registration({ id, children, competitionOpen, official = false }
           <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
           <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
         </div>
-        {checkingPhoto && <p role="status" className="form-status"><RegistrationText text="Checking photo..." /></p>}
-        {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}><RegistrationText text="Retry photo check" /></button>}
+        {checkingPhoto && <p role="status" className="form-status">Checking photo…</p>}
+        {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
         {!awaitingPhotoRetry && (!(official || workflow) || !isReturning) && (
           <>
             <label className="terms">
@@ -874,7 +878,7 @@ export function Registration({ id, children, competitionOpen, official = false }
         )}
         <div className="form-actions">
           <button type="submit" className="button" disabled={submitting} aria-describedby={previewId}>
-            <RegistrationText text={submitLabel} />
+            {submitLabel}
           </button>
         </div>
         {error && <p className="form-status" role="alert"><RegistrationText text={error} /></p>}
@@ -882,7 +886,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       {recoveryEnabled && isReturning && <ReturningCodeRecovery mobile={draft.values.whatsapp} />}
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
-      }}><RegistrationText text={returning ? "Back to first-time registration" : "Registered? Submit another Kolam"} /></button>
+      }}>{returning ? "Back to first-time registration" : "Registered? Submit another Kolam"}</button>
     </section>
     </RegistrationLayout>
   );

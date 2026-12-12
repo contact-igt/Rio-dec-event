@@ -221,3 +221,7 @@ The public registration form stacks fields and uploads through 780 px and retain
 ## 2026-12-12 - Bilingual public landing page refinement
 
 Implemented - Awaiting Review. Shared bilingual presentation now stacks labels and actions, with a compact Terms dialog and separate photo instructions, controls and filenames. The public form, recovery, receipt and participant certificate actions retain their existing behavior.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Implemented - Awaiting Review. Registration guidance, consent, returning-code help, important feedback and all Terms remain bilingual. Routine controls use English. Desktop upload cards share aligned label, instruction, picker and status rows. Narrower screens retain stacked cards.
