@@ -700,3 +700,7 @@ Added winner cards with the published prize position, score, submission and week
 ## 2026-12-12 - Public landing page registration and Tamil copy
 
 Updated frontend/app/registration.tsx, returning-code-recovery.tsx, registration-copy.tsx, competition-rules.tsx, content.ts and globals.css. Added a self-hosted Noto Sans Tamil subset and its OFL. Verified with frontend lint, typecheck, official-profile production build, three demo-access tests and Chromium checks at 320, 360, 375, 390, 414, 768 and 1440 px. Browser fixtures covered form layout, Tamil font loading, rules link and Escape dismissal, unchecked optional consent, mandatory Instagram validation and the closed-window response. The tested validation paths sent no write requests. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Updated frontend/app/registration.tsx, registration-copy.tsx, participant-updates.tsx, competition-rules.tsx and globals.css. Frontend lint, TypeScript, all three access regression tests and the official-profile production build passed. Chromium screenshots at 320, 360, 375, 390, 414, 768, 1024 and 1440 px were reviewed. Isolated browser requests covered a long filename and preview, closed and invalid submission, a successful receipt, recovery loading, participant update and certificate actions, and rules dialog opening, keyboard dismissal, and scrolling. No production data was written.

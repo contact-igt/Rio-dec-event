@@ -54,7 +54,7 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
       </ul>
     </div>
     <button className="button rules-open" type="button" aria-haspopup="dialog" onClick={() => openRules(dialog.current)}>
-      <span><Bilingual tamil="அனைத்து விதிமுறைகளையும் பார்க்கவும்">View All Rules</Bilingual></span>
+      <Bilingual tamil="அனைத்து விதிகளும்">View All Rules</Bilingual>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M4 12h15m-6-6 6 6-6 6" />
       </svg>
@@ -62,8 +62,13 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
     <dialog id="competition-terms" className="rules-dialog" ref={dialog} aria-labelledby="rules-dialog-heading">
       <div className="rules-dialog-layout">
         <div className="rules-dialog-header">
-          <h2 id="rules-dialog-heading"><Bilingual tamil="போட்டி விதிமுறைகள் மற்றும் நிபந்தனைகள்">Terms &amp; Conditions</Bilingual></h2>
-          <button className="button" type="button" onClick={() => dialog.current?.close()}><Bilingual tamil="மூடவும்">Close</Bilingual></button>
+          <h2 id="rules-dialog-heading"><Bilingual tamil="விதிமுறைகள் மற்றும் நிபந்தனைகள்">Terms &amp; Conditions</Bilingual></h2>
+          <button className="rules-close" type="button" onClick={() => dialog.current?.close()}>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+            <span className="sr-only"><Bilingual tamil="மூடவும்">Close</Bilingual></span>
+          </button>
         </div>
         <div className="rules-dialog-body" tabIndex={0} role="region" aria-labelledby="rules-dialog-heading">
           <ul className="rules-list" role="list">

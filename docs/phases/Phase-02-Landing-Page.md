@@ -47,3 +47,7 @@ The sponsors carousel uses one rendered card per configured record and centres a
 ## 2026-12-12 - Public landing page registration and Tamil copy
 
 Registration fields, upload controls and returning-participant inputs use a single full-width column on mobile and tablet through 780 px. Tamil follows English on the form, receipt and rules, using a self-hosted font. All rules remain available in the existing dialog.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Bilingual public registration and terms use a shared English-first layout. Controls wrap within their containers and photo status has its own row. The single-column mobile and tablet grids and two-column desktop grids are retained.

@@ -217,3 +217,7 @@ Implemented — Awaiting Review. The Admin Winners workspace shows published cer
 ## 2026-12-12 - Public landing page registration and Tamil copy
 
 The public registration form stacks fields and uploads through 780 px and retains its desktop grid. The form, recovery controls and public rules now carry English-first Tamil translations. Registration, publication, infrastructure and competition state were outside the scope. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Implemented - Awaiting Review. Shared bilingual presentation now stacks labels and actions, with a compact Terms dialog and separate photo instructions, controls and filenames. The public form, recovery, receipt and participant certificate actions retain their existing behavior.

@@ -308,3 +308,7 @@ Extend the existing Admin-only history awards response with an opt-in phone and 
 ## 2026-12-12 - Public landing page registration and Tamil copy
 
 Confirmed client feedback authorizes bilingual public registration and rules, the approved religious-design and Instagram prize eligibility wording, and a single-column mobile registration form. The existing consent meanings, mandatory Instagram confirmation and optional promotional checkbox are retained.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Use one English-first bilingual text layout. Keep the approved legal and consent meanings, the existing Tamil font and all rules. Use a compact close icon with a bilingual accessible name. Apply bilingual text to the existing update and certificate actions without translating unrelated sections.

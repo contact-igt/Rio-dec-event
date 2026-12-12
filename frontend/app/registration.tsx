@@ -124,7 +124,7 @@ function RegistrationField({ field, prefix, indianMobiles = false, returning = f
 
   return (
     <div className={field === "address" || returning ? "field full" : "field"}>
-      <label htmlFor={id}><Bilingual tamil={(returning ? "பதிவுசெய்த வாட்ஸ்அப் எண்" : tamilFields[field]) + (required ? "" : " (விருப்பம்)")}>{returning ? "Registered WhatsApp Number" : label}{required ? <RequiredMark /> : <span> (optional)</span>}</Bilingual></label>
+      <label htmlFor={id}><Bilingual tamil={(returning ? "பதிவுசெய்த வாட்ஸ்அப் எண்" : tamilFields[field]) + (required ? "" : " (விருப்பம்)")}>{returning ? "Registered WhatsApp Number" : label}{required ? <RequiredMark /> : <span className="optional-mark"> (optional)</span>}</Bilingual></label>
       {field === "address" ? (
         <textarea name={field} id={id} required={required} rows={2} defaultValue={value} onChange={updateValue} {...feedback} />
       ) : (
@@ -188,20 +188,22 @@ function PhotoInput({
 
   return (
     <div className="upload">
-      <label htmlFor={id}><Bilingual tamil={index === 0 ? "கோலத்தின் புகைப்படம்" : "கோலத்துடன் பங்கேற்பாளரின் புகைப்படம்"}>{guide.title}{required && <RequiredMark />}</Bilingual></label>
-      <span className="sr-only" id={`${id}-hint`}><RegistrationText text={guide.summary} /></span>
-      <div className="file-picker">
-        <span className="file-button" aria-hidden="true"><RegistrationText text={selection?.file ? "Replace" : "Choose file"} /></span>
-        <span className="file-name" aria-hidden="true">{selection?.file?.name ?? <RegistrationText text="No file chosen" />}</span>
-        <input
-          ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
-          aria-describedby={`${id}-hint${photoError ? ` ${id}-error` : ""}`} aria-invalid={photoError ? true : undefined}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            if (!file) return;
-            updateSelection(validateSelectedFile(file));
-          }}
-        />
+      <label htmlFor={id}><Bilingual tamil={index === 0 ? "கோலப் படம்" : "கோலத்துடன் உங்கள் படம்"}>{guide.title}{required && <RequiredMark />}</Bilingual></label>
+      <div className="upload-area">
+        <p className="upload-hint" id={`${id}-hint`}><RegistrationText text={index === 0 ? "Show your full Kolam clearly." : "Show yourself with the same Kolam."} /></p>
+        <div className="file-picker">
+          <span aria-hidden="true"><RegistrationText text={selection?.file ? "Replace" : "Choose file"} /></span>
+          <input
+            ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
+            aria-describedby={`${id}-hint${photoError ? ` ${id}-error` : ""}`} aria-invalid={photoError ? true : undefined}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              if (!file) return;
+              updateSelection(validateSelectedFile(file));
+            }}
+          />
+        </div>
+        <p className="file-name" aria-hidden="true">{selection?.file?.name ?? <RegistrationText text="No file chosen" />}</p>
       </div>
       <FieldError id={id} message={photoError} />
       {selection?.url && (
@@ -212,7 +214,7 @@ function PhotoInput({
           <button type="button" className="text-button" onClick={() => {
             updateSelection();
             input.current?.focus();
-          }}><Bilingual tamil={`புகைப்படம் ${index + 1}-ஐ நீக்கவும்`}>Remove photograph {index + 1}</Bilingual></button>
+          }}><Bilingual tamil={`படம் ${index + 1} நீக்கு`}>Remove photo {index + 1}</Bilingual></button>
         </div>
       )}
     </div>
@@ -779,7 +781,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       <p className="preview-note" id={previewId}><RegistrationText text={local
         ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
         : official || privateSubmission
-          ? "Upload your Kolam photo and a photo of yourself with your Kolam. Use JPEG or PNG, up to 5 MB each."
+          ? "Both photos are required. JPEG or PNG, up to 5 MB each."
           : "Development preview · Details and photos stay in this browser. Submission is disabled."} /></p>
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
@@ -790,7 +792,7 @@ export function Registration({ id, children, competitionOpen, official = false }
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
             indianMobiles={official || indianMobiles} returning={isReturning} error={formIssues[field]} />)}
           {(official || workflow) && isReturning && <div className="field full">
-            <label htmlFor={`${id}-returning-code`}><Bilingual tamil="மீண்டும் சமர்ப்பிப்பதற்கான தனிப்பட்ட குறியீடு">Private returning code <RequiredMark /></Bilingual></label>
+            <label htmlFor={`${id}-returning-code`}><Bilingual tamil="தனிப்பட்ட மறுபதிவுக் குறியீடு">Private returning code <RequiredMark /></Bilingual></label>
             <input id={`${id}-returning-code`} name="returning-code" type="password" value={returningCode} required
               aria-invalid={formIssues["returning-code"] ? true : undefined}
               aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
@@ -880,7 +882,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       {recoveryEnabled && isReturning && <ReturningCodeRecovery mobile={draft.values.whatsapp} />}
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
-      }}><RegistrationText text={returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"} /></button>
+      }}><RegistrationText text={returning ? "Back to first-time registration" : "Registered? Submit another Kolam"} /></button>
     </section>
     </RegistrationLayout>
   );

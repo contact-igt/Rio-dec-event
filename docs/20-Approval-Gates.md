@@ -211,3 +211,7 @@ The user approved these Admin UI and winner-contact improvements and the guarded
 ## 2026-12-12 - Public landing page registration and Tamil copy
 
 The client feedback attachment authorizes the targeted landing-page implementation and push to rio/feature/admin-panel. Scope is public frontend only. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+The user approved the public bilingual UI refinement and the push to rio/feature/admin-panel. Implemented - Awaiting Review. Hosted data, configuration, APIs and staff interfaces are outside the scope.
