@@ -223,3 +223,7 @@ The user approved this public frontend refinement and push to rio/feature/admin-
 ## 2026-12-12 - Bilingual public judging criteria
 
 The user approved public judging copy, verification of the two registration refinements, and push to rio/feature/admin-panel. Scoring rules and hosted infrastructure are outside scope.
+
+## 2026-12-12 - Compact public registration form
+
+The user approved compacting the public registration UI and pushing to rio/feature/admin-panel. Registration rules, data and backend behavior were outside scope.

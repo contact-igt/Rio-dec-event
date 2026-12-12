@@ -320,3 +320,7 @@ Keep bilingual content where it supports participant understanding. Use English 
 ## 2026-12-12 - Bilingual public judging criteria
 
 Use the supplied Tamil wording for the public judging criteria and display each existing weight once. Keep compact cards with full-width descriptions on narrow screens.
+
+## 2026-12-12 - Compact public registration form
+
+List upload formats and the 5 MB limit once by the photo cards and associate it with both file controls. Keep the English and Tamil instructions, consent and validation where they affect participant decisions.

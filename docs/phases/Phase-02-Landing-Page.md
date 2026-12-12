@@ -59,3 +59,7 @@ Routine controls and file technical labels appear in English. Important particip
 ## 2026-12-12 - Bilingual public judging criteria
 
 Public judging criteria show each English title and description with the corresponding Tamil. Existing icons, arrangement, colors and percentage weights are retained.
+
+## 2026-12-12 - Compact public registration form
+
+The registration heading leads directly into the form. The upload section displays one shared format and size note. The compact form keeps the two-column desktop layout and stacked tablet and mobile layout.

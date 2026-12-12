@@ -229,3 +229,7 @@ Implemented - Awaiting Review. Registration guidance, consent, returning-code he
 ## 2026-12-12 - Bilingual public judging criteria
 
 Implemented - Awaiting Review. The five public judging criteria and 10-point explanation are bilingual. Existing icons and weights are preserved. English-only routine controls and the responsive photo layout were verified against edb4acc.
+
+## 2026-12-12 - Compact public registration form
+
+Implemented - Awaiting Review. Removed the repeated photo requirement from the registration heading, moved the shared file limits to the upload section and tightened registration spacing. Essential bilingual copy and required fields remain available, and code recovery stays collapsed by default.

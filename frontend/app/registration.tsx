@@ -147,9 +147,9 @@ function RegistrationField({ field, prefix, indianMobiles = false, returning = f
 }
 
 function PhotoInput({
-  index, prefix, required, strictPhotos, onPhotoChanged, error,
+  index, prefix, required, strictPhotos, limitsId, onPhotoChanged, error,
 }: {
-  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; onPhotoChanged?: () => void; error?: string;
+  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; limitsId?: string; onPhotoChanged?: () => void; error?: string;
 }) {
   const { draft, setDraft } = useRegistrationDraft();
   const guide = photoGuidelines[index];
@@ -195,7 +195,7 @@ function PhotoInput({
           <span aria-hidden="true">{selection?.file ? "Replace" : "Choose File"}</span>
           <input
             ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
-            aria-describedby={`${id}-hint${photoError ? ` ${id}-error` : ""}`} aria-invalid={photoError ? true : undefined}
+            aria-describedby={[`${id}-hint`, limitsId, photoError ? `${id}-error` : undefined].filter(Boolean).join(" ")} aria-invalid={photoError ? true : undefined}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               if (!file) return;
@@ -762,6 +762,9 @@ export function Registration({ id, children, competitionOpen, official = false }
   );
 
   const showCompetitionFields = official || clientWorkflow;
+  const uploadLimitsId = !local && (official || privateSubmission) ? `${id}-photo-limits` : undefined;
+  const previewNote = local ? "Local test · Use synthetic details. Optional photo previews stay in this browser."
+    : !official && !privateSubmission ? "Preview only · Details and photos stay in this browser. Submission is disabled." : undefined;
   const awaitingPhotoRetry = Boolean(privateSubmission && registeredParticipantId && !submissionId);
   const submitLabel = local
     ? submitting ? "Registering…" : "Register participant"
@@ -778,15 +781,9 @@ export function Registration({ id, children, competitionOpen, official = false }
   return (
     <RegistrationLayout introduction={children} participantId={verifiedMember?.publicId}
       credentials={isReturning && lookupCode && verifiedMember?.registered ? { whatsapp: mobile, returningCode: lookupCode } : undefined}>
-    <section className="registration" id={id} aria-labelledby={headingId}>
+    <section className="registration registration-entry" id={id} aria-labelledby={headingId}>
       <h2 ref={heading} id={headingId} tabIndex={-1}><RegistrationText text={isReturning ? "Submit Another Kolam" : "Register for the Competition"} /></h2>
-      <p className="preview-note" id={previewId}><RegistrationText text={local
-        ? "Local registration test. Use synthetic details only. Photos are optional previews and stay in this browser."
-        : official || privateSubmission
-          ? "Both photos are required."
-          : "Development preview · Details and photos stay in this browser. Submission is disabled."} />
-        {!local && (official || privateSubmission) && <span className="photo-limits">JPEG / PNG · Max 5 MB per photo</span>}
-      </p>
+      {previewNote && <p className="preview-note" id={previewId}>{previewNote}</p>}
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
@@ -806,7 +803,7 @@ export function Registration({ id, children, competitionOpen, official = false }
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
         {!submissionWindowClosed && workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
-          <p className="form-status" role="status"><RegistrationText text="Enter your code to check your weekly allowance." /></p>
+          <p className="form-status" role="status"><RegistrationText text="Enter your code to see remaining entries." /></p>
         )}
         {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
           <Bilingual tamil={verifiedMember.remaining === 0 ? `வாரம் ${verifiedMember.week}: சமர்ப்பிப்பு வரம்பை அடைந்துவிட்டீர்கள்.` : `வாரம் ${verifiedMember.week}: மீதமுள்ள வாய்ப்புகள் ${verifiedMember.remaining}.`}>{verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
@@ -815,7 +812,7 @@ export function Registration({ id, children, competitionOpen, official = false }
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
             <dl ref={partialConfirmation} tabIndex={-1}>
-              <dt><RegistrationText text="Registration ID (Registration Saved)" /></dt>
+              <dt><RegistrationText text="Registration ID" /></dt>
               <dd>{registeredParticipantId}</dd>
             </dl>
             <p className="registration-partial-note">
@@ -827,13 +824,13 @@ export function Registration({ id, children, competitionOpen, official = false }
           </div>
         )}
         {showCompetitionFields && (needsProfile || missing?.instagram) && <div className="field full">
-          <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer"><RegistrationText text="Follow on Instagram" /></a>
+          <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
           <label className="terms">
             <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
               checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
               aria-describedby={formIssues.instagramConfirmed ? `${id}-instagramConfirmed-error` : undefined}
               onChange={(event) => setDraft((current) => ({ ...current, instagramConfirmed: event.target.checked }))} />
-            <span><Bilingual tamil="ரியோ மருத்துவமனையின் இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர்கிறேன் என்பதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
+            <span><Bilingual tamil="ரியோ மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர்வதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
           </label>
           <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
         </div>}
@@ -842,9 +839,12 @@ export function Registration({ id, children, competitionOpen, official = false }
             onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />
           <span><RegistrationText text="I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages. (optional)" /></span>
         </label>}
-        <div className="upload-list">
-          <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
-          <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
+        <div className="registration-photos">
+          {uploadLimitsId && <p className="photo-limits" id={uploadLimitsId}>JPEG / PNG · Max 5 MB per photo</p>}
+          <div className="upload-list">
+            <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
+            <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
+          </div>
         </div>
         {checkingPhoto && <p role="status" className="form-status">Checking photo…</p>}
         {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
@@ -872,12 +872,12 @@ export function Registration({ id, children, competitionOpen, official = false }
                 aria-invalid={formIssues.eligible ? true : undefined}
                 aria-describedby={formIssues.eligible ? `${id}-eligible-error` : undefined}
                 onChange={(event) => setEligible(event.currentTarget.checked)} />
-              <span><Bilingual tamil="பெண்களுக்கு மட்டுமே இப்போட்டி என்ற தகுதி நிபந்தனையைப் பூர்த்திசெய்கிறேன் என்பதை உறுதிசெய்கிறேன்.">I confirm I meet the women-only eligibility requirement.<RequiredMark /></Bilingual></span>
+              <span><Bilingual tamil="பெண்களுக்கு மட்டுமே இப்போட்டி என்ற தகுதி விதியைப் பூர்த்திசெய்கிறேன்.">I confirm I meet the women-only eligibility requirement.<RequiredMark /></Bilingual></span>
             </label><FieldError id={`${id}-eligible`} message={formIssues.eligible} /></>}
           </>
         )}
         <div className="form-actions">
-          <button type="submit" className="button" disabled={submitting} aria-describedby={previewId}>
+          <button type="submit" className="button" disabled={submitting} aria-describedby={previewNote ? previewId : undefined}>
             {submitLabel}
           </button>
         </div>

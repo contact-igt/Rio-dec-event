@@ -712,3 +712,7 @@ Updated public registration, registration copy, recovery, participant updates, c
 ## 2026-12-12 - Bilingual public judging criteria
 
 Edited frontend/app/content.ts, page.tsx and globals.css for bilingual judging copy. Frontend lint, TypeScript, three access regression tests and the official-profile production build passed. Reviewed Chromium screenshots at 320, 390, 768, 1024 and 1440 px. Verified five bilingual cards and their weights, rules and consent translations, English-only routine controls, and responsive photo alignment with a long filename.
+
+## 2026-12-12 - Compact public registration form
+
+Changed frontend/app/registration.tsx, registration-copy.tsx and globals.css. Frontend lint, TypeScript, three access regression tests and the production build passed. Reviewed full registration screenshots at 320, 390, 768, 1024 and 1440 px. Compared initial form heights at 390, 768 and 1440 px against 66424c6: 2081 to 1804, 1805 to 1549 and 1339 to 1079 px. Isolated Chromium checks verified closed-registration feedback, returning fields, required flags, upload alignment, recovery validation and a mocked recovery response.
