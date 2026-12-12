@@ -193,3 +193,7 @@ Implemented — Awaiting Review. Competition Records has scoped Participants, Su
 ## 2026-12-12 — Public hero and closed registration form
 
 Implemented — Awaiting Review. The public landing page keeps the English hero title and now shows the full registration form outside an authorized window. Closed attempts are blocked before the entry workflow. Official registration remains closed.
+
+## 2026-12-12 — Official contact and draft saves
+
+Implemented — Awaiting Review. The public page uses +91 76390 75222 from one contact setting. An expired or invalid Admin session now shows a new-tab sign-in action and retains the unsaved draft. Scoped gateway limits now allow larger valid draft settings.

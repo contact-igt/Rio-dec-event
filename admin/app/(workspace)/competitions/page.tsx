@@ -53,6 +53,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const prizeCount = /^[1-9]\d?$/.test(winnerCount) && Number(winnerCount) <= 20 ? Number(winnerCount) : 0;
 
   function input(name: string, label: string, type: string, value?: string | number) {
@@ -69,6 +70,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
     setBusy(true);
     setError("");
     setFields({});
+    setNeedsSignIn(false);
     const form = new FormData(event.currentTarget);
     const stamp = (name: string, previous?: string) => {
       const value = String(form.get(name) ?? "");
@@ -97,9 +99,14 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
     } catch (failure) {
       const known = failure instanceof AdminError ? failure : undefined;
       setFields(known?.fields ?? {});
-      setError(known?.code === "COMPETITION_CHANGED" ? "This draft was updated elsewhere. Reopen it to load the latest changes." :
+      setNeedsSignIn(known?.status === 401);
+      setError(known?.status === 401 ? "Your admin session is no longer valid. Sign in again in a new tab, then return here and save. Your entries are still here." :
+        known?.status === 403 ? "This session is not authorized to save competition settings." :
+        known?.status === 413 ? "The draft is too large to save. Shorten the prize or hamper details and try again." :
+        known?.status === 429 ? "Too many requests. Wait a moment before saving again." :
+        known?.code === "COMPETITION_CHANGED" ? "This draft was updated elsewhere. Reopen it to load the latest changes." :
         known?.code === "COMPETITION_READ_ONLY" ? "This competition is no longer an editable draft." :
-        known?.fields ? "Check the highlighted schedule fields." : "Could not save the competition draft. Try again.");
+        known?.fields ? "Check the highlighted fields." : "Could not save the competition draft. Try again.");
     } finally {
       setBusy(false);
     }
@@ -154,6 +161,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
       </fieldset>;
     })}
     {error && <p className="field-error" role="alert">{error}</p>}
+    {needsSignIn && <a className="button button--secondary" href="/login" target="_blank" rel="noopener noreferrer">Sign in again (opens in a new tab)</a>}
     <div className="form-actions">
       <button type="submit" className="button button--primary" disabled={busy}>{busy ? "Saving…" : draft && draft.status!=="DRAFT" ? "Save settings" : "Save draft"}</button>
       <button type="button" className="button button--secondary" onClick={onCancel} disabled={busy}>Cancel</button>

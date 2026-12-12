@@ -13,7 +13,7 @@ const platformIcons = {
 
 const links = [
   ...socials.map(([platform, href]) => ({ platform, label: `RIO on ${platform}`, href, icon: platformIcons[platform], external: true })),
-  { platform: "Phone", label: "Call the RIO hospital emergency line", href: hospitalContact.emergencyPhone, icon: phoneIcon, external: false },
+  { platform: "Phone", label: "Call RIO for competition enquiries", href: hospitalContact.phone, icon: phoneIcon, external: false },
   { platform: "WhatsApp", label: "Message RIO on WhatsApp", href: hospitalContact.whatsapp, external: true,
     icon: <><path d="M3.5 20.5 5 16.8a8.8 8.8 0 1 1 3 3l-4.5.7Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
       <path d="m9 7 1.6 2.7-.8 1a7 7 0 0 0 3.6 3l1-1 2.7 1.4c-.1 1.3-.9 2-2.2 2-2.8-.4-5.9-2.9-7-5.7C7.3 9 7.5 8 9 7Z" fill="currentColor" /></> },

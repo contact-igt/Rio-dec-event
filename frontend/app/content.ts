@@ -104,9 +104,13 @@ export const socials = [
   ["Instagram", instagram],
   ["YouTube", "https://youtube.com/@riochildrenshospital"],
 ] as const;
+const competitionPhone = "+91 76390 75222";
+const competitionPhoneDigits = competitionPhone.replace(/\D/g, "");
+
 export const hospitalContact = {
-  emergencyPhone: "tel:+917708318222",
-  whatsapp: "https://wa.me/917708318222",
+  number: competitionPhone,
+  phone: `tel:+${competitionPhoneDigits}`,
+  whatsapp: `https://wa.me/${competitionPhoneDigits}`,
 };
 
 export const legalLinks: { terms?: string; privacy?: string } = {};

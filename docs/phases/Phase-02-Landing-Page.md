@@ -31,3 +31,7 @@ Use a tighter responsive crop of the existing hero artwork. Frame the Kolam clos
 ## 2026-12-12 — Public hero and closed registration form
 
 The hero displays the English title and hospital presenter. The registration form remains visible when no competition is active or an entry window is closed. Submit shows the closed-window message while the page keeps recovery, participant results and certificates accessible.
+
+## 2026-12-12 — Official contact and draft saves
+
+The footer and floating contact controls share the official competition number. The registration section has an Enquire on WhatsApp button using the same contact configuration.

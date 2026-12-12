@@ -45,11 +45,11 @@ test("competition ownership enforces same-competition references and protects hi
   const target = { port, host: "127.0.0.1", database: "postgres", user, password };
   const owner = new pg.Client(target);
   let started = false;
-  let reader, judge, photoDb, server, adapterServer, entryAdapterServer;
+  let reader, judge, officialJudge, photoDb, server, adapterServer, entryAdapterServer;
   t.after(async () => {
     try {
       await Promise.all([server,adapterServer,entryAdapterServer].filter(Boolean).map((running) => new Promise((resolve) => running.close(resolve))));
-      await Promise.all([reader?.$disconnect(), judge?.$disconnect(), photoDb?.$disconnect(), owner.end()]);
+      await Promise.all([reader?.$disconnect(), judge?.$disconnect(), officialJudge?.$disconnect(), photoDb?.$disconnect(), owner.end()]);
     } finally {
       if (started) run("pg_ctl",["-D",data,"-m","fast","-w","stop"]);
       assert.equal(dirname(directory),tmpdir());
@@ -117,7 +117,7 @@ test("competition ownership enforces same-competition references and protects hi
   await owner.query(await readFile(new URL("../deploy/demo-corrections-grants.sql",import.meta.url),"utf8"));
   await owner.query("GRANT SELECT (requested_at) ON returning_code_requests TO rio_demo_photo_writer");
   await owner.query(`CREATE ROLE rio_official_admin_reader NOLOGIN; CREATE ROLE rio_official_photo_writer NOLOGIN;
-    CREATE ROLE rio_official_judging_writer NOLOGIN;`);
+    CREATE ROLE rio_official_judging_writer LOGIN PASSWORD '${password}';`);
   await owner.query((await readFile(new URL("../deploy/official-competition-grants.sql",import.meta.url),"utf8"))
     .replaceAll("rio_kolam","postgres"));
   const [access] = (await owner.query(`SELECT
@@ -127,6 +127,7 @@ test("competition ownership enforces same-competition references and protects hi
   assert.deepEqual(access,{ read:true,can_write:false,can_check:true });
   reader = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_admin_live_reader" }) });
   judge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_judging_writer" }) });
+  officialJudge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_official_judging_writer" }) });
   photoDb = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_demo_photo_writer" }) });
   const judgeId = randomUUID();
   const otherJudge = randomUUID();
@@ -215,6 +216,8 @@ test("competition ownership enforces same-competition references and protects hi
     next();
   },recoveryAdmin(judge,reader,[],true),adminReadApi(reader,undefined,entryNow,false,true,true));
   app.use("/management",competitionDraftRoutes(judge,true,entryNow));
+  app.use("/official/competitions/:competitionId/sponsors",competitionSponsorRoutes(officialJudge,sponsorStorage));
+  app.use("/official",competitionDraftRoutes(officialJudge,true,entryNow,true));
   app.use("/manage-scope/:competitionId",(request,response,next) => {
     if (!response.locals.staff) return response.sendStatus(401);
     response.locals.competitionId = request.params.competitionId;
@@ -374,6 +377,26 @@ test("competition ownership enforces same-competition references and protects hi
       winnerCount:count-1,giftHamper:"Fixture hamper",prizes:[{ position:1,title:"Fixture award",visible:true }],
       weeks:Array.from({ length:count },(_,i) => ({ week:i+1,opensAt:hour(i*3),closesAt:hour(i*3+1),publishAfter:hour(i*3+2),limit:i+1 })) };
     clock = origin;
+    const official = await command("/official/competitions",setup,201);
+    const officialRoot = "/official/competitions/"+official.id;
+    const changed = { ...setup, giftHamper:"Updated fixture hamper", winnerCount:count,
+      prizes:[{ position:count,title:"Updated fixture award",details:"Fixture value",visible:true }],revision:official.revision };
+    const invalid = await command(officialRoot,{ ...changed,weeks:changed.weeks.map((week) => ({ ...week,limit:0 })) },422);
+    assert.ok(invalid.fields["limit-1"]);
+    await command(officialRoot,changed);
+    const saved = await command(officialRoot);
+    assert.equal(saved.giftHamper,changed.giftHamper);
+    assert.equal(saved.winnerCount,count);
+    assert.equal(saved.weeks.length,count);
+    assert.deepEqual(saved.prizes,changed.prizes);
+    assert.deepEqual(saved.weeks.map(({ limit }) => limit),setup.weeks.map(({ limit }) => limit));
+    assert.deepEqual((await command(officialRoot+"/sponsors")).rows,[]);
+    await command(officialRoot+"/lifecycle",{ action:"activate",judgeId,revision:saved.revision },403,"assigned");
+    assert.equal((await command(officialRoot+"/lifecycle",{ action:"activate",judgeId,revision:saved.revision })).status,"ACTIVE");
+    assert.equal((await owner.query("SELECT count(*)::int AS count FROM rounds WHERE competition_id=$1",[official.id])).rows[0].count,count);
+    await command(officialRoot+"/lifecycle",{ action:"pause",revision:saved.revision+1 });
+    await command(officialRoot+"/lifecycle",{ action:"delete",revision:saved.revision+2,confirmName:setup.name });
+    assert.equal((await owner.query("SELECT count(*)::int AS count FROM rounds WHERE competition_id IS NULL")).rows[0].count,1);
     const created = await command("/management/competitions",setup,201);
     const root = "/management/competitions/"+created.id;
     const workflow = "/manage-scope/"+created.id+"/workflow";

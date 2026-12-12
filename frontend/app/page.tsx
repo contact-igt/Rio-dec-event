@@ -10,7 +10,7 @@ import { PreviousGallery, SponsorSection } from "./optional-sections";
 import { FloatingContact } from "./floating-contact";
 import { CompetitionRules } from "./competition-rules";
 import {
-  branches, campaignName, competition, faqs, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
+  branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
   previousGallery, prizes, socials, steps, weeks, type CampaignPhoto,
 } from "./content";
 
@@ -111,7 +111,7 @@ function Footer({ name }: { name:string }) {
           <ul className="branch-list">
             {branches.map(([name, address]) => <li key={name}><strong>{name}</strong><span>{address}</span></li>)}
           </ul>
-          <p className="footer-note">Competition enquiry details will be announced soon.</p>
+          <p className="footer-note">Competition enquiries <a href={hospitalContact.phone}>{hospitalContact.number}</a></p>
         </div>
         <div className="footer-bottom">
           <span>{competition.organizer}</span>
@@ -336,6 +336,7 @@ export default function Home() {
                     <li><LandingIcon name="calendar" />{weekCount ? `${weekCount} ${weekCount===1 ? "week" : "weeks"} of competition` : "Registrations will open soon"}</li>
                     <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
+                  <a className="button secondary" href={hospitalContact.whatsapp} target="_blank" rel="noopener noreferrer">Enquire on WhatsApp</a>
                 </div>
               </Registration>
             </div>

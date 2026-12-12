@@ -187,3 +187,7 @@ The operator approved the scoped Admin redesign, its non-destructive Sydney depl
 ## 2026-12-12 — Public hero and closed registration form
 
 The user approved removal of the Tamil hero subtitle, closed-state form visibility and the existing GitHub/Vercel rollout. Official scheduling and activation remain outside this change.
+
+## 2026-12-12 — Official contact and draft saves
+
+The operator approved the official contact and draft-save fixes and deployment. Official draft mutations were tested only in isolated PostgreSQL. Creating or activating an official competition remains a manual Admin action.

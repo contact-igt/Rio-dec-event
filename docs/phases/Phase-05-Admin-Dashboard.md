@@ -59,3 +59,7 @@ Judge each criterion from 0 to 10 in 0.1 increments. The form shows the weights 
 ## 2026-12-07 -- Participant tables and administrator handover
 
 Participant tables begin with Registration ID and Participant Name. The Rio Hospital candidate can sign in alongside the existing administrator once the operator supplies approved credentials through the local protected prompt. Use the consolidated deployment runbook for separately approved hosted verification and replacement.
+
+## 2026-12-12 — Official contact and draft saves
+
+If a draft save returns HTTP 401, sign in from the new-tab link and retry in the original tab. Its fields are preserved. Without an active competition, a workflow lookup may return HTTP 404 while drafts remain independently manageable.

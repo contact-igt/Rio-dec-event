@@ -284,3 +284,7 @@ Use the existing authenticated history API and private photo routes. Historical 
 ## 2026-12-12 — Public hero and closed registration form
 
 Separate form visibility from submission authorization. Use the existing public schedule refresh to reopen the workflow after activation. Keep server-side window enforcement, returning-code recovery, participant results and certificate access independent.
+
+## 2026-12-12 — Official contact and draft saves
+
+Treat draft HTTP 401 as a session failure before validation or persistence. Use the normal Admin login and preserve form inputs during retry. Keep unchanged authentication expiry, database roles and registration state.
