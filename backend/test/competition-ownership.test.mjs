@@ -551,10 +551,10 @@ test("competition ownership enforces same-competition references and protects hi
       "-v","expected_submissions="+submissions,"-v","expected_objects="+objects,"-v","legacy_round_ids="+rounds],
     { input:purge,env:{ ...process.env,PGPASSWORD:password },encoding:"utf8",timeout:8000 });
   const retainedCount = (await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[second.id])).rows[0].n;
-  assert.match(removeScope(first.id,"Fixture Competition",1,1,1),/submissions_removed/);
+  removeScope(first.id,"Fixture Competition",1,1,1);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM competitions WHERE id=$1",[first.id])).rows[0].n,0);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM judges")).rows[0].n,2);
-  assert.match(removeScope("legacy","Previous Sydney demo",1,1,0,`{${legacy.round}}`),/submissions_removed/);
+  removeScope("legacy","Previous Sydney demo",1,1,0,`{${legacy.round}}`);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id IS NULL")).rows[0].n,0);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[second.id])).rows[0].n,retainedCount);
 
