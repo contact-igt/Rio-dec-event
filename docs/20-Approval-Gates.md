@@ -191,3 +191,7 @@ The user approved removal of the Tamil hero subtitle, closed-state form visibili
 ## 2026-12-12 — Official contact and draft saves
 
 The operator approved the official contact and draft-save fixes and deployment. Official draft mutations were tested only in isolated PostgreSQL. Creating or activating an official competition remains a manual Admin action.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+The user approved the three public UI refinements and the existing GitHub and Vercel rollout. Admin, Judge, schedule, database and AWS changes were outside this scope.

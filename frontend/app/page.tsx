@@ -11,7 +11,7 @@ import { FloatingContact } from "./floating-contact";
 import { CompetitionRules } from "./competition-rules";
 import {
   branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
-  previousGallery, prizes, socials, steps, weeks, type CampaignPhoto,
+  previousGallery, socials, steps, weeks, type CampaignPhoto,
 } from "./content";
 
 function CampaignImage({ photo, variant = "" }: { photo: CampaignPhoto; variant?: string }) {
@@ -140,10 +140,9 @@ export default function Home() {
   const scheduleWeeks = active ? state.weeks.map((week) => ({ label:"Week "+week.week,opens:week.opensAt,closes:week.closesAt })) :
     owned ? [] : weeks.map((label) => ({ label,opens:undefined,closes:undefined }));
   const startDate = active && state.startsAt ? dateInIndia(state.startsAt) : owned ? "Dates to be announced" : competition.startDate;
-  const displayedPrizes = active ? Array.from({ length:state.winnerCount ?? 0 },(_,i) => {
-    const prize = state.prizeSettings?.find((item) => item.position===i+1);
-    return { label:prize?.title ?? `Prize ${i+1}`,description:prize?.details,photo:undefined };
-  }) : owned ? [] : prizes;
+  const displayedPrizes = !state?.active ? [] : state.prizeSettings ?? (state.prizes ?? []).map((details, index) => ({
+    position: index + 1, title: undefined, details,
+  }));
   return (
     <>
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -176,7 +175,7 @@ export default function Home() {
             </div>
           </section>
 
-          <SponsorSection sponsors={owned ? state?.sponsors ?? [] : state?.active && state.sponsors?.length ? state.sponsors : undefined} />
+          <SponsorSection sponsors={state?.active ? state.sponsors ?? [] : []} />
 
           <div className="band">
             <div className="shell about-grid">
@@ -260,7 +259,7 @@ export default function Home() {
                     <ul className="rules-list schedule-points" role="list">
                       <li>Top-scoring entries will be shortlisted each week.</li>
                       <li>Final winners will be announced at the end of the competition.</li>
-                      <li>{active && state.giftHamper ? state.giftHamper : "Prize and gift hamper details will be shared once confirmed."}</li>
+                      {active && state.giftHamper && <li>{state.giftHamper}</li>}
                     </ul>
                     <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state?.registrationOpen ? "Submissions are open." :
                       state?.status==="PAUSED" ? "Submissions are temporarily paused." : state?.status==="ENDED" ? "Submissions have ended." :
@@ -292,17 +291,16 @@ export default function Home() {
           <section className="band prize-section" aria-labelledby="prizes-heading">
             <div className="shell">
                 <h2 id="prizes-heading">Your Creativity Deserves Recognition</h2>
-                <p>Final winners will receive recognition. Prize details will be shared once confirmed.</p>
-                <ol className="prizes">
-                  {displayedPrizes.map(({ label, photo, description }, index) => (
-                    <li key={index}>
-                      <span className="prize-medal" aria-hidden="true">{index + 1}</span>
-                      {photo && <CampaignImage photo={photo} variant="prize-image" />}
-                      <h3>{label}</h3>
-                      <p>{description ?? competition.prizeNote}</p>
+                <p>Celebrate your talent and win exciting prizes.</p>
+                {displayedPrizes.length > 0 && <ol className="prizes">
+                  {displayedPrizes.map(({ position, title, details }) => (
+                    <li key={position} value={position}>
+                      <span className="prize-medal" aria-hidden="true">{position}</span>
+                      <h3>{title || `Prize ${position}`}</h3>
+                      {details && <p>{details}</p>}
                     </li>
                   ))}
-                </ol>
+                </ol>}
             </div>
           </section>
 
@@ -336,7 +334,6 @@ export default function Home() {
                     <li><LandingIcon name="calendar" />{weekCount ? `${weekCount} ${weekCount===1 ? "week" : "weeks"} of competition` : "Registrations will open soon"}</li>
                     <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
                   </ul>
-                  <a className="button secondary" href={hospitalContact.whatsapp} target="_blank" rel="noopener noreferrer">Enquire on WhatsApp</a>
                 </div>
               </Registration>
             </div>

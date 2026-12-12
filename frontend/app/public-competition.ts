@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-export type Sponsor = { name:string;logo:string;link?:string };
+export type Sponsor = { name:string;logo:string;link?:string | null };
 export type PublicCompetition = {
   active:boolean;demo?:boolean;reusable?:boolean;id?:string;name?:string;startsAt?:string;endsAt?:string;registrationOpen?:boolean;activeRound?:number;status?:string;
-  winnerCount?:number;giftHamper?:string; sponsors?:Sponsor[];prizes:string[];
-  prizeSettings?: { position:number;title?:string;details?:string }[];
+  winnerCount?:number;giftHamper?:string | null; sponsors?:Sponsor[];prizes:string[];
+  prizeSettings?: { position:number;title?:string | null;details?:string | null }[];
   weeks:{ week:number;opensAt?:string;closesAt?:string;publishedAt:string|null;entries:{ participantId:string;submissionId:string }[] }[];
   winners:{ participantId:string;position?:number;prizeTitle?:string;prizeDetails?:string }[];
 };

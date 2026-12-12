@@ -9,7 +9,6 @@ export const competition = {
   maximumAge: 60,
   site: "https://www.riochildrenshospital.com/",
   scheduleNote: "Detailed weekly schedule will be announced soon.",
-  prizeNote: "Prize details will be announced soon.",
   winnerNote: "No results have been published for this week.",
   notice: "Only original handmade Kolams are accepted. AI-generated Kolam images are not permitted.",
 };
@@ -19,9 +18,8 @@ export const campaignName = `${competition.title} ${competition.titleAccent}`;
 
 export type CampaignAsset = { src: string; alt: string };
 export type CampaignPhoto = CampaignAsset & { width: number; height: number };
-type Prize = { label: string; photo?: CampaignPhoto; description?: string };
 
-export const prizes: readonly Prize[] = [{ label: "First Prize" }, { label: "Second Prize" }, { label: "Third Prize" }];
+export const prizes = [{ label: "First Prize" }, { label: "Second Prize" }, { label: "Third Prize" }] as const;
 
 export const navigation = [
   ["About", "#about"],

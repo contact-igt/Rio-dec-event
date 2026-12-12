@@ -288,3 +288,7 @@ Separate form visibility from submission authorization. Use the existing public 
 ## 2026-12-12 — Official contact and draft saves
 
 Treat draft HTTP 401 as a session failure before validation or persistence. Use the normal Admin login and preserve form inputs during retry. Keep unchanged authentication expiry, database roles and registration state.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+The approved sponsor carousel moves for all non-empty sponsor lists. It repeats display elements only, pauses during interaction and shows a static wrapping list for reduced motion. The prize grid uses visible prize settings and actual prize positions. Missing details and unconfigured gift hampers are omitted.

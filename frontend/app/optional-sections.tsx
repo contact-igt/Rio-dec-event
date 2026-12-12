@@ -19,8 +19,8 @@ export function PreviousGallery({ photos }: { photos: readonly CampaignAsset[] }
   );
 }
 
-export function SponsorSection({ sponsors }: { sponsors?:Sponsor[] }) {
-  if (sponsors?.length===0) return null;
+export function SponsorSection({ sponsors }: { sponsors: Sponsor[] }) {
+  if (!sponsors.length) return null;
   return (
     <section className="band sponsors-section" aria-labelledby="sponsor-heading">
       <div className="shell">

@@ -1,98 +1,117 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import type { Sponsor } from "./public-competition";
 
-type CardFocus = { index: number; offset: number; interaction: "hover" | "tap" | "keyboard" };
-export function SponsorCards({ sponsors }: { sponsors?:Sponsor[] }) {
+type SponsorFocus = {
+  sponsor: Sponsor;
+  button: HTMLButtonElement;
+  mode: "hover" | "focus" | "selected";
+  left: number;
+  top: number;
+  shift: number;
+};
+
+export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
   const strip = useRef<HTMLDivElement>(null);
-  const groupRef = useRef<HTMLDivElement>(null);
-  const pointer = useRef("");
-  const [focused, setFocused] = useState<CardFocus | null>(null);
-  const count = sponsors?.length ?? 8;
-  const [overflow,setOverflow] = useState(false);
+  const originals = useRef<HTMLDivElement>(null);
+  const website = useRef<HTMLAnchorElement>(null);
+  const popoverId = useId();
+  const [trackSize, setTrackSize] = useState({ copies: 1, duration: 0 });
+  const [focused, setFocused] = useState<SponsorFocus>();
+  const displayedFocus = sponsors.some(({ logo, name, link }) =>
+    logo === focused?.sponsor.logo && name === focused?.sponsor.name && link === focused?.sponsor.link) ? focused : undefined;
 
   useEffect(() => {
-    const viewport = strip.current, group = groupRef.current;
+    const viewport = strip.current;
+    const group = originals.current;
     if (!viewport || !group) return;
-    const measure = () => setOverflow(group.getBoundingClientRect().width>viewport.clientWidth+1);
+    function measure() {
+      if (!viewport || !group || !group.offsetWidth) return;
+      const copies = Math.max(1, Math.ceil(viewport.clientWidth / group.offsetWidth));
+      setTrackSize({ copies, duration: group.offsetWidth * copies / 36 });
+      setFocused(undefined);
+    }
     const observer = new ResizeObserver(measure);
-    observer.observe(viewport);observer.observe(group);measure();
+    observer.observe(viewport);
+    observer.observe(group);
     return () => observer.disconnect();
-  },[count]);
+  }, []);
 
-  function focusCard(card: HTMLElement, index: number, interaction: CardFocus["interaction"]) {
+  useEffect(() => {
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !strip.current?.contains(event.target)) setFocused(undefined);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (document.activeElement === website.current) displayedFocus?.button.focus();
+      setFocused(undefined);
+    }
+    if (!displayedFocus) return;
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [displayedFocus]);
+
+  function reveal(button: HTMLButtonElement, sponsor: Sponsor, mode: SponsorFocus["mode"]) {
     if (!strip.current) return;
     const viewport = strip.current.getBoundingClientRect();
-    const { left, width } = card.getBoundingClientRect();
-    const center = left + width / 2;
-    const inset = width * .55 + 10;
-    const offset = Math.max(viewport.left + inset, Math.min(center, viewport.right - inset)) - center;
-    setFocused({ index, offset, interaction });
-  }
-
-  useEffect(() => {
-    if (!focused) return;
-    function clearOnResize() { setFocused(null); }
-    function dismissTap(event: PointerEvent) {
-      if (!(event.target instanceof Element) || !strip.current?.contains(event.target.closest(".sponsor-slot"))) {
-        setFocused(null);
-      }
-    }
-    window.addEventListener("resize", clearOnResize);
-    if (focused.interaction === "tap") document.addEventListener("pointerdown", dismissTap, true);
-    return () => {
-      window.removeEventListener("resize", clearOnResize);
-      document.removeEventListener("pointerdown", dismissTap, true);
-    };
-  }, [focused]);
-
-  function clearCard(index: number, interaction: CardFocus["interaction"]) {
-    setFocused((current) => current?.index === index && current.interaction === interaction ? null : current);
+    const card = button.getBoundingClientRect();
+    const previousShift = displayedFocus?.shift ?? 0;
+    const center = card.left - viewport.left + card.width / 2 - previousShift;
+    const inset = Math.min(card.width / 2, viewport.width / 2);
+    const shift = mode === "focus" || (mode === "selected" && previousShift)
+      ? Math.max(inset, Math.min(center, viewport.width - inset)) - center : 0;
+    const popoverInset = Math.min(92, viewport.width / 2);
+    const left = Math.max(popoverInset, Math.min(center + shift, viewport.width - popoverInset));
+    setFocused({ sponsor, button, mode, left, top: card.bottom - viewport.top - 4, shift });
   }
 
   return (
-    <div className="sponsor-strip" ref={strip}>
-      <div className="sponsor-track" data-stationary={!overflow ? "" : undefined} data-focused={focused ? "" : undefined}>
-        {(overflow ? [0,1] : [0]).map((group) => <div className="sponsor-group" ref={group===0 ? groupRef : undefined} aria-hidden={group===1 || undefined} key={group}>
-          {Array.from({ length: count }, (_, slot) => {
-            const index = group * count + slot;
-            const active = focused?.index === index ? focused : null;
-            const sponsor = sponsors?.[slot];
-            const Card = sponsor?.link ? "a" : "button";
-            return <Card type={sponsor?.link ? undefined : "button"} href={sponsor?.link} target={sponsor?.link ? "_blank" : undefined}
-              rel={sponsor?.link ? "noopener noreferrer" : undefined} className="sponsor-slot" key={slot} tabIndex={group === 0 ? 0 : -1}
-              data-focused={active ? "" : undefined}
-              style={active ? { "--sponsor-focus-offset": `${active.offset}px` } as CSSProperties : undefined}
-              onPointerEnter={(event) => {
-                if (event.pointerType === "mouse") focusCard(event.currentTarget, index, "hover");
-              }}
-              onPointerLeave={() => clearCard(index, "hover")}
-              onPointerDown={(event) => { pointer.current = event.pointerType; }}
-              onClick={(event) => {
-                if (event.detail && ["touch", "pen"].includes(pointer.current)) {
-                  if (active?.interaction === "tap") return;
-                  event.preventDefault();
-                  focusCard(event.currentTarget, index, "tap");
-                }
-              }}
-              onFocus={(event) => {
-                if (event.currentTarget.matches(":focus-visible")) focusCard(event.currentTarget, index, "keyboard");
-              }}
-              onBlur={() => clearCard(index, "keyboard")}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setFocused(null);
-              }}>
-              <span className="sponsor-card">
-                <span className="sponsor-logo" aria-hidden="true">{sponsor
-                  ? <Image src={sponsor.logo} width={88} height={66} alt="" unoptimized referrerPolicy="no-referrer" /> : "Logo"}</span>
-                <span>{sponsor?.name ?? "Sponsor name"}</span>
-              </span>
-            </Card>;
-          })}
-        </div>)}
+    <div className="sponsor-strip" ref={strip} onPointerLeave={() => {
+      setFocused((current) => current?.mode === "hover" ? undefined : current);
+    }} onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocused((current) => current?.mode === "hover" ? current : undefined);
+    }}>
+      <div className="sponsor-viewport">
+        <div className="sponsor-track" data-animated={trackSize.duration > 0 || undefined} data-paused={Boolean(displayedFocus) || undefined}
+          style={{ "--sponsor-duration": `${trackSize.duration}s`, translate: `${displayedFocus?.shift ?? 0}px` } as CSSProperties}>
+          {[0, 1].map((half) => <div className="sponsor-half" key={half} aria-hidden={half === 1 || undefined}>
+            {Array.from({ length: trackSize.copies }, (_, copy) => {
+              const original = half === 0 && copy === 0;
+              return <div className="sponsor-group" key={copy} ref={original ? originals : undefined}
+                data-clone={!original || undefined} aria-hidden={!original || undefined}>
+                {sponsors.map((sponsor, index) => <button key={index} type="button" className="sponsor-logo"
+                  tabIndex={original ? 0 : -1} aria-label={sponsor.name}
+                  aria-controls={displayedFocus ? popoverId : undefined}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse" && displayedFocus?.mode !== "selected") reveal(event.currentTarget, sponsor, "hover");
+                  }}
+                  onPointerDown={(event) => { if (event.pointerType === "mouse" || !original) event.preventDefault(); }}
+                  onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) reveal(event.currentTarget, sponsor, "focus"); }}
+                  onClick={(event) => {
+                    if (displayedFocus?.button === event.currentTarget && displayedFocus.mode === "selected") {
+                      setFocused(undefined);
+                    } else {
+                      reveal(event.currentTarget, sponsor, "selected");
+                      if (event.detail === 0 && sponsor.link) requestAnimationFrame(() => website.current?.focus());
+                    }
+                  }}>
+                  <Image src={sponsor.logo} width={160} height={70} alt="" unoptimized referrerPolicy="no-referrer" />
+                </button>)}
+              </div>;
+            })}
+          </div>)}
+        </div>
       </div>
+      {displayedFocus && <div id={popoverId} className="sponsor-popover" style={{ left: displayedFocus.left, top: displayedFocus.top }}>
+        <strong>{displayedFocus.sponsor.name}</strong>
+        {displayedFocus.sponsor.link && <a ref={website} href={displayedFocus.sponsor.link} target="_blank" rel="noopener noreferrer">Visit Website</a>}
+      </div>}
     </div>
   );
 }

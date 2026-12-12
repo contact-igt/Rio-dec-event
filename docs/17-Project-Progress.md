@@ -197,3 +197,7 @@ Implemented — Awaiting Review. The public landing page keeps the English hero 
 ## 2026-12-12 — Official contact and draft saves
 
 Implemented — Awaiting Review. The public page uses +91 76390 75222 from one contact setting. An expired or invalid Admin session now shows a new-tab sign-in action and retains the unsaved draft. Scoped gateway limits now allow larger valid draft settings.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+Implemented — Awaiting Review. Public landing page only. The Sponsors section rotates any non-empty configured list and reveals names and optional websites on interaction. Prizes use published configuration, and the duplicate registration WhatsApp button is removed.

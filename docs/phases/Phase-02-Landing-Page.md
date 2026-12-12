@@ -35,3 +35,7 @@ The hero displays the English title and hospital presenter. The registration for
 ## 2026-12-12 — Official contact and draft saves
 
 The footer and floating contact controls share the official competition number. The registration section has an Enquire on WhatsApp button using the same contact configuration.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+The floating contact icons and footer retain +91 76390 75222. The duplicate registration WhatsApp button is removed. Sponsors use compact logo tiles and an on-demand name and optional website. Prizes retain actual ranks and show available details and configured gift hampers.
