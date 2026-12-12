@@ -316,3 +316,7 @@ Use one English-first bilingual text layout. Keep the approved legal and consent
 ## 2026-12-12 - Compact bilingual registration controls
 
 Keep bilingual content where it supports participant understanding. Use English for routine actions, transient loading states and technical file labels. Retain bilingual approved rules, consents and Instagram prize eligibility wording.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Use the supplied Tamil wording for the public judging criteria and display each existing weight once. Keep compact cards with full-width descriptions on narrow screens.

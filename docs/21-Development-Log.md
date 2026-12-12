@@ -708,3 +708,7 @@ Updated frontend/app/registration.tsx, registration-copy.tsx, participant-update
 ## 2026-12-12 - Compact bilingual registration controls
 
 Updated public registration, registration copy, recovery, participant updates, competition rules and styles. Frontend lint, TypeScript, three access regression tests and the official-profile production build passed. Chromium checks at 320, 390, 768, 1024 and 1440 px covered card sizing, picker and file-status alignment, filename wrapping, image preview and removal, closed-registration feedback, returning-code labels and all 14 rules. Screenshot review confirmed stacked mobile and tablet cards and aligned desktop cards.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Edited frontend/app/content.ts, page.tsx and globals.css for bilingual judging copy. Frontend lint, TypeScript, three access regression tests and the official-profile production build passed. Reviewed Chromium screenshots at 320, 390, 768, 1024 and 1440 px. Verified five bilingual cards and their weights, rules and consent translations, English-only routine controls, and responsive photo alignment with a long filename.

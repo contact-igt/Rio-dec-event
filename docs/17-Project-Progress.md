@@ -225,3 +225,7 @@ Implemented - Awaiting Review. Shared bilingual presentation now stacks labels a
 ## 2026-12-12 - Compact bilingual registration controls
 
 Implemented - Awaiting Review. Registration guidance, consent, returning-code help, important feedback and all Terms remain bilingual. Routine controls use English. Desktop upload cards share aligned label, instruction, picker and status rows. Narrower screens retain stacked cards.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Implemented - Awaiting Review. The five public judging criteria and 10-point explanation are bilingual. Existing icons and weights are preserved. English-only routine controls and the responsive photo layout were verified against edb4acc.

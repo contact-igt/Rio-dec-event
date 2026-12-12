@@ -219,3 +219,7 @@ The user approved the public bilingual UI refinement and the push to rio/feature
 ## 2026-12-12 - Compact bilingual registration controls
 
 The user approved this public frontend refinement and push to rio/feature/admin-panel. Competition data, workflows and hosted configuration were outside scope.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+The user approved public judging copy, verification of the two registration refinements, and push to rio/feature/admin-panel. Scoring rules and hosted infrastructure are outside scope.

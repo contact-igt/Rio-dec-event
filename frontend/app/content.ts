@@ -85,11 +85,46 @@ export const rules = [
 ] as const;
 
 export const judgingCriteria = [
-  ["Creativity & Originality", "Original ideas and creative use of traditional Kolam techniques.", 25, "kolam"],
-  ["Precision & Neatness", "Clean lines and careful finishing.", 25, "precision"],
-  ["Symmetry & Balance", "Balanced arrangement and consistent patterns.", 20, "balance"],
-  ["Overall Visual Appeal", "The overall harmony and impact of the design.", 15, "photo"],
-  ["Complexity", "The intricacy of the pattern and the skill needed to create it.", 15, "register"],
+  {
+    label: "Creativity & Originality",
+    tamilLabel: "படைப்பாற்றல் மற்றும் தனித்துவம்",
+    description: "Original ideas and creative use of traditional Kolam techniques.",
+    tamilDescription: "புதுமையான சிந்தனையும் பாரம்பரிய கோல முறைகளின் படைப்பாற்றலான பயன்பாடும்.",
+    weight: 25,
+    icon: "kolam",
+  },
+  {
+    label: "Precision & Neatness",
+    tamilLabel: "துல்லியம் மற்றும் நேர்த்தி",
+    description: "Clean lines and careful finishing.",
+    tamilDescription: "தெளிவான கோடுகளும் நேர்த்தியான வடிவமைப்பும்.",
+    weight: 25,
+    icon: "precision",
+  },
+  {
+    label: "Symmetry & Balance",
+    tamilLabel: "சமச்சீர் மற்றும் சமநிலை",
+    description: "Balanced arrangement and consistent patterns.",
+    tamilDescription: "சமநிலையான அமைப்பும் சீரான வடிவங்களும்.",
+    weight: 20,
+    icon: "balance",
+  },
+  {
+    label: "Overall Visual Appeal",
+    tamilLabel: "ஒட்டுமொத்த காட்சி அழகு",
+    description: "The overall harmony and impact of the design.",
+    tamilDescription: "கோலத்தின் ஒட்டுமொத்த அழகும் காட்சி ஈர்ப்பும்.",
+    weight: 15,
+    icon: "photo",
+  },
+  {
+    label: "Complexity",
+    tamilLabel: "வடிவமைப்பின் நுணுக்கம்",
+    description: "The intricacy of the pattern and the skill needed to create it.",
+    tamilDescription: "கோலத்தின் நுணுக்கமும் அதை உருவாக்கத் தேவையான கலைத்திறனும்.",
+    weight: 15,
+    icon: "register",
+  },
 ] as const;
 
 export const faqs = [

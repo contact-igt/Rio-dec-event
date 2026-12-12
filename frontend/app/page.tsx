@@ -4,6 +4,7 @@ import Image from "next/image";
 import { dateInIndia,usePublicCompetition } from "./public-competition";
 import { Header } from "./header";
 import { Registration } from "./registration";
+import { Bilingual } from "./registration-copy";
 import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
@@ -293,12 +294,18 @@ export default function Home() {
               <CompetitionRules headingIcon={<LandingIcon name="checklist" />} />
               <section className="competition-panel judging-section" aria-labelledby="judging-heading">
                 <div className="competition-panel-heading"><LandingIcon name="prize" />
-                  <div><h2 id="judging-heading">Judging Criteria</h2><p className="rules-note">Each criterion is scored out of 10.</p></div>
+                  <div>
+                    <h2 id="judging-heading"><Bilingual tamil="மதிப்பீட்டு அளவுகோல்கள்">Judging Criteria</Bilingual></h2>
+                    <p className="rules-note"><Bilingual tamil="ஒவ்வொரு பிரிவுக்கும் 10 மதிப்பெண்கள்.">Each criterion is scored out of 10.</Bilingual></p>
+                  </div>
                 </div>
                 <ul className="criterion-list" role="list">
-                  {judgingCriteria.map(([label, description, weight, icon]) => <li key={label}>
+                  {judgingCriteria.map(({ label, tamilLabel, description, tamilDescription, weight, icon }) => <li key={label}>
                     <span className="criterion-icon"><LandingIcon name={icon} /></span>
-                    <div><h3>{label}</h3><p>{description}</p></div>
+                    <div>
+                      <h3><Bilingual tamil={tamilLabel}>{label}</Bilingual></h3>
+                      <p><Bilingual tamil={tamilDescription}>{description}</Bilingual></p>
+                    </div>
                     <span className="criterion-weight" aria-label={`${weight}% weight`}>{weight}%</span>
                   </li>)}
                 </ul>

@@ -363,11 +363,21 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   gap: 9px; padding: 9px; border-radius: 9px; background: rgb(255 255 255 / .72);
 }
 .criterion-list h3, .criterion-list p, .criterion-weight { font-size: .92rem; }
+.judging-section h2 .tamil-copy { font-size: .7em; }
+.criterion-list p { margin-top: 3px; line-height: 1.4; }
+.criterion-list :is(h3, p) .bilingual { gap: 2px; }
+.criterion-list p .tamil-copy { color: var(--muted); }
 .criterion-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--blue-soft); }
 .criterion-icon .landing-icon { width: 19px; height: 19px; }
 .criterion-list li:nth-child(odd) .criterion-icon { background: var(--rose); }
 .criterion-list li:nth-child(odd) .criterion-icon .landing-icon { color: #893e69; }
 .criterion-weight { color: var(--blue-deep); font-weight: 700; }
+@media (max-width: 414px) {
+  .criterion-list li { row-gap: 4px; }
+  .criterion-list li > div { display: contents; }
+  .criterion-list p { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
+  .criterion-weight { grid-column: 3; grid-row: 1; }
+}
 .prizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: clamp(8px, 2vw, 24px); max-width: 1050px; margin: 20px auto 0; }
 .prizes li { min-width: 0; min-height: 100px; padding: clamp(13px, 2vw, 24px) 10px; background: var(--white); border: 1px solid #ece4eb; border-radius: 12px; text-align: center; }
 .prizes li[value="1"] { --medal: #81560b; background: #fbf0dc; border-color: #dec38b; }

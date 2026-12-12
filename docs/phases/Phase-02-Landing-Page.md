@@ -55,3 +55,7 @@ Bilingual public registration and terms use a shared English-first layout. Contr
 ## 2026-12-12 - Compact bilingual registration controls
 
 Routine controls and file technical labels appear in English. Important participant content stays bilingual. Desktop photo cards share aligned control and status rows and mobile and tablet photo cards remain stacked.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Public judging criteria show each English title and description with the corresponding Tamil. Existing icons, arrangement, colors and percentage weights are retained.
