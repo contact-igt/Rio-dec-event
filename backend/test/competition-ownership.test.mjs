@@ -18,7 +18,7 @@ import { privateReturningCodes, recoveryAdmin } from "../src/returning-code-reco
 import { competitionDraftRoutes } from "../src/competition-drafts.ts";
 import { competitionSponsorRoutes } from "../src/competition-sponsors.ts";
 import { clientWorkflowRoutes, publicOwnedCompetition } from "../src/client-workflow.ts";
-import { rubric } from "../src/judging.ts";
+import { judgingApi, rubric } from "../src/judging.ts";
 import { competitionHistoryRoutes } from "../src/competition-history.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { participantResults } from "../src/participant-results.ts";
@@ -46,11 +46,11 @@ test("competition ownership enforces same-competition references and protects hi
   const target = { port, host: "127.0.0.1", database: "postgres", user, password };
   const owner = new pg.Client(target);
   let started = false;
-  let reader, judge, officialJudge, photoDb, server, adapterServer, entryAdapterServer;
+  let reader, judge, officialJudge, officialPhoto, officialReader, photoDb, server, adapterServer, entryAdapterServer;
   t.after(async () => {
     try {
       await Promise.all([server,adapterServer,entryAdapterServer].filter(Boolean).map((running) => new Promise((resolve) => running.close(resolve))));
-      await Promise.all([reader?.$disconnect(), judge?.$disconnect(), officialJudge?.$disconnect(), photoDb?.$disconnect(), owner.end()]);
+      await Promise.all([reader?.$disconnect(), judge?.$disconnect(), officialJudge?.$disconnect(), officialPhoto?.$disconnect(), officialReader?.$disconnect(), photoDb?.$disconnect(), owner.end()]);
     } finally {
       if (started) run("pg_ctl",["-D",data,"-m","fast","-w","stop"]);
       assert.equal(dirname(directory),tmpdir());
@@ -117,7 +117,7 @@ test("competition ownership enforces same-competition references and protects hi
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'"));
   await owner.query(await readFile(new URL("../deploy/demo-corrections-grants.sql",import.meta.url),"utf8"));
   await owner.query("GRANT SELECT (requested_at) ON returning_code_requests TO rio_demo_photo_writer");
-  await owner.query(`CREATE ROLE rio_official_admin_reader NOLOGIN; CREATE ROLE rio_official_photo_writer NOLOGIN;
+  await owner.query(`CREATE ROLE rio_official_admin_reader LOGIN PASSWORD '${password}'; CREATE ROLE rio_official_photo_writer LOGIN PASSWORD '${password}';
     CREATE ROLE rio_official_judging_writer LOGIN PASSWORD '${password}';`);
   await owner.query((await readFile(new URL("../deploy/official-competition-grants.sql",import.meta.url),"utf8"))
     .replaceAll("rio_kolam","postgres"));
@@ -129,6 +129,8 @@ test("competition ownership enforces same-competition references and protects hi
   reader = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_admin_live_reader" }) });
   judge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_judging_writer" }) });
   officialJudge = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_official_judging_writer" }) });
+  officialPhoto = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_official_photo_writer" }) });
+  officialReader = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_official_admin_reader" }) });
   photoDb = new PrismaClient({ adapter:new PrismaPg({ ...target,user:"rio_demo_photo_writer" }) });
   const judgeId = randomUUID();
   const otherJudge = randomUUID();
@@ -227,12 +229,17 @@ test("competition ownership enforces same-competition references and protects hi
   const adminOrigin = "https://fixture-admin.example.invalid";
   const adminPassword = randomBytes(32).toString("base64url");
   const adminAccount = await createAdminAccount("official-fixture@example.invalid",adminPassword);
-  app.use("/authenticated",adminAuth(adminAccount,adminOrigin));
+  app.use("/authenticated",adminAuth(adminAccount,adminOrigin),recoveryAdmin(officialJudge,officialReader,[adminAccount],true,true));
+  app.use("/api/private-results-official",participantResults(officialPhoto,true,{ certificates:"winners" },false,true,true,true,true));
+  app.use("/api/returning-codes",(request,response,next) => {
+    if (request.get("authorization") !== "Bearer "+token) return response.sendStatus(401);
+    next();
+  },privateReturningCodes(officialPhoto,true,true));
   app.use("/authenticated/:competitionId", (request,response,next) => {
     response.locals.competitionId = request.params.competitionId;
     next();
-  },clientWorkflowRoutes(officialJudge,entryNow,undefined,{ publish:true,certificates:"winners" },true,true,true));
-  app.get("/active",async (_request,response) => response.json(await publicOwnedCompetition(reader,clock)));
+  },clientWorkflowRoutes(officialJudge,entryNow,undefined,{ publish:true,certificates:"winners" },true,true,true),judgingApi(officialJudge,adminAccount.email,undefined,true,true,true));
+  app.get("/active",async (_request,response) => response.json(await publicOwnedCompetition(reader,clock,false,officialJudge)));
   app.use((error,_request,response,_next) => response.status(500).json({ message:error.message }));
   server = app.listen(0,"127.0.0.1");
   await once(server,"listening");
@@ -393,6 +400,68 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(response.status,expected,`${path}: ${response.status===expected ? "" : await response.text()}`);
     return response.json();
   }
+  await owner.query("UPDATE participants SET whatsapp='+916000000020' WHERE id=$1",[first.participant]);
+  await owner.query("UPDATE participants SET whatsapp='+916000000021' WHERE id=$1",[second.participant]);
+  const recoveryAdapter = createPrivateWebsiteAdapterApp({
+    adapterOrigin:publicOrigin,upstreamBaseUrl:`http://127.0.0.1:${server.address().port}`,upstreamOrigin:"http://127.0.0.1:4401",
+    operatorToken:token,staticDir:".",participantWorkflow:true,clientWorkflow:true,indianMobiles:true,
+    hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiresAt,recovery:true },
+  },(url,options)=>fetch(url.replace("/api/private-results/","/api/private-results-official/"),options)).app.listen(0,"127.0.0.1");
+  await once(recoveryAdapter,"listening");
+  t.after(() => new Promise(resolve => recoveryAdapter.close(resolve)));
+  const recoveryEndpoint = `http://127.0.0.1:${recoveryAdapter.address().port}/api/private-test`;
+  const recoveryCall = (operation,input) => fetch(recoveryEndpoint+"/"+operation,{
+    method:"POST",headers:{ Origin:publicOrigin,Authorization:"Bearer "+proxyToken,"Content-Type":"application/json","X-RIO-Client-Demo":"true" },
+    body:JSON.stringify(input),
+  });
+  const legacyCode = codeFor("RIO001","+916000000020");
+  // Use the deployed public adapter and official least-privilege roles without hosted mutations.
+  assert.equal((await recoveryCall("updates",{ whatsapp:"6000000020",returningCode:legacyCode })).status,200);
+  for (const whatsapp of ["invalid","+916000000097","60000 00020","+91 (60000) 00020"]) {
+    assert.equal((await recoveryCall("recovery",{ whatsapp })).status,202);
+  }
+  let queue = await officialCommand("/authenticated/recovery");
+  assert.equal(queue.pending,1);
+  assert.equal(queue.rows[0].publicId,"RIO001");
+  assert.equal(queue.rows[0].competitionName,"Fixture Competition");
+  const replacement = await officialCommand("/authenticated/recovery/"+queue.rows[0].id,{
+    password:adminPassword,verification:"Verified the fixture registration",
+  });
+  assert.equal((await recoveryCall("updates",{ whatsapp:"6000000020",returningCode:legacyCode })).status,401);
+  const renewed = await recoveryCall("updates",{ whatsapp:"6000000020",returningCode:replacement.code });
+  assert.equal(renewed.status,200);
+  assert.equal((await renewed.json()).final.certificate,true);
+  const pdf = await recoveryCall("certificate",{ whatsapp:"6000000020",returningCode:replacement.code,competitionId:first.id,week:"FINAL" });
+  assert.equal(pdf.status,200);
+  await pdf.arrayBuffer();
+
+  await owner.query("UPDATE participants SET whatsapp='+916000000021' WHERE id=$1",[draft.participant]);
+  await owner.query("UPDATE competitions SET status='ARCHIVED' WHERE id=$1",[draft.id]);
+  await owner.query("UPDATE competitions SET status='ACTIVE' WHERE id=$1",[second.id]);
+  assert.equal((await recoveryCall("recovery",{ whatsapp:"6000000021" })).status,202);
+  queue = await officialCommand("/authenticated/recovery");
+  const request = queue.rows.find(({ resolvedAt }) => !resolvedAt);
+  assert.equal(request.publicId,"RIO002");
+  assert.equal(request.matches,undefined);
+  await owner.query("UPDATE competitions SET status='COMPLETED' WHERE id=$1",[second.id]);
+  queue = await officialCommand("/authenticated/recovery");
+  const unresolved = queue.rows.find(({ resolvedAt }) => !resolvedAt);
+  assert.equal(unresolved.id,request.id);
+  assert.deepEqual(unresolved.matches.map(({ publicId }) => publicId).sort(),["RIO002","RIO003"]);
+  assert.equal((await officialCommand("/authenticated/recovery/"+unresolved.id,{
+    password:adminPassword,verification:"Verified the fixture registration",
+  },409)).code,"IDENTITY_SELECTION_REQUIRED");
+  const resolved = await officialCommand("/authenticated/recovery/"+unresolved.id,{
+    password:adminPassword,verification:"Verified the fixture registration",targetPublicId:"RIO002",
+  });
+  assert.match(resolved.code,/^RIO002\./);
+  await owner.query("UPDATE participants SET whatsapp='+12025550101' WHERE id=$1",[first.participant]);
+  await owner.query("UPDATE participants SET whatsapp='+12025550102' WHERE id=$1",[second.participant]);
+  await owner.query("UPDATE participants SET whatsapp='+12025550103' WHERE id=$1",[draft.participant]);
+  await owner.query("UPDATE competitions SET status='DRAFT' WHERE id=$1",[draft.id]);
+
+  await owner.query("UPDATE returning_code_requests SET requested_at=now()-interval '16 minutes' WHERE resolved_at IS NOT NULL");
+
   for (const count of [2,3,4]) {
     const origin = Date.UTC(2031,count,1);
     const hour = (hour) => new Date(origin+hour*3600000).toISOString();
@@ -436,6 +505,9 @@ test("competition ownership enforces same-competition references and protects hi
     const activated = await command(root+"/lifecycle",{ action:"activate",judgeId,revision:1 });
     assert.equal(activated.status,"ACTIVE");
     const initial = await command("/active");
+    const assignments = await officialCommand(officialWorkflow.replace("/workflow","")+"/judging/weeks/1");
+    assert.deepEqual(assignments.judgeIds,[judgeId]);
+    assert.equal(assignments.rows,undefined);
     assert.equal(initial.weeks.length,count);
     assert.equal(initial.sponsors.length,1);
     const sponsor = (await command(root+"/sponsors")).rows[0];
@@ -582,7 +654,9 @@ test("competition ownership enforces same-competition references and protects hi
     await officialCommand(officialWorkflow+"/final",{ action:"approve",version:1 });
     await officialCommand(officialWorkflow+"/final",{ action:"publish",version:2 },409);
     clock = origin+(count*3+3)*3600000;
-    await officialCommand(officialWorkflow+"/final",{ action:"publish",version:2 });
+    await officialCommand(officialWorkflow+"/final",{ action:"publish",version:2,consentedNames:["RIO9999"] },422);
+    await officialCommand(officialWorkflow+"/final",{ action:"publish",version:2,
+      consentedNames:[ranking.ranking[0].participantId] });
     const published = await command("/active");
     assert.equal(published.winners.length,count-1);
     const recordedWinners = await (await get(created.id,"/awards","admin",200)).json();
@@ -591,6 +665,8 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(recordedWinners.rows[0].week,count);
     assert.equal(recordedWinners.rows[0].score,(79+count)/10);
     assert.equal(published.winners[0].prizeTitle,"Fixture award");
+    assert.equal(published.winners[0].name,"Synthetic Participant");
+    assert.ok(published.winners.slice(1).every(({ name }) => name === undefined));
     assert.equal(published.weeks.filter((week) => week.publishedAt).length,count);
     if (count===4) {
       const correctionPath = workflow+"/entry/"+entries[0].submissionId;

@@ -1439,3 +1439,7 @@ The official gateway uses the existing Admin API JSON limit of 128 KiB only for 
 ## 2026-12-12 — Shortlist confirmation and Rankings
 
 Roll out the versioned shortlist API to the Sydney Admin service only. Verify a fresh RDS recovery point, official registration and port 4000 readiness, and unchanged registration service PIDs and official data fingerprints. No migration or grant change is required. The previous Admin symlink is the rollback target.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Roll out the compatible Sydney Admin and private photo/recovery services with a fresh recovery point covering protected writes. Gate the photo process restart on registration being closed and zero upload reservations. Keep port 4000 and the website adapter running. Compare protected records, request and verifier fingerprints, and verify TLS and gateway readiness. No migration or role change.

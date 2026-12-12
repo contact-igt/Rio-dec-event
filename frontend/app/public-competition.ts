@@ -8,7 +8,7 @@ export type PublicCompetition = {
   winnerCount?:number;giftHamper?:string | null; sponsors?:Sponsor[];prizes:string[];
   prizeSettings?: { position:number;title?:string | null;details?:string | null }[];
   weeks:{ week:number;opensAt?:string;closesAt?:string;publishedAt:string|null;entries:{ participantId:string;submissionId:string }[] }[];
-  winners:{ participantId:string;position?:number;prizeTitle?:string;prizeDetails?:string }[];
+  winners:{ participantId:string;name?:string;position?:number;prizeTitle?:string;prizeDetails?:string }[];
 };
 
 export function usePublicCompetition() {

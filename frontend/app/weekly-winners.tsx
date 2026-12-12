@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
-import { prizes, weeks } from "./content";
+import { prizePosition, weeks } from "./content";
 
 import type { PublicCompetition } from "./public-competition";
 
@@ -46,9 +46,15 @@ export function WeeklyWinners({ workflow, loading, failed, retry }: {
     </div>)}
     <section className="band" aria-labelledby="final-winners-heading">
       <h2 id="final-winners-heading">Final Winners</h2>
-      {workflow?.winners?.length ? <ol className="winner-grid">{workflow.winners.map(({ participantId,position,prizeTitle,prizeDetails }, index) =>
-        <li className="winner-card" key={participantId}><h3>{prizeTitle ?? (workflow.reusable ? `Prize ${position ?? index+1}` : prizes[index]?.label ?? `Prize ${index+1}`)}</h3>
-          <p>Registration ID {participantId}</p>{(prizeDetails || workflow.prizes?.[index]) && <p>{prizeDetails || workflow.prizes[index]}</p>}</li>)}</ol> :
+      {workflow?.winners?.length ? <ol className="winner-grid">{workflow.winners.map(({ participantId,position,name }, index) =>
+        <li className="winner-card" key={participantId}>
+          <svg className="landing-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 4h8v6a4 4 0 0 1-8 0Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8" />
+          </svg>
+          <h3>{prizePosition(position ?? index+1)}</h3>
+          {name && <p><strong>{name}</strong></p>}
+          <p>Registration ID {participantId}</p>
+        </li>)}</ol> :
         <p>{workflow?.reusable && !workflow.active ? "No competition is active." : "Final winners are pending publication."}</p>}
     </section>
   </section>;

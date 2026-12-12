@@ -1,117 +1,122 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import type { Sponsor } from "./public-competition";
 
-type SponsorFocus = {
-  sponsor: Sponsor;
-  button: HTMLButtonElement;
-  mode: "hover" | "focus" | "selected";
-  left: number;
-  top: number;
-  shift: number;
-};
-
 export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
   const strip = useRef<HTMLDivElement>(null);
-  const originals = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   const website = useRef<HTMLAnchorElement>(null);
-  const popoverId = useId();
-  const [trackSize, setTrackSize] = useState({ copies: 1, duration: 0 });
-  const [focused, setFocused] = useState<SponsorFocus>();
-  const displayedFocus = sponsors.some(({ logo, name, link }) =>
-    logo === focused?.sponsor.logo && name === focused?.sponsor.name && link === focused?.sponsor.link) ? focused : undefined;
+  const previous = useRef<Map<Element, number>>(new Map());
+  const popover = useId();
+  const [rotation, setRotation] = useState(0);
+  const [visible, setVisible] = useState(1);
+  const [hovered, setHovered] = useState(false);
+  const [focus, setFocus] = useState<{ index: number; left: number; top: number; pinned: boolean; button: HTMLButtonElement }>();
+  const first = rotation % sponsors.length;
+  const focused = focus;
+  const count = Math.min(sponsors.length,visible);
 
   useEffect(() => {
-    const viewport = strip.current;
-    const group = originals.current;
-    if (!viewport || !group) return;
-    function measure() {
-      if (!viewport || !group || !group.offsetWidth) return;
-      const copies = Math.max(1, Math.ceil(viewport.clientWidth / group.offsetWidth));
-      setTrackSize({ copies, duration: group.offsetWidth * copies / 36 });
-      setFocused(undefined);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(group);
+    const element = strip.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      setVisible(Math.max(1, Math.floor((width + 12) / (width < 600 ? 150 : 240))));
+      setFocus(undefined);
+    });
+    observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    function dismissOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !strip.current?.contains(event.target)) setFocused(undefined);
+    if (focused || hovered || sponsors.length < 2) return;
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const timer = window.setInterval(() => {
+      if (preference.matches || document.hidden || !track.current) return;
+      previous.current = new Map(Array.from(track.current.children, child => [child,child.getBoundingClientRect().left]));
+      setRotation((value) => value + 1);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [focused, hovered, sponsors.length]);
+
+  useLayoutEffect(() => {
+    if (!track.current || !previous.current.size) return;
+    const children = Array.from(track.current.children);
+    children.forEach((child,index) => {
+      const before = previous.current.get(child);
+      if (before === undefined) return;
+      const delta = before - child.getBoundingClientRect().left;
+      // The wrapped logo has a single DOM element. Fade it in only when its new slot is visible.
+      if (index === children.length-1) {
+        if (index < count) child.animate([{ opacity: 0 },{ opacity: 1 }],{ duration: 280,delay: 220,fill: "backwards" });
+      } else if (delta) child.animate([{ transform: `translateX(${delta}px)` },{ transform: "translateX(0)" }],{ duration: 430,easing: "ease-in-out" });
+    });
+    previous.current.clear();
+  }, [rotation,count]);
+
+  useEffect(() => {
+    if (!focused) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !strip.current?.contains(event.target)) setFocus(undefined);
     }
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (document.activeElement === website.current) displayedFocus?.button.focus();
-      setFocused(undefined);
+      if (document.activeElement === website.current) focused?.button.focus();
+      setFocus(undefined);
     }
-    if (!displayedFocus) return;
-    document.addEventListener("pointerdown", dismissOutside);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("pointerdown",dismiss);
+    document.addEventListener("keydown",escape);
     return () => {
-      document.removeEventListener("pointerdown", dismissOutside);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("pointerdown",dismiss);
+      document.removeEventListener("keydown",escape);
     };
-  }, [displayedFocus]);
+  }, [focused]);
 
-  function reveal(button: HTMLButtonElement, sponsor: Sponsor, mode: SponsorFocus["mode"]) {
+  function reveal(button: HTMLButtonElement, index: number, pinned: boolean) {
     if (!strip.current) return;
-    const viewport = strip.current.getBoundingClientRect();
+    const box = strip.current.getBoundingClientRect();
     const card = button.getBoundingClientRect();
-    const previousShift = displayedFocus?.shift ?? 0;
-    const center = card.left - viewport.left + card.width / 2 - previousShift;
-    const inset = Math.min(card.width / 2, viewport.width / 2);
-    const shift = mode === "focus" || (mode === "selected" && previousShift)
-      ? Math.max(inset, Math.min(center, viewport.width - inset)) - center : 0;
-    const popoverInset = Math.min(92, viewport.width / 2);
-    const left = Math.max(popoverInset, Math.min(center + shift, viewport.width - popoverInset));
-    setFocused({ sponsor, button, mode, left, top: card.bottom - viewport.top - 4, shift });
+    const inset = Math.min(104,box.width / 2);
+    setFocus({ index,button,pinned,left:Math.max(inset,Math.min(card.left-box.left+card.width/2,box.width-inset)),
+      top:card.bottom-box.top-3 });
   }
 
-  return (
-    <div className="sponsor-strip" ref={strip} onPointerLeave={() => {
-      setFocused((current) => current?.mode === "hover" ? undefined : current);
-    }} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setFocused((current) => current?.mode === "hover" ? current : undefined);
-    }}>
-      <div className="sponsor-viewport">
-        <div className="sponsor-track" data-animated={trackSize.duration > 0 || undefined} data-paused={Boolean(displayedFocus) || undefined}
-          style={{ "--sponsor-duration": `${trackSize.duration}s`, translate: `${displayedFocus?.shift ?? 0}px` } as CSSProperties}>
-          {[0, 1].map((half) => <div className="sponsor-half" key={half} aria-hidden={half === 1 || undefined}>
-            {Array.from({ length: trackSize.copies }, (_, copy) => {
-              const original = half === 0 && copy === 0;
-              return <div className="sponsor-group" key={copy} ref={original ? originals : undefined}
-                data-clone={!original || undefined} aria-hidden={!original || undefined}>
-                {sponsors.map((sponsor, index) => <button key={index} type="button" className="sponsor-logo"
-                  tabIndex={original ? 0 : -1} aria-label={sponsor.name}
-                  aria-controls={displayedFocus ? popoverId : undefined}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === "mouse" && displayedFocus?.mode !== "selected") reveal(event.currentTarget, sponsor, "hover");
-                  }}
-                  onPointerDown={(event) => { if (event.pointerType === "mouse" || !original) event.preventDefault(); }}
-                  onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) reveal(event.currentTarget, sponsor, "focus"); }}
-                  onClick={(event) => {
-                    if (displayedFocus?.button === event.currentTarget && displayedFocus.mode === "selected") {
-                      setFocused(undefined);
-                    } else {
-                      reveal(event.currentTarget, sponsor, "selected");
-                      if (event.detail === 0 && sponsor.link) requestAnimationFrame(() => website.current?.focus());
-                    }
-                  }}>
-                  <Image src={sponsor.logo} width={160} height={70} alt="" unoptimized referrerPolicy="no-referrer" />
-                </button>)}
-              </div>;
-            })}
-          </div>)}
-        </div>
+  return <div className="sponsor-strip" ref={strip} onPointerEnter={(event) => {
+    if (event.pointerType === "mouse") setHovered(true);
+  }} onPointerLeave={() => {
+    setHovered(false);
+    setFocus((current) => current?.pinned || current?.button.matches(":focus-visible") ? current : undefined);
+  }} onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setFocus((current) => current?.pinned ? current : undefined);
+  }}>
+    <div className="sponsor-viewport" data-single={count===1 && sponsors.length===1 || undefined}>
+      <div ref={track} className="sponsor-track" style={{ "--sponsor-visible": count } as CSSProperties}>
+        {Array.from({ length: sponsors.length }, (_, offset) => {
+          const index = (first+offset)%sponsors.length;
+          const sponsor = sponsors[index];
+          return <button key={index} type="button" className="sponsor-logo" aria-label={sponsor.name}
+            aria-expanded={focused?.index===index} aria-controls={focused?.index===index ? popover : undefined}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse" && !focused?.pinned) reveal(event.currentTarget,index,false);
+            }}
+            onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) reveal(event.currentTarget,index,false); }}
+            onClick={(event) => {
+              if (focused?.index===index && focused.pinned) setFocus(undefined);
+              else {
+                reveal(event.currentTarget,index,true);
+                if (event.detail===0 && sponsor.link) requestAnimationFrame(() => website.current?.focus());
+              }
+            }}>
+            <Image src={sponsor.logo} width={240} height={112} alt="" unoptimized referrerPolicy="no-referrer" />
+          </button>;
+        })}
       </div>
-      {displayedFocus && <div id={popoverId} className="sponsor-popover" style={{ left: displayedFocus.left, top: displayedFocus.top }}>
-        <strong>{displayedFocus.sponsor.name}</strong>
-        {displayedFocus.sponsor.link && <a ref={website} href={displayedFocus.sponsor.link} target="_blank" rel="noopener noreferrer">Visit Website</a>}
-      </div>}
     </div>
-  );
+    {focused && <div id={popover} className="sponsor-popover" style={{ left:focused.left,top:focused.top }}>
+      <strong>{sponsors[focused.index].name}</strong>
+      {sponsors[focused.index].link && <a ref={website} href={sponsors[focused.index].link ?? undefined} target="_blank" rel="noopener noreferrer">Visit Website</a>}
+    </div>}
+  </div>;
 }

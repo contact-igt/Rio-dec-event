@@ -153,6 +153,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
       const existing = draft?.prizes?.find((prize) => prize.position === position);
       const visibleName = "prize-visible-"+position;
       return <fieldset key={position}><legend>Prize {position} (optional)</legend>
+        <p className="muted">Use Cash: 5000 for an INR cash award, Voucher: for a voucher, or describe the reward in words.</p>
         {input("prize-title-"+position,"Prize title","text",existing?.title ?? "")}
         {input("prize-details-"+position,"Prize details or value","text",existing?.details ?? "")}
         <label className="check-row"><input name={visibleName} type="checkbox" defaultChecked={existing?.visible}

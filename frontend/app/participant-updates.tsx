@@ -29,6 +29,7 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
   const [updates, setUpdates] = useState<Updates>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mobileInput, setMobileInput] = useState("");
   const whatsapp = credentials?.whatsapp;
   const returningCode = credentials?.returningCode;
   useEffect(() => {
@@ -98,12 +99,13 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
       {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}>Check updates</button> :
       <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
         <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
-          <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40} /></div>
+          <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40}
+            value={mobileInput} onChange={(event) => setMobileInput(event.target.value)} /></div>
         <div className="field full"><label htmlFor="updates-code">Private returning code</label>
           <input id="updates-code" name="returningCode" type="password" autoComplete="new-password" required maxLength={84} /></div>
         <button type="submit" className="button" disabled={busy}>Check updates</button>
       </form>}
-      {!credentials && <ReturningCodeRecovery />}
+      {!credentials && <ReturningCodeRecovery mobile={mobileInput} />}
       {busy && <p className="form-status" role="status">Checking participant updates…</p>}
       {error && <p className="form-status" role="alert">{error}</p>}
       {updates && <div className="form-status" role="status">

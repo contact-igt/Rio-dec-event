@@ -5,7 +5,8 @@ import { Bell } from "lucide-react";
 import { DataState, useAdminData } from "./live";
 import { AdminError, adminRequest, dateTime } from "../lib/api";
 
-type Recovery = { id: string; publicId: string; name?: string; whatsapp?: string; competitionName?: string; requestedAt: string; resolvedAt: string | null; resolvedBy: string | null };
+type Match = { publicId:string; name:string; competitionName:string };
+type Recovery = { id: string; publicId: string; name?: string; whatsapp?: string; competitionName?: string | null; matches?: Match[]; requestedAt: string; resolvedAt: string | null; resolvedBy: string | null };
 
 export function ReturningCodeRequests() {
   const requests = useAdminData<{ rows: Recovery[]; pending?: number; overallPending?: number }>("/recovery");
@@ -22,12 +23,14 @@ export function ReturningCodeRequests() {
     setWorking(true); setNotice("");
     try {
       setIssued(await adminRequest("/recovery/" + selected.id, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: input.get("password"), verification: input.get("verification") }) }));
+        body: JSON.stringify({ password: input.get("password"), verification: input.get("verification"), targetPublicId:input.get("targetPublicId") ?? undefined }) }));
       setSelected(undefined);
       requests.refresh();
     } catch (error) {
       setNotice(error instanceof AdminError && error.status === 401 ? "The administrator password was not accepted."
-        : "Could not confirm replacement. Refresh the request list before retrying.");
+        : error instanceof AdminError && error.code === "IDENTITY_SELECTION_REQUIRED"
+          ? "Confirm the matching registration and competition before generating a code."
+          : "Could not confirm replacement. Refresh the request list before retrying.");
     } finally { form.reset(); setWorking(false); }
   }
   if (requests.error === 404) return null;
@@ -52,7 +55,15 @@ export function ReturningCodeRequests() {
       <button className="button button--secondary" type="button" onClick={() => setIssued(undefined)}>Dismiss code</button>
     </div>}
     {selected && <form className="form-stack" onSubmit={resolve}>
-      <h3>Verify {selected.publicId}</h3>
+      <h3>{selected.matches?.length ? "Verify the matching registration" : `Verify ${selected.publicId}`}</h3>
+      {selected.matches?.length ? <label>Verified registration
+        <select name="targetPublicId" required defaultValue="">
+          <option value="" disabled>Select the registration you verified</option>
+          {selected.matches.map((match) => <option key={match.publicId} value={match.publicId}>
+            {match.competitionName} · {match.publicId} · {match.name}
+          </option>)}
+        </select>
+      </label> : null}
       <label>How did you verify the participant’s identity? Do not include private details.
         <textarea name="verification" required minLength={10} maxLength={500} />
       </label>
@@ -62,7 +73,7 @@ export function ReturningCodeRequests() {
     {notice && <p role="status">{notice}</p>}
     {!requests.data ? <DataState error={requests.error} retry={requests.refresh} /> : expanded && <>
       <ul className="detail-list">{pending.map((entry) => <li key={entry.id}>
-        <strong>{entry.publicId}{entry.name && ` · ${entry.name}`}</strong>
+        <strong>{entry.matches?.length ? "Multiple matching competitions · verify registration" : [entry.publicId,entry.name].filter(Boolean).join(" · ")}</strong>
         <p>{[entry.whatsapp, entry.competitionName, dateTime(entry.requestedAt) + " IST", "Pending"].filter(Boolean).join(" · ")}</p>
           <button className="button button--secondary" type="button" disabled={working || Boolean(issued)}
             onClick={() => { setSelected(entry); setNotice(""); }}>Review request</button>

@@ -106,7 +106,7 @@ export function createAdminApp(options: {
     if (request.query.workflow === "1") {
       if (!options.clientWorkflow || !options.official && (!demo || (options.now ?? Date.now)() >= demoDeadline)) return response.json({ active: false });
       if (options.reusable) {
-        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)(),options.official);
+        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)(),options.official,options.judging);
         if (owned) return response.json(owned);
       }
       return response.json(await publicClientResults(options.db,options.weeklyScoring));
@@ -119,8 +119,8 @@ export function createAdminApp(options: {
   app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate,
     options.clientWorkflow,options.weeklyScoring));
   const recovery = options.corrections && options.judging ? recoveryAdmin(options.judging,options.db,
-    options.candidate ? [options.account,options.candidate] : [options.account],options.reusable) : undefined;
-  if (recovery && !options.reusable) app.use("/api/admin",recovery);
+    options.candidate ? [options.account,options.candidate] : [options.account],options.reusable,options.official) : undefined;
+  if (recovery && (!options.reusable || options.official)) app.use("/api/admin",recovery);
   if (options.judging) {
     if (options.clientWorkflow) {
       if (options.reusable) app.use("/api/admin/competitions/:competitionId/sponsors",competitionSponsorRoutes(options.judging,options.sponsorStore));

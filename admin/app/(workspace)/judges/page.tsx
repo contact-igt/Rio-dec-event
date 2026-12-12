@@ -1,16 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
 import { Modal, PageHeading } from "../../../components/ui";
 import { AdminError, adminRequest, type Round } from "../../../lib/api";
-import { formatJudgingScore, judgingScale } from "../../../lib/judging-scale";
+import { judgingScale } from "../../../lib/judging-scale";
 
 type Judge = { id: string; name: string; email: string; active: boolean };
-type Week = { competitionId?:string; scale?: string; locked: boolean; judgeIds: string[]; missingJudges?: { id: string; name: string; active: boolean; missing: number; canReplace: boolean }[]; rows: { publicId: string; submissionId?: string; participantId: string;
-  completed: number; pending: number; average: number | null; status: string; highest: boolean }[] };
+type Week = { competitionId?:string; scale?:string; locked:boolean; judgeIds:string[];
+  missingJudges?: { id:string; name:string; active:boolean; missing:number; canReplace:boolean }[] };
 
 async function post(path: string, payload: object) {
   const { competitionId } = payload as { competitionId?:string };
@@ -71,7 +70,7 @@ export default function Judges() {
   }
 
   return <>
-    <PageHeading title="Judges">Manage individual accounts, weekly assignments and scoring progress.</PageHeading>
+    <PageHeading title="Judges">Manage Judge accounts and round assignments.</PageHeading>
     {message && <p role="status">{message}</p>}{error && <p className="field-error" role="alert">{error}</p>}
     <section className="panel inset"><h2>Create judge</h2>
       <form method="post" action="/api/admin/judges" className="form-stack" onSubmit={saveJudge}>
@@ -93,8 +92,8 @@ export default function Judges() {
         </tbody></table>
       </div>}
     </section>
-    <section className="panel inset"><h2>Weekly judging and scores</h2>
-      {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />}
+    <section className="panel inset"><h2>Round assignments</h2>
+      {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : !rounds.data.rows.length ? <p>Open an active competition to manage its round assignments.</p> : <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />}
       {week && (!assignment.data ? <DataState error={assignment.error} retry={assignment.refresh} />
         : assignment.data.scale !== judgingScale ? <p role="status">The updated scoring API is unavailable.</p> : <>
         <p>{assignment.data.locked ? "Required judges are locked because scoring has started." : "Choose the required judges before scoring begins."}</p>
@@ -124,13 +123,6 @@ export default function Judges() {
             <button className="button button--secondary" disabled={pending}>Reassign judge</button>
           </form>}
         </div>)}
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Weekly scoring results">
-          <table><thead><tr><th>Registration ID</th><th>Submission ID</th><th>Completed</th><th>Pending</th><th>Average</th><th>Status</th></tr></thead>
-            <tbody>{assignment.data.rows.map((entry) => <tr key={entry.publicId}><th scope="row">{entry.participantId}</th>
-              <td><Link className="text-link" href={`/gallery/${entry.submissionId ?? entry.publicId}`}>{entry.submissionId ?? entry.publicId}</Link></td>
-              <td>{entry.completed}</td><td>{entry.pending}</td><td>{entry.average == null ? "—" : formatJudgingScore(entry.average)}</td>
-              <td>{entry.status.toLowerCase()}{entry.highest ? " · Highest final score" : ""}</td></tr>)}</tbody></table>
-        </div>
       </>)}
     </section>
     {reset && <Modal title={`Reset password for ${reset.name}`} onClose={() => setReset(undefined)}>

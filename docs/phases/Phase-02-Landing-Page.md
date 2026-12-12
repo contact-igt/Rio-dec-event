@@ -39,3 +39,7 @@ The footer and floating contact controls share the official competition number. 
 ## 2026-12-12 — Sponsor, prize and contact presentation
 
 The floating contact icons and footer retain +91 76390 75222. The duplicate registration WhatsApp button is removed. Sponsors use compact logo tiles and an on-demand name and optional website. Prizes retain actual ranks and show available details and configured gift hampers.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+The sponsors carousel uses one rendered card per configured record and centres a sole sponsor. Rewards are labelled by position and configured type; only explicitly marked cash is formatted as INR. Published winner names require documented consent. Forgot Returning Code accepts just an editable WhatsApp number.

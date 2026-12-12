@@ -21,6 +21,8 @@ export type CampaignPhoto = CampaignAsset & { width: number; height: number };
 
 export const prizes = [{ label: "First Prize" }, { label: "Second Prize" }, { label: "Third Prize" }] as const;
 
+export const prizePosition = (position: number) => prizes[position - 1]?.label ?? `Prize ${position}`;
+
 export const navigation = [
   ["About", "#about"],
   ["How to Participate", "#participate"],

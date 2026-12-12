@@ -11,12 +11,30 @@ import { FloatingContact } from "./floating-contact";
 import { CompetitionRules } from "./competition-rules";
 import {
   branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
-  previousGallery, socials, steps, weeks, type CampaignPhoto,
+  previousGallery, prizePosition, socials, steps, weeks, type CampaignPhoto,
 } from "./content";
 
 function CampaignImage({ photo, variant = "" }: { photo: CampaignPhoto; variant?: string }) {
   return <Image unoptimized className={`campaign-image ${variant}`} src={photo.src} alt={photo.alt}
     width={photo.width} height={photo.height} />;
+}
+
+function prizeReward(title?: string | null, details?: string | null) {
+  if (!details) return;
+  const match = /^(cash(?: prize)?|voucher|gift|hamper)\s*:\s*(.+)$/i.exec(details);
+  const type = match?.[1].toLowerCase();
+  const value = match?.[2] ?? details;
+  const cash = type?.startsWith("cash") || (!type && /^cash(?: prize)?$/i.test(title?.trim() ?? ""));
+  const amount = /^(?:₹\s*|INR\s*)?([\d,]+(?:\.\d{1,2})?)$/i.exec(value.trim());
+  if (cash && amount) {
+    const number = Number(amount[1].replaceAll(",",""));
+    if (Number.isFinite(number)) return { label:"Cash Prize", value:new Intl.NumberFormat("en-IN",{
+      style:"currency",currency:"INR",minimumFractionDigits:0,maximumFractionDigits:2,
+    }).format(number) };
+  }
+  if (cash) return { label:"Cash Prize",value };
+  if (type) return { label:type[0].toUpperCase()+type.slice(1),value };
+  return { label:amount ? "Reward value" : "Reward",value };
 }
 
 function RegisterLink() {
@@ -293,13 +311,15 @@ export default function Home() {
                 <h2 id="prizes-heading">Your Creativity Deserves Recognition</h2>
                 <p>Celebrate your talent and win exciting prizes.</p>
                 {displayedPrizes.length > 0 && <ol className="prizes">
-                  {displayedPrizes.map(({ position, title, details }) => (
-                    <li key={position} value={position}>
+                  {displayedPrizes.map(({ position, title, details }) => {
+                    const reward = prizeReward(title,details);
+                    return <li key={position} value={position}>
                       <span className="prize-medal" aria-hidden="true">{position}</span>
-                      <h3>{title || `Prize ${position}`}</h3>
-                      {details && <p>{details}</p>}
-                    </li>
-                  ))}
+                      <h3>{prizePosition(position)}</h3>
+                      {title && title !== prizePosition(position) && <p><strong>{title}</strong></p>}
+                      {reward && <p><strong>{reward.label}</strong><br />{reward.value}</p>}
+                    </li>;
+                  })}
                 </ol>}
             </div>
           </section>

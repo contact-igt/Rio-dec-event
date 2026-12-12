@@ -6,6 +6,21 @@ import { isParticipantId } from "./participant-id.js";
 import { normalizePrivateDemoMobile } from "./registration.js";
 
 const hash = (code: string) => createHash("sha256").update(code).digest();
+type RecoveryMatch = {
+  id: string; publicId: string; name: string; competitionName: string; active: boolean;
+};
+
+async function officialMatches(db: Prisma.TransactionClient, phone: string) {
+  return db.$queryRaw<RecoveryMatch[]>`
+    SELECT p.id,p.public_id AS "publicId",p.name,c.name AS "competitionName",c.status='ACTIVE' AS active
+    FROM public.participants p JOIN public.competitions c ON c.id=p.competition_id AND c.status<>'DRAFT'
+    WHERE p.whatsapp=${phone} ORDER BY (c.status='ACTIVE') DESC,c.ends_at DESC,p.id`;
+}
+
+function recoveryLock(db: Prisma.TransactionClient, phone: string) {
+  return db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"rio-recovery:"+phone},0))::text`;
+}
+
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 function limiter(maximum: number, duration: number, capacity: number) {
@@ -33,13 +48,25 @@ export function privateReturningCodes(db: PrismaClient, reusable = false, offici
     const reference = request.body?.publicId;
     if (phone && (reference === undefined || isParticipantId(reference)) && allowNumber(phone)) {
       await db.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"rio-recovery:"+phone},0))::text`;
+        await recoveryLock(tx,phone);
+        if (official) {
+          await tx.$executeRaw`WITH match AS (
+            SELECT p.id FROM public.participants p JOIN public.competitions c ON c.id=p.competition_id AND c.status<>'DRAFT'
+            WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL OR p.public_id=${reference ?? null}
+              OR p.legacy_public_id=${reference ?? null})
+            ORDER BY (c.status='ACTIVE') DESC,c.ends_at DESC,p.id LIMIT 1
+          ) INSERT INTO public.returning_code_requests (participant_id)
+            SELECT id FROM match WHERE NOT EXISTS(SELECT FROM public.returning_code_requests old
+              JOIN public.participants previous ON previous.id=old.participant_id WHERE previous.whatsapp=${phone}
+              AND (old.resolved_at IS NULL OR old.requested_at>now()-interval '15 minutes'))
+            ON CONFLICT (participant_id) WHERE resolved_at IS NULL DO NOTHING`;
+          return;
+        }
         await tx.$executeRaw`WITH match AS (
           SELECT p.id FROM public.participants p
           ${reusable ? Prisma.sql`LEFT JOIN public.competitions c ON c.id=p.competition_id` : Prisma.empty}
           WHERE p.whatsapp=${phone} AND (${reference ?? null}::text IS NULL OR p.public_id=${reference ?? null}
             OR p.legacy_public_id=${reference ?? null})
-          ${official ? Prisma.sql`AND p.competition_id IS NOT NULL` : Prisma.empty}
           ${reusable ? Prisma.sql`AND (p.competition_id IS NULL OR c.status<>'DRAFT')
             ORDER BY (c.status IN ('ACTIVE','PAUSED')) DESC NULLS LAST,c.ends_at DESC NULLS LAST,p.id` : Prisma.sql`ORDER BY p.id`}
           LIMIT 1
@@ -66,7 +93,7 @@ export function privateReturningCodes(db: PrismaClient, reusable = false, offici
   return router;
 }
 
-export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: AdminAccount[], scoped = false) {
+export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: AdminAccount[], scoped = false, official = false) {
   const router = Router();
   const allowReverify = limiter(5, 15 * 60_000, accounts.length);
   router.use("/recovery", (_request, response, next) => {
@@ -74,8 +101,10 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
     next();
   });
   router.get("/recovery", async (_request, response) => {
-    const condition = scoped ? Prisma.sql`WHERE p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty;
-    const rows = await db.$queryRaw`SELECT r.id,p.public_id AS "publicId",r.requested_at AS "requestedAt",
+    const scope = response.locals.competitionId;
+    const condition = official && !scope ? Prisma.sql`WHERE p.competition_id IS NOT NULL` :
+      scoped ? Prisma.sql`WHERE p.competition_id IS NOT DISTINCT FROM ${scope ?? null}::uuid` : Prisma.empty;
+    const rows = await db.$queryRaw<{ publicId:string; whatsapp:string; resolvedAt:Date|null; [key:string]:unknown }[]>`SELECT r.id,p.public_id AS "publicId",r.requested_at AS "requestedAt",
       ${scoped ? Prisma.sql`p.name,p.whatsapp,coalesce(c.name,'Previous competition') AS "competitionName",` : Prisma.empty}
       r.resolved_at AS "resolvedAt",r.resolved_by AS "resolvedBy" FROM public.returning_code_requests r
       JOIN public.participants p ON p.id=r.participant_id
@@ -84,36 +113,59 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
     const [count] = await db.$queryRaw<{ pending: number }[]>`SELECT count(*)::int AS pending
       FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
       WHERE r.resolved_at IS NULL
-        ${scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty}`;
+        ${condition === Prisma.empty ? Prisma.empty : Prisma.sql`AND ${official && !scope ? Prisma.sql`p.competition_id IS NOT NULL` : Prisma.sql`p.competition_id IS NOT DISTINCT FROM ${scope ?? null}::uuid`}`}`;
     const [overall] = scoped ? await db.$queryRaw<{ pending:number }[]>`SELECT count(*)::int AS pending
       FROM public.returning_code_requests WHERE resolved_at IS NULL` : [count];
-    response.json({ rows,pending:count.pending,overallPending:overall.pending });
+    const withMatches = official ? await Promise.all(rows.map(async (row) => {
+      if (row.resolvedAt) return row;
+      const matches = await officialMatches(db,row.whatsapp);
+      if (matches.length < 2 || matches[0].active && matches[0].publicId === row.publicId) return row;
+      return { ...row, competitionName:null,
+        matches:matches.map(({ publicId, name, competitionName }) => ({ publicId, name, competitionName })) };
+    })) : rows;
+    response.json({ rows:withMatches,pending:count.pending,overallPending:overall.pending });
   });
   router.post("/recovery/:id", json({ limit: "2kb", inflate: false }), async (request, response) => {
     const actor = (response.locals.staff as StaffIdentity).email;
     const account = accounts.find(({ email }) => email === actor);
-    const { password, verification } = request.body ?? {};
+    const { password, verification, targetPublicId } = request.body ?? {};
     if (!uuid.test(String(request.params.id)) || typeof verification !== "string" || verification.trim().length < 10 ||
-        verification.length > 500 || verification.includes("\0")) return response.sendStatus(422);
+        verification.length > 500 || verification.includes("\0") ||
+        (targetPublicId !== undefined && (!official || !isParticipantId(targetPublicId)))) return response.sendStatus(422);
     if (!allowReverify(actor)) return response.sendStatus(429);
     if (!account || !await verifyAdminPassword(account, password)) return response.sendStatus(401);
     const result = await db.$transaction(async (tx) => {
-      const [match] = await tx.$queryRaw<{ participantId: string; publicId: string }[]>`SELECT r.participant_id AS "participantId",
-        p.public_id AS "publicId" FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
+      const scope = response.locals.competitionId;
+      const [match] = await tx.$queryRaw<{ participantId: string; publicId: string; phone:string }[]>`SELECT r.participant_id AS "participantId",
+        p.public_id AS "publicId",p.whatsapp AS phone FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
         WHERE r.id=${String(request.params.id)}::uuid AND r.resolved_at IS NULL
-          ${scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${response.locals.competitionId ?? null}::uuid` : Prisma.empty}
+          ${official && !scope ? Prisma.sql`AND p.competition_id IS NOT NULL` :
+            scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${scope ?? null}::uuid` : Prisma.empty}
         FOR UPDATE OF r`;
       if (!match) return undefined;
-      const recipient = await reader.participant.findUnique({ where: { publicId: match.publicId }, select: { whatsapp: true } });
-      if (!recipient) return undefined;
-      const code = match.publicId + "." + randomBytes(32).toString("base64url");
+      let target = { id:match.participantId, publicId:match.publicId };
+      if (official) {
+        await recoveryLock(tx,match.phone);
+        const eligible = await officialMatches(tx,match.phone);
+        if (eligible.length > 1 && !(eligible[0].active && eligible[0].publicId === match.publicId)) {
+          const chosen = eligible.find(({ publicId }) => publicId === targetPublicId);
+          if (!chosen) return "IDENTITY_SELECTION_REQUIRED";
+          target = chosen;
+        } else if (!eligible.some(({ id }) => id === target.id) || targetPublicId && targetPublicId !== target.publicId) {
+          return "IDENTITY_SELECTION_REQUIRED";
+        }
+      }
+      const recipient = await reader.participant.findUnique({ where: { publicId: target.publicId }, select: { whatsapp: true } });
+      if (!recipient || recipient.whatsapp !== match.phone) return undefined;
+      const code = target.publicId + "." + randomBytes(32).toString("base64url");
       const digest = hash(code);
-      await tx.$executeRaw`INSERT INTO public.returning_code_replacements (participant_id,code_hash) VALUES (${match.participantId}::uuid,${digest})
+      await tx.$executeRaw`INSERT INTO public.returning_code_replacements (participant_id,code_hash) VALUES (${target.id}::uuid,${digest})
         ON CONFLICT (participant_id) DO UPDATE SET code_hash=${digest}`;
-      await tx.$executeRaw`UPDATE public.returning_code_requests SET resolved_at=now(),resolved_by=${actor},verification_note=${verification.trim()}
+      await tx.$executeRaw`UPDATE public.returning_code_requests SET resolved_at=now(),resolved_by=${actor},verification_note=${official ? `Registration ${target.publicId}: ${verification.trim()}` : verification.trim()}
         WHERE id=${String(request.params.id)}::uuid`;
       return { code, whatsapp: recipient.whatsapp };
     });
+    if (result === "IDENTITY_SELECTION_REQUIRED") return response.status(409).json({ code:result });
     return result ? response.json(result) : response.sendStatus(409);
   });
   return router;

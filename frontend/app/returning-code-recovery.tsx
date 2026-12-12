@@ -1,44 +1,57 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 
-const participantIdPattern = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/;
-
-export function ReturningCodeRecovery({ mobile }: { mobile?: string }) {
-  const [number,setNumber] = useState("");
-  const whatsapp = (mobile || number).trim().replace(/[\s()-]/g,"");
-  const [publicId, setPublicId] = useState("");
+export function ReturningCodeRecovery({ mobile = "" }: { mobile?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const lock = useRef(false);
+  const id = useId();
+  const [number, setNumber] = useState<string>();
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
+  const [invalid, setInvalid] = useState(false);
+
   async function send() {
-    const reference = publicId.trim().toLowerCase().replace(/^rio/,"RIO");
-    if (!/^(?:\+91)?[6-9]\d{9}$/.test(whatsapp)) {
+    if (lock.current) return;
+    const digits = (input.current?.value ?? "").trim().replace(/[\s()-]/g, "");
+    const whatsapp = /^(?:\+91|91)?[6-9]\d{9}$/.test(digits) ? "+91" + digits.slice(-10) : undefined;
+    if (!whatsapp) {
+      setInvalid(true);
       setNotice("Enter the Indian WhatsApp number you registered with.");
+      input.current?.focus();
       return;
     }
-    if (reference && !participantIdPattern.test(reference)) {
-      setNotice("Check the Registration ID or leave it blank.");
-      return;
-    }
+    lock.current = true;
     setWorking(true);
     setNotice("");
     try {
       const response = await fetch("/api/private-test/recovery", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ whatsapp, publicId: reference || undefined }) });
-      setNotice(response.ok ? "If the details match a registration, the team will review the request and contact you on WhatsApp."
+        body: JSON.stringify({ whatsapp }), signal: AbortSignal.timeout(12_000) });
+      setNotice(response.ok ? "If the number matches a registration, the team will review your request and contact you on WhatsApp."
+        : response.status === 429 ? "Too many requests. Please wait and try again."
         : "Could not send the request now. Please try again later.");
     } catch {
       setNotice("Could not send the request now. Please try again later.");
-    } finally { setWorking(false); }
+    } finally {
+      lock.current = false;
+      setWorking(false);
+    }
   }
-  return <details><summary>Forgot returning code?</summary>
-    {!mobile && <label>Registered WhatsApp number<input type="tel" autoComplete="tel" maxLength={40}
-      value={number} onChange={(event) => setNumber(event.target.value)}
-      onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>}
-    <label>Registration ID (if known)<input value={publicId} maxLength={40}
-      onChange={(event) => setPublicId(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
-    <button className="button" type="button" disabled={working}
-      onClick={() => void send()}>Request recovery</button>
-    {notice && <p role="status">{notice}</p>}
+
+  return <details className="code-recovery">
+    <summary>Forgot returning code?</summary>
+    <div className="code-recovery-fields">
+      <div className="field">
+        <label htmlFor={id}>Registered WhatsApp number</label>
+        <input ref={input} id={id} type="tel" autoComplete="tel" maxLength={40} value={number ?? mobile}
+          aria-invalid={invalid || undefined} aria-describedby={notice ? id + "-notice" : undefined}
+          onChange={(event) => { setNumber(event.target.value); setInvalid(false); setNotice(""); }}
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void send(); } }} />
+      </div>
+      <button className="button" type="button" disabled={working} onClick={() => void send()}>
+        {working ? "Sending…" : "Request Recovery"}
+      </button>
+      {notice && <p id={id + "-notice"} className="form-status" role={invalid ? "alert" : "status"}>{notice}</p>}
+    </div>
   </details>;
 }

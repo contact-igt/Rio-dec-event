@@ -199,3 +199,7 @@ The user approved the three public UI refinements and the existing GitHub and Ve
 ## 2026-12-12 — Shortlist confirmation and Rankings
 
 The user approved the shortlist publication correction, Rankings UI and existing AWS and Vercel deployment workflow. The user will retry official publication. Isolated test mutations do not authorize hosted score, selection, schedule or result changes.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+The user approved the five public and Admin correction groups and the existing guarded Sydney and Vercel rollout. Existing registrations, images, scores, published results, codes, accounts and schedules are excluded from hosted test writes or cleanup.

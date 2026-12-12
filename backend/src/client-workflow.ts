@@ -64,8 +64,8 @@ export async function publicClientResults(db: Db, scored = false, legacyOnly = f
     winners: final?.winners ?? [] };
 }
 
-export async function publicOwnedCompetition(db: PrismaClient, now: number, official = false) {
-  return db.$transaction(async (tx) => {
+export async function publicOwnedCompetition(db: PrismaClient, now: number, official = false, publicationReader?: PrismaClient) {
+  const snapshot = await db.$transaction(async (tx) => {
     const [selected] = await tx.$queryRaw<{ id:string;name:string;status:string;giftHamper:string | null }[]>`
       SELECT id,name,status,gift_hamper AS "giftHamper" FROM public.competitions WHERE status<>'DRAFT' AND deleted_at IS NULL
       ORDER BY (status IN ('ACTIVE','PAUSED')) DESC,updated_at DESC,id LIMIT 1`;
@@ -79,8 +79,8 @@ export async function publicOwnedCompetition(db: PrismaClient, now: number, offi
     const prizes = await tx.$queryRaw<{ position:number;title:string | null;details:string | null }[]>`
       SELECT position,title,details FROM public.competition_prize_settings WHERE competition_id=${selected.id}::uuid AND visible
       AND position<=${event.winnerCount} ORDER BY position`;
-    const winners = await tx.$queryRaw<{ participantId:string;prizeTitle:string | null;prizeDetails:string | null;position:number }[]>`
-      SELECT p.public_id AS "participantId",a.prize_title AS "prizeTitle",a.prize_details AS "prizeDetails",a.position
+    const winners = await tx.$queryRaw<{ participantId:string;version:number;prizeTitle:string | null;prizeDetails:string | null;position:number }[]>`
+      SELECT p.public_id AS "participantId",a.publication_version AS version,a.prize_title AS "prizeTitle",a.prize_details AS "prizeDetails",a.position
       FROM public.competition_final_awards a JOIN public.participants p ON p.id=a.participant_id
       WHERE a.competition_id=${selected.id}::uuid AND a.publication_version=(
         SELECT max(version) FROM public.competition_final_publications WHERE competition_id=${selected.id}::uuid)
@@ -92,6 +92,20 @@ export async function publicOwnedCompetition(db: PrismaClient, now: number, offi
       weeks:weeks.map(({ week,opensAt,closesAt,publishedAt,entries }) => ({ week,opensAt,closesAt,publishedAt,entries:entries ?? [] })),
       winners };
   }, { isolationLevel:"RepeatableRead" });
+  if (!snapshot?.active || !snapshot.winners) return snapshot;
+  const version = snapshot.winners[0]?.version;
+  const consented = publicationReader && version ? await publicationReader.$queryRaw<{ participantId:string;name:string }[]>`
+    SELECT p.public_id AS "participantId",p.name
+    FROM public.competition_final_reviews r
+    JOIN public.competition_final_awards a ON a.competition_id=r.competition_id AND a.publication_version=r.version
+    JOIN public.participants p ON p.id=a.participant_id AND p.competition_id=r.competition_id
+    WHERE r.competition_id=${snapshot.id}::uuid AND r.version=${version} AND r.state='PUBLISHED'
+      AND EXISTS(SELECT FROM jsonb_array_elements(r.winners) w WHERE w->>'participantId'=p.public_id
+        AND w->'publicNameConsented'='true'::jsonb)` : [];
+  const names = new Map(consented.map(({ participantId,name }) => [participantId,name]));
+  return { ...snapshot,winners:snapshot.winners.map(({ version:_version,...winner }) => ({
+    ...winner,name:names.get(winner.participantId),
+  })) };
 }
 
 async function entryFor(db: Db, reference: string, competitionId?: string) {
@@ -594,7 +608,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
   router.post("/workflow/final", body, async (request, response) => {
     const actor = staff(response);
     if (actor.role !== "ADMIN" || !(await active())) return response.sendStatus(403);
-    const { action, version, entryIds, resolution } = request.body ?? {};
+    const { action, version, entryIds, resolution, consentedNames } = request.body ?? {};
     if (!["save","approve","publish"].includes(action) || !Number.isSafeInteger(version) || version < 0) return response.sendStatus(422);
     await db.$transaction(async (tx) => {
       await lock(tx);
@@ -614,8 +628,13 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const state = action === "save" ? "DRAFT" : action === "approve" ? "APPROVED" : "PUBLISHED";
       const competitionId = scope(response);
       if (competitionId) {
+        if (consentedNames !== undefined && (state !== "PUBLISHED" || !Array.isArray(consentedNames) ||
+            new Set(consentedNames).size !== consentedNames.length ||
+            consentedNames.some((id) => !winners.some((winner) => winner.participantId === id)))) contestError(422,"INVALID_NAME_CONSENT");
+        const recorded = winners.map((winner) => consentedNames?.includes(winner.participantId)
+          ? { ...winner,publicNameConsented:true } : winner);
         await tx.$executeRaw`INSERT INTO public.competition_final_reviews(competition_id,version,state,winners,resolution,recorded_by)
-          VALUES(${competitionId}::uuid,${version+1},${state},${JSON.stringify(winners)}::jsonb,${note.trim()},${actor.email})`;
+          VALUES(${competitionId}::uuid,${version+1},${state},${JSON.stringify(recorded)}::jsonb,${note.trim()},${actor.email})`;
         if (state === "PUBLISHED") {
           await tx.$executeRaw`INSERT INTO public.competition_final_publications(competition_id,version,published_by,competition_name)
             SELECT id,${version+1},${actor.email},name FROM public.competitions WHERE id=${competitionId}::uuid`;

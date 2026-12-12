@@ -205,3 +205,7 @@ Implemented — Awaiting Review. Public landing page only. The Sponsors section 
 ## 2026-12-12 — Shortlist confirmation and Rankings
 
 Implemented — Awaiting Review. The Rankings confirmation now publishes a valid persisted selection in one explicit action. Changed scores, recommendations and shortlist limits prompt review without replacing old publications. Rankings actions and the confirmation dialog have separate controls.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Implemented — Awaiting Review. Mobile-only recovery shares one public form and shows all eligible official requests in the Admin queue. Judges retains round assignments, Rankings hides unavailable controls, sponsor cards rotate without generated copies, and prize and winner information is clearly labelled.

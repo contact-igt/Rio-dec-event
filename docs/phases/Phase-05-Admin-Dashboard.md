@@ -67,3 +67,7 @@ If a draft save returns HTTP 401, sign in from the new-tab link and retry in the
 ## 2026-12-12 — Shortlist confirmation and Rankings
 
 Open the Rankings tab, choose the week and save the entries via Shortlist. Confirm & Publish verifies the stored selections and records approval and publication. If the API reports a changed limit, score or recommendation, review the refreshed rankings before confirming again.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Dashboard recovery lists official requests across competitions. For ambiguous historical matches, verify identity and select the matching registration before confirming your password. The Judges page retains round assignments and omits the duplicate score table. Winner publication can include names individually when consent is verified.

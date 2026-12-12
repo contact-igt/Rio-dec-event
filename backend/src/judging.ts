@@ -156,6 +156,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
   router.post("/judging/weeks/:week", admin, body, async (request, response) => {
     const round = await weekFor(request.params.week,response.locals.competitionId);
     if (!round) return problem(response, 404, "NOT_FOUND");
+    const owned = clientWorkflow && Boolean(response.locals.competitionId);
     const { judgeIds, reassign } = request.body ?? {};
     if (reviewSafeguards && reassign && typeof reassign === "object") {
       const { from, to, reason } = reassign as Record<string, unknown>;
@@ -164,8 +165,12 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
         return problem(response, 422, "INVALID_REASSIGNMENT");
       }
       await db.$transaction(async (tx) => {
+        if (owned) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-client-workflow',0))::text`;
         await lockWeek(tx, round.id);
-        const publication = await tx.weeklyPublication.findUnique({ where: { roundId: round.id }, select: { state: true } });
+        if (owned && (await tx.$queryRaw<{ published:boolean }[]>`SELECT EXISTS(
+          SELECT FROM public.scored_shortlist_versions WHERE round_id=${round.id}::uuid AND state='PUBLISHED'
+        ) AS published`)[0].published) throw new JudgingConflict(409, "RESULT_PUBLISHED");
+        const publication = owned ? null : await tx.weeklyPublication.findUnique({ where: { roundId: round.id }, select: { state: true } });
         if (publication?.state === "PUBLISHED") throw new JudgingConflict(409, "RESULT_PUBLISHED");
         const judges = await tx.$queryRaw<{ id: string; active: boolean }[]>`SELECT id,active FROM public.judges
           WHERE id IN (${from}::uuid,${to}::uuid) ORDER BY id FOR UPDATE`;
@@ -174,7 +179,11 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
         }
         const assignments = await tx.judgingAssignment.findMany({ where: { roundId: round.id, judgeId: { in: [from, to] } } });
         if (assignments.length !== 1 || assignments[0].judgeId !== from) throw new JudgingConflict(409, "ROSTER_CHANGED");
-        if (await tx.judgeScore.count({ where: { judgeId: from, finalizedAt: { not: null }, submission: { roundId: round.id } } })) {
+        const revision = owned && (await tx.$queryRaw<{ finalized:boolean }[]>`SELECT EXISTS(
+          SELECT FROM public.weekly_score_revisions v JOIN public.submissions s ON s.id=v.submission_id
+          WHERE s.round_id=${round.id}::uuid AND v.judge_id=${from}::uuid AND v.finalized
+        ) AS finalized`)[0].finalized;
+        if (revision || await tx.judgeScore.count({ where: { judgeId: from, finalizedAt: { not: null }, submission: { roundId: round.id } } })) {
           throw new JudgingConflict(409, "REASSIGNMENT_FINALIZED");
         }
         await tx.judgingAssignment.delete({ where: { roundId_judgeId: { roundId: round.id, judgeId: from } } });
@@ -190,6 +199,7 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
     if (!Array.isArray(judgeIds) || judgeIds.length === 0 || judgeIds.length > (clientWorkflow ? 1 : 50) || new Set(judgeIds).size !== judgeIds.length ||
         judgeIds.some((id) => typeof id !== "string" || !judgeId.test(id))) return problem(response, 422, "INVALID_ROSTER");
     await db.$transaction(async (tx) => {
+      if (owned) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-client-workflow',0))::text`;
       await lockWeek(tx, round.id);
       const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id } });
       if (week?.lockedAt) throw new JudgingConflict(409, "ROSTER_LOCKED");
@@ -204,6 +214,26 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
   router.get("/judging/weeks/:week", admin, async (request, response) => {
     const round = await weekFor(request.params.week,response.locals.competitionId);
     if (!round) return problem(response, 404, "NOT_FOUND");
+    if (clientWorkflow && response.locals.competitionId) {
+      const state = await db.$transaction(async (tx) => {
+        const week = await tx.judgingWeek.findUnique({ where:{ roundId:round.id },select:{ lockedAt:true } });
+        const judges = await tx.$queryRaw<{ id:string; name:string; active:boolean; missing:number; canReplace:boolean }[]>`
+          SELECT j.id,j.name,j.active,count(e.id) FILTER (WHERE NOT coalesce(score.finalized,legacy.finalized_at IS NOT NULL))::int AS missing,
+            NOT j.active AND NOT coalesce(bool_or(coalesce(score.finalized,legacy.finalized_at IS NOT NULL)),false) AND NOT EXISTS(
+              SELECT FROM public.scored_shortlist_versions p WHERE p.round_id=a.round_id AND p.state='PUBLISHED'
+            ) AS "canReplace"
+          FROM public.judging_assignments a JOIN public.judges j ON j.id=a.judge_id
+          LEFT JOIN public.submissions e ON e.round_id=a.round_id AND e.status='SUBMITTED'
+          LEFT JOIN LATERAL (
+            SELECT finalized FROM public.weekly_score_revisions v WHERE v.submission_id=e.id AND v.judge_id=j.id
+            ORDER BY version DESC LIMIT 1
+          ) score ON true
+          LEFT JOIN public.judge_scores legacy ON legacy.submission_id=e.id AND legacy.judge_id=j.id
+          WHERE a.round_id=${round.id}::uuid GROUP BY j.id,a.round_id ORDER BY j.name,j.id`;
+        return { locked:Boolean(week?.lockedAt),judgeIds:judges.map(({ id }) => id),missingJudges:judges };
+      },{ isolationLevel:"RepeatableRead" });
+      return response.json({ ...state,scale,competitionId:response.locals.competitionId });
+    }
     const { week, entries, published } = await db.$transaction(async (tx) => {
       const week = await tx.judgingWeek.findUnique({ where: { roundId: round.id }, include: { assignments: {
         select: { judgeId: true, judge: { select: { name: true, active: true } } },

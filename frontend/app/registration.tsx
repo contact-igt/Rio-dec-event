@@ -794,7 +794,6 @@ export function Registration({ id, children, competitionOpen, official = false }
               aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
               maxLength={84} autoComplete="new-password" onChange={(event) => { setReturningCode(event.target.value); setError(""); }} />
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
-            {recoveryEnabled && <ReturningCodeRecovery mobile={mobile} />}
           </div>}
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
@@ -871,6 +870,7 @@ export function Registration({ id, children, competitionOpen, official = false }
         </div>
         {error && <p className="form-status" role="alert">{error}</p>}
       </form>
+      {recoveryEnabled && isReturning && <ReturningCodeRecovery mobile={draft.values.whatsapp} />}
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
       }}>{returning ? "Back to first-time registration" : "Already Registered? Submit Another Kolam"}</button>

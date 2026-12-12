@@ -296,3 +296,7 @@ The approved sponsor carousel moves for all non-empty sponsor lists. It repeats 
 ## 2026-12-12 — Shortlist confirmation and Rankings
 
 Keep the shortlist approval audit version. Record approval and publication in one transaction when an authorized Admin confirms a valid saved selection. Keep exact scoring, unique participants, limit, round scope and version checks. The final winner save, approval and publication remain separate actions.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Preserve global public recovery responses and rate limits. Prefer the matching active registration. If historical matches are ambiguous, the existing request anchors the queue item and an administrator selects a verified registration before resetting one code. Keep the consent to publish a winner name in the existing publication snapshot. Older awards without recorded consent display registration IDs.
