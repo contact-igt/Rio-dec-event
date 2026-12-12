@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AdminError, adminAsset, adminRequest, dateTime, type Round } from "../lib/api";
 import { DataState, PrivatePhoto, useAdminData } from "./live";
-import { Modal, PageHeading } from "./ui";
+import { EmptyState, Modal, PageHeading, Status } from "./ui";
 import { ScoreForm, type Criterion, type Score } from "./judging-score";
 import { formatJudgingScore } from "../lib/judging-scale";
 
 type PublishedEntry = { participantId: string; submissionId: string };
 type Workflow = {
   competitionId?: string;
-  event?: { startsAt: string; endsAt: string; finalOpensAt: string; finalClosesAt: string; resultsAt: string; prizes: string[]; sponsors: unknown[] };
+  event?: { status?:string; startsAt: string; endsAt: string; finalOpensAt: string; finalClosesAt: string; resultsAt: string; prizes: string[]; sponsors: unknown[] };
   weeks: { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number; total: number; pending: number;
     shortlisted: number; publishedAt: string | null; completed?: number; eligible?: number; canPublish?: boolean;
     entries?: PublishedEntry[] | null; submissionStatus?: string; judgingStatus?: string; publicationState?: string }[];
@@ -24,6 +24,7 @@ type Workflow = {
   winnerCount?: number;
   deadline?: string | null;
   canEditSchedule?: boolean;
+  canEditOwnedSchedule?: boolean;
   entryWeeks?: Record<string,number>;
   canAssign?: boolean;
   canPublishFinal?: boolean;
@@ -63,8 +64,8 @@ function useWorkflowAction(refresh: () => void, competitionId?: string) {
   return { act, busy, error, setError, success, fields, setFields };
 }
 
-export function ClientEntryReview({ id, judge, final, scored }: { id: string; judge: boolean; final: boolean; scored?: boolean }) {
-  const path = `/workflow/entry/${encodeURIComponent(id)}`;
+export function ClientEntryReview({ id, judge, final, scored, root = "" }: { id: string; root?:string; judge: boolean; final: boolean; scored?: boolean }) {
+  const path = `${root}/workflow/entry/${encodeURIComponent(id)}`;
   const [saved, setSaved] = useState<{ id: string; score: Score }>();
   const { data, error, refresh } = useAdminData<{
     status: string; shortlisted: number; limit?: number; eligible: boolean; canShortlist: boolean; canScore: boolean;
@@ -85,7 +86,7 @@ export function ClientEntryReview({ id, judge, final, scored }: { id: string; ju
               <dd>{score.marks[key] == null ? "—" : formatJudgingScore(score.marks[key])}</dd></div>)}</dl>
             {score.comments && <p>{score.comments}</p>}</div>)}
       {data.correction && <div className="panel inset"><p>Correction pending · {formatJudgingScore(data.correction.total)}</p><p>{data.correction.reason}</p>
-        {!judge && <button type="button" className="button button--secondary" disabled={action.busy}
+        {!judge && !root && <button type="button" className="button button--secondary" disabled={action.busy}
           onClick={() => void action.act(path+"/approve-correction",data.correction)}>Approve correction</button>}
       </div>}
       {action.error && <p className="field-error" role="alert">{action.error}</p>}
@@ -97,7 +98,7 @@ export function ClientEntryReview({ id, judge, final, scored }: { id: string; ju
     <h2>{final ? "Final judging" : "Weekly shortlisting"}</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <p role="status">{data.status}{data.limit ? ` · ${data.shortlisted} of ${data.limit} shortlisted` : ""}</p>
-      {!final && data.canShortlist && <div className="form-actions">
+      {!root && !final && data.canShortlist && <div className="form-actions">
         {data.status !== "Shortlisted" && <button className="button button--primary" disabled={action.busy}
           onClick={() => void action.act(path, { action: "shortlist" })}>Shortlist</button>}
         {data.status !== "Not Shortlisted" && <button className="button button--secondary" disabled={action.busy}
@@ -107,7 +108,7 @@ export function ClientEntryReview({ id, judge, final, scored }: { id: string; ju
         : !data.eligible ? <p>This entry is outside the published final judging pool.</p>
           : judge ? <p>{data.score ? `Final score: ${formatJudgingScore(data.score.total)}` : "Final judging is not open."}</p>
             : <p>{data.scores.length ? data.scores.map((score) => formatJudgingScore(score.total)).join(", ") : "Final score pending."}</p>)}
-      {!judge && !final && data.eligible && <Link className="text-link" href={`/gallery/${encodeURIComponent(id)}?from=final`}>View final score</Link>}
+      {!root && !judge && !final && data.eligible && <Link className="text-link" href={`/gallery/${encodeURIComponent(id)}?from=final`}>View final score</Link>}
       {final && data.history.length > 0 && <details><summary>Finalized score history</summary>
         <ul>{data.history.map((item) => <li key={item.version}>
           Version {item.version} · {formatJudgingScore(item.total)} · {dateTime(item.recordedAt)}{item.reason ? ` · ${item.reason}` : ""}
@@ -235,43 +236,52 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
     void action.act("/workflow/final", { action: "save", version, entryIds: data?.scored ? assigned : form.getAll("winner"),
       resolution: String(form.get("resolution") ?? "") });
   }
-  const titles = { dashboard: "Judging progress", schedule: "Demo rounds and schedule", ranking: "Weekly rankings",
+  const titles = { dashboard: "Judging progress", schedule: "Rounds & Schedule", ranking: "Weekly rankings",
     winners: "Final winners", judge: "Final Judging" };
   const combined = data?.scored && view === "winners";
   return <>
-    <PageHeading title={titles[view]}>Manage competition progress</PageHeading>
-    {!data ? <DataState error={error} retry={refresh} /> : <>
+    <PageHeading title={titles[view]} />
+    {!data ? view==="schedule" && error===404 ? <section className="panel inset"><EmptyState title="No competition schedule" />
+      <Link className="text-link" href="/competitions">View competitions</Link></section> : <DataState error={error} retry={refresh} /> : <>
       {!data.event && <p className="panel inset">The competition schedule has not been configured.</p>}
-      {view === "schedule" && data.event && <section className="panel inset">
+      {view === "schedule" && data.event && <section className="panel inset schedule-summary">
         <div className="section-header"><h2>Competition overview</h2>
-          {!editing && <button type="button" className="button button--secondary" disabled={data.canEditSchedule === false}
-            onClick={() => setEditing(true)}>Edit schedule</button>}</div>
-        <dl className="detail-grid compact">
+          {data.competitionId && data.canEditOwnedSchedule
+            ? <Link className="button button--secondary" href={`/competitions?editSchedule=${data.competitionId}`}>Edit schedule</Link>
+            : !data.competitionId && data.canEditSchedule && !editing
+              ? <button type="button" className="button button--secondary" onClick={() => setEditing(true)}>Edit schedule</button> : null}</div>
+        <dl className="detail-grid schedule-values">
           <div><dt>Starts (IST)</dt><dd>{dateTime(data.event.startsAt)}</dd></div>
           <div><dt>Ends (IST)</dt><dd>{dateTime(data.event.endsAt)}</dd></div>
-          <div><dt>Submission status</dt><dd>{data.weeks.find((week) => week.submissionStatus === "Submissions Open")
-            ? `Week ${data.weeks.find((week) => week.submissionStatus === "Submissions Open")!.week} open` : "No week currently open"}</dd></div>
-          <div><dt>Final results open (IST)</dt><dd>{dateTime(data.event.resultsAt)}</dd></div>
-          <div><dt>Configured rounds</dt><dd>{data.weeks.length}</dd></div>
-          <div><dt>Configured final prizes</dt><dd>{winnerLimit}</dd></div>
-          {data.deadline && <div><dt>Demo access ends (IST)</dt><dd>{dateTime(data.deadline)}</dd></div>}
+          <div><dt>Configured weeks</dt><dd>{data.weeks.length}</dd></div>
+          <div><dt>Final prizes</dt><dd>{winnerLimit}</dd></div>
+          <div><dt>Final announcement (IST)</dt><dd>{dateTime(data.event.resultsAt)}</dd></div>
+          <div><dt>Status</dt><dd>{data.event.status==="PAUSED" ? "Paused" : data.weeks.some((week) => week.submissionStatus==="Submissions Open")
+            ? "Submissions open" : "Submissions closed"}</dd></div>
         </dl>
-        {data.canEditSchedule === false && <p>Schedule editing is closed.</p>}
+        {data.competitionId && data.canEditOwnedSchedule===false &&
+          <p className="muted small">This competition has ended or been archived. Its schedule is read-only.</p>}
       </section>}
-      {["dashboard","schedule"].includes(view) && <div className="round-grid">
-        {data.weeks.map((week) => <section className="panel inset" key={week.week}>
-          <h2>Week {week.week}</h2><p>{dateTime(week.opensAt)} – {dateTime(week.closesAt)} IST</p>
-          {data.scored && <p><strong>{week.submissionStatus}</strong> · {week.judgingStatus}</p>}
-          <p>{week.total} submitted · {week.completed ?? week.total - week.pending} reviewed · {week.pending} pending</p>
-          <p>{week.shortlisted}/{week.limit} {data.scored ? "recommended" : "shortlisted"}
-            {week.publishedAt && data.scored ? ` · ${week.entries?.length ?? 0} published` : ""}</p>
-          <p>Publication opens {dateTime(week.publishAfter)} IST</p>
-          <p>{week.publicationState === "APPROVED" ? "Approved for publication" :
-            week.publicationState === "PUBLISHED" || (!data.scored && week.publishedAt) ? "Shortlist published" :
-            week.canPublish ? "Ready for shortlist approval" :
-            week.publishedAt ? "Changes require review · previous shortlist remains published" : "Awaiting publication"}</p>
-          <Link className="text-link" href={`/gallery?round=${week.week}`}>View entries</Link>
-        </section>)}
+      {["dashboard","schedule"].includes(view) && <div className="round-grid schedule-cards">
+        {data.weeks.map((week) => {
+          const submissionStatus = week.submissionStatus==="Submissions Closed" ? "Closed" : week.submissionStatus==="Submissions Open"
+            ? data.event?.status==="PAUSED" ? "Paused" : "Open" : "Upcoming";
+          const publicationStatus = week.publicationState==="PUBLISHED" || (!data.scored && week.publishedAt) ? "Published" :
+            week.publicationState==="APPROVED" ? "Approved" : week.publishedAt ? "Previous shortlist published · updated scores pending" : "Awaiting publication";
+          return <section className="panel inset" key={week.week}>
+            <div className="section-title"><h2>Week {week.week}</h2><Status value={submissionStatus} /></div>
+            <dl className="detail-grid"><div><dt>Opens (IST)</dt><dd>{dateTime(week.opensAt)}</dd></div>
+              <div><dt>Closes (IST)</dt><dd>{dateTime(week.closesAt)}</dd></div></dl>
+            <dl className="detail-grid schedule-counts">
+              <div><dt>Submitted</dt><dd>{week.total}</dd></div><div><dt>Reviewed</dt><dd>{week.completed ?? week.total-week.pending}</dd></div>
+              <div><dt>Pending</dt><dd>{week.pending}</dd></div><div><dt>Shortlist limit</dt><dd>{week.limit}</dd></div>
+            </dl>
+            <dl className="detail-grid"><div><dt>Shortlist publication (IST)</dt><dd>{dateTime(week.publishAfter)}</dd></div>
+              <div><dt>Publication status</dt><dd>{publicationStatus}</dd></div></dl>
+            <Link className="text-link" href={data.competitionId ? `/competitions?records=${data.competitionId}&tab=submissions&round=${week.week}` :
+              `/gallery?round=${week.week}`}>View entries</Link>
+          </section>;
+        })}
       </div>}
       {view === "ranking" && data.scored && activeWeek !== undefined && <>
         <div className="round-tabs" role="group" aria-label="Ranking week">{data.weeks.map(({ week }) =>
@@ -279,7 +289,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
             onClick={() => setSelectedWeek(week)}>Week {week}</button>)}</div>
         <ScoredShortlist key={activeWeek} week={activeWeek} />
       </>}
-      {view === "schedule" && (editing || !data.event) && <form className="panel inset form-stack schedule-editor" noValidate onSubmit={saveSchedule}>
+      {view === "schedule" && data.canEditSchedule && (editing || !data.event) && <form className="panel inset form-stack schedule-editor" noValidate onSubmit={saveSchedule}>
         <h2>Configure competition schedule</h2>
         <fieldset className="form-grid"><legend>Competition settings</legend>{scheduleFields.slice(0,2).map(([key, label]) => scheduleInput(key,label,data.event?.[key]))}
           {data.deadline && scheduleInput("accessUntil","Demo access deadline",data.deadline)}

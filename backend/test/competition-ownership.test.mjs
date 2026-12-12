@@ -245,7 +245,8 @@ test("competition ownership enforces same-competition references and protects hi
   assert.deepEqual(awards.rows.map(({ participantId,position }) => [participantId,position]),[["RIO001",1]]);
   await get(first.id,"/awards","assigned",403);
   const ranking = await (await get(first.id,"/rankings/1","admin",200)).json();
-  assert.deepEqual(ranking.rows.map(({ participantId }) => participantId),["RIO001"]);
+  assert.deepEqual(ranking.rows,[]);
+  assert.equal((await (await get(first.id,"/rankings/1?view=shortlists","admin",200)).json()).published,null);
   await get(first.id,"/rankings/2","admin",404);
   await get(first.id,"/rankings/1","assigned",403);
 
@@ -455,6 +456,27 @@ test("competition ownership enforces same-competition references and protects hi
       await command(shortlist+"/approve",{ version:1 });
       await command(shortlist+"/publish",{ version:2 });
     }
+    const historyRounds = await (await get(created.id,"/rounds","admin",200)).json();
+    assert.deepEqual(historyRounds.rows.map(({ number }) => number),Array.from({ length:count },(_,i) => i+1));
+    for (const round of historyRounds.rows) {
+      const week = round.number;
+      const historicalPeople = await (await get(created.id,`/participants?round=${week}`,"admin",200)).json();
+      const historicalEntries = await (await get(created.id,`/submissions?round=${week}&limit=1`,"admin",200)).json();
+      const rankings = await (await get(created.id,`/rankings/${week}?limit=1`,"admin",200)).json();
+      const shortlist = await (await get(created.id,`/rankings/${week}?view=shortlists`,"admin",200)).json();
+      assert.equal(historicalPeople.total,week===1 ? 1 : 2);
+      assert.equal(historicalEntries.total,historicalPeople.total);
+      assert.equal(historicalEntries.rows[0].round.number,week);
+      assert.equal(typeof historicalEntries.rows[0].score,"number");
+      assert.equal(rankings.rows[0].rank,1);
+      assert.equal(rankings.rows[0].score,(79+week)/10);
+      assert.equal(shortlist.rows[0].submissionId,entries[week-1].submissionId);
+      assert.ok(shortlist.published.recordedAt);
+      await get(created.id,`/submissions/${shortlist.rows[0].submissionId}/images/MAIN`,"admin",302);
+    }
+    const historyPost = await fetch(managed+"/competitions/"+created.id+"/history/workflow/final",
+      { method:"POST",headers:{ "X-Fixture-Staff":"admin" } });
+    assert.equal(historyPost.status,405);
     const staff = "/staff-scope/"+created.id;
     const weekOne = await command(staff+"/participants?round=1");
     assert.equal(weekOne.total,1);
@@ -496,6 +518,11 @@ test("competition ownership enforces same-competition references and protects hi
     await command(workflow+"/final",{ action:"publish",version:2 });
     const published = await command("/active");
     assert.equal(published.winners.length,count-1);
+    const recordedWinners = await (await get(created.id,"/awards","admin",200)).json();
+    assert.equal(recordedWinners.rows.length,count-1);
+    assert.equal(recordedWinners.rows[0].position,1);
+    assert.equal(recordedWinners.rows[0].week,count);
+    assert.equal(recordedWinners.rows[0].score,(79+count)/10);
     assert.equal(published.winners[0].prizeTitle,"Fixture award");
     assert.equal(published.weeks.filter((week) => week.publishedAt).length,count);
     if (count===4) {

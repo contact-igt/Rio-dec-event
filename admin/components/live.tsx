@@ -49,15 +49,15 @@ export function RoundTabs({ rounds, value, onChange, includeAll = false }: {
   </div>;
 }
 
-export function PrivatePhoto({ id, kind, available = true, enlarge = false }: {
-  id: string; kind: ImageKind; available?: boolean; enlarge?: boolean;
+export function PrivatePhoto({ id, kind, available = true, enlarge = false, root = "" }: {
+  id: string; kind: ImageKind; available?: boolean; enlarge?: boolean; root?:string;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [loadedSource, setLoadedSource] = useState("");
   const label = kind === "MAIN" ? "Kolam Photo" : "Person with Kolam";
-  const src = adminAsset(`/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
+  const src = adminAsset(`${root}/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
   function retry() { setFailed(false); setAttempt((value) => value + 1); }
   function onError() {
     if (attempt === 0) retry();

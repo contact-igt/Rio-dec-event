@@ -102,7 +102,12 @@ export function Shell({ children, profile, demo }: { children: ReactNode; profil
         <div className="topbar-side">
           {allowSelection && Boolean(available?.length) && <label className="competition-selector">
             <span className="sr-only">View competition</span>
-            <select aria-label="View competition" value={selection ?? ""} onChange={(event) => select(event.currentTarget.value)}>
+            <select aria-label="View competition" value={selection ?? ""} onChange={(event) => {
+              const id = event.currentTarget.value;
+              select(id);
+              const query = new URLSearchParams(window.location.search);
+              if (query.has("records") || query.has("history")) router.push(`/competitions?records=${id}`);
+            }}>
               {available?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>}

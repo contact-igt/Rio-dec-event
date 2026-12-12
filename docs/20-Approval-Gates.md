@@ -179,3 +179,7 @@ The user approved final corrections, isolated demo deployment after successful v
 ## 2026-12-12 — Official preparation and exact demo cleanup approved
 
 The operator explicitly approved the guarded official cutover, scoped migration and three runtime roles, retention of both Administrators and verifier-only transfer of the existing Judge if needed. The exact cleanup approval covers competition UUIDs `10fb71a6-591c-40ea-9ccc-1d33d98a8231` and `52872577-52c5-40f7-a50e-713f221dad20`, and the legacy round IDs `ac95911b-e341-4ffb-83a0-39ed5c6b0195`, `ef6b71e2-df4d-41fa-9e09-357646a8b863` and `79c3f00f-98c4-49df-9c54-a8ec06fc0a13` in `rio_kolam_client_demo` only. RDS Available and a December 12, 10:07 IST restorable point were reported. Apply the freshness check immediately before changes. Launch approval and official dates remain separate.
+
+## 2026-12-12 — Admin records and usability corrections
+
+The operator approved the scoped Admin redesign, its non-destructive Sydney deployment and the existing GitHub/Vercel workflow. Official competition creation, activation and changes to schedules, scores or cleanup scope were outside this release.

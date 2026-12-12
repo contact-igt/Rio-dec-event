@@ -202,9 +202,12 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       SELECT submission_id AS id,shortlisted FROM public.shortlist_reviews WHERE submission_id=ANY(${rows.map(({ id }) => id)}::uuid[])` : [];
     const decisions = new Map(shortlist.map(({ id, shortlisted }) => [id, shortlisted]));
     const scores = weeklyScoring && judging ? new Map((await Promise.all([...new Set(rows.map(({ roundId }) => roundId))]
-      .map((id) => weeklyReviewRows(judging,id)))).flat().map((row) => [row.submissionId,row.status])) : undefined;
+      .map((id) => weeklyReviewRows(judging,id)))).flat().map((row) => [row.submissionId,row])) : undefined;
     return response.json({ total, rows: rows.map(({ id, roundId: _roundId, ...entry }) => ({ ...withSubmissionId(entry),
-      ...(scores ? { reviewStatus: scores.get(withSubmissionId(entry).submissionId ?? entry.publicId) ?? "Pending Review" }
+      ...(scores ? (() => {
+        const score = scores.get(withSubmissionId(entry).submissionId ?? entry.publicId);
+        return { reviewStatus:score?.status ?? "Pending Review",score:score?.value ? score.value.sum/1000 : null };
+      })()
         : clientWorkflow ? { reviewStatus: !decisions.has(id) ? "Pending Review" : decisions.get(id) ? "Shortlisted" : "Not Shortlisted" }
         : access.judge ? { reviewStatus: finalized.has(id) ? "Reviewed" : "Pending" } : {}) })), page, limit });
   });

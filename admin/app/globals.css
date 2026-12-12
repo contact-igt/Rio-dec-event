@@ -102,7 +102,7 @@ a, button, input, textarea, select, summary { outline-offset: 3px; }
 .stat-icon--pink { background: var(--pink-tint); }
 .stat-icon--lavender { background: var(--background); }
 .stat-icon--green { background: #def1e8; color: #225741; }
-.dashboard-split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 17px; margin-bottom: 17px; }
+.dashboard-split { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 17px; margin-bottom: 17px; }
 .dashboard-split > :first-child { display: flex; flex-direction: column; }
 .chart { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 22px 3px 0; min-height: 215px; }
 .chart-column { display: grid; grid-template-rows: 1fr auto; align-items: end; min-width: 0; text-align: center; gap: 9px; }
@@ -302,3 +302,19 @@ select { padding-right: 8px; }
 @media (max-width: 700px) {
   .schedule-editor fieldset { grid-template-columns: minmax(0, 1fr); }
 }
+
+.compact-table { margin: 8px 0; }
+.compact-table th, .compact-table td { padding: 8px; }
+.record-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 14px; padding: 0 14px 14px; }
+.record-gallery .entry-card { border: 1px solid var(--line); }
+.record-gallery .entry-photo { aspect-ratio: 4 / 3; }
+.record-gallery .entry-body h3 { margin: 7px 0 3px; }
+.record-thumb { width: 62px; }
+.record-thumb .entry-photo, .record-thumb .photo-unavailable { min-height: 0; aspect-ratio: 4 / 3; }
+.record-thumb .photo-unavailable { height: 100%; padding: 2px; font-size: .65rem; }
+.record-thumb .photo-unavailable svg { display: none; }
+.schedule-summary { margin-bottom: 14px; }
+.schedule-values { grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+.schedule-cards { align-items: start; }
+.schedule-cards .section-title { justify-content: space-between; gap: 8px; }
+.schedule-counts { grid-template-columns: repeat(4,minmax(0,1fr)); padding-block: 8px; border-block: 1px solid var(--line); }

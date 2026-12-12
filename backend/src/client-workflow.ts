@@ -316,6 +316,8 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       pendingFinal: finalPool.filter(({ submissionId }) => !finalized.has(submissionId)).length,
       competitionId:scope(response),winnerCount:data.event?.winnerCount ?? defaultWinnerCount, deadline: owned || effectiveDeadline === undefined ? null : new Date(effectiveDeadline),
       canEditSchedule: actor.role === "ADMIN" && !owned,
+      canEditOwnedSchedule: actor.role === "ADMIN" && owned && Boolean(data.event &&
+        ["ACTIVE","PAUSED"].includes(data.event.status ?? "") && now()<+data.event.endsAt),
       entryWeeks: scored && actor.role === "ADMIN" ? Object.fromEntries(weeks.flatMap((week) =>
         (week.entries ?? []).map(({ submissionId }) => [submissionId,week.week]))) : undefined,
       ranking: actor.role === "ADMIN" ? data.ranking.map(({ sum: _sum, criteria: _criteria, ...row }) => ({

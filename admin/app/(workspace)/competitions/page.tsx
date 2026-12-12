@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AdminError, adminRequest, entryReference, type Entry, type Person, type Round } from "../../../lib/api";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { CompetitionRecords } from "../../../components/competition-records";
+import { AdminError, adminRequest } from "../../../lib/api";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCompetitionSelection, useWorkspaceProfile } from "../../../components/shell";
 import { PageHeading } from "../../../components/ui";
 import { DataState, useAdminData } from "../../../components/live";
@@ -107,7 +109,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
     <fieldset><legend>Competition settings</legend>
       {input("name", "Competition name", "text", draft?.name)}
       <label>Number of rounds
-        <select value={count} disabled={draft?.status==="ACTIVE"} onChange={(event) => setCount(Number(event.currentTarget.value))}
+        <select value={count} disabled={draft !== undefined && draft.status!=="DRAFT"} onChange={(event) => setCount(Number(event.currentTarget.value))}
           aria-invalid={Boolean(fields.weeks)} aria-describedby={fields.weeks ? "draft-error-weeks" : undefined}>
           <option value={0} disabled>Select the number of rounds</option>
           {Array.from({ length: 52 }, (_, index) => <option key={index} value={index+1}>{index+1}</option>)}
@@ -153,7 +155,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
     })}
     {error && <p className="field-error" role="alert">{error}</p>}
     <div className="form-actions">
-      <button type="submit" className="button button--primary" disabled={busy}>{busy ? "Saving…" : draft?.status==="ACTIVE" ? "Save settings" : "Save draft"}</button>
+      <button type="submit" className="button button--primary" disabled={busy}>{busy ? "Saving…" : draft && draft.status!=="DRAFT" ? "Save settings" : "Save draft"}</button>
       <button type="button" className="button button--secondary" onClick={onCancel} disabled={busy}>Cancel</button>
     </div>
   </form>;
@@ -164,14 +166,21 @@ export default function CompetitionsPage() {
   const viewed = useCompetitionSelection();
   const router = useRouter();
   const allowed = profile?.role === "ADMIN" && profile.clientWorkflow;
-  const [selection, setSelection] = useState<string | null>(null);
-  const [history, setHistory] = useState<Summary | null>(null);
+  const params = useSearchParams();
+  const [manualSelection, setSelection] = useState<string | null>(null);
+  const selection = manualSelection ?? params.get("editSchedule");
+  const historyId = params.get("records");
+  function closeEditor() {
+    setSelection(null);
+    if (params.has("editSchedule")) router.replace("/competitions");
+  }
   const [sponsors,setSponsors] = useState<Summary | null>(null);
   const [lifecycle,setLifecycle] = useState<{ competition:Summary; action:Action }>();
   const [lifecycleError,setLifecycleError] = useState("");
   const [saving,setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
   const { data, error, refresh } = useAdminData<{ rows: Summary[]; operations?:boolean }>(allowed ? "/competitions" : null);
+  const history = data?.rows.find((item) => item.id===historyId && item.status!=="DRAFT");
   const detail = useAdminData<Draft>(allowed && selection && selection !== "new" ? "/competitions/" + selection : null);
   const judges = useAdminData<{ rows:{ id:string;name:string;active:boolean }[] }>(lifecycle?.action==="activate" ? "/judges" : null);
   if (!allowed) return <PageHeading title="Competitions">Competition drafts are unavailable.</PageHeading>;
@@ -191,7 +200,7 @@ export default function CompetitionsPage() {
     } finally { setSaving(false); }
   }
   return <>
-    <PageHeading title="Competitions">Manage competition settings, schedules and past records.</PageHeading>
+    {!historyId && <PageHeading title="Competitions">Manage competition settings, schedules and past records.</PageHeading>}
     {success && <p role="status">Competition settings saved.</p>}
     {lifecycle && <form className="panel inset form-stack" onSubmit={transition}>
       <h2>{actionLabels[lifecycle.action]} {lifecycle.competition.name}?</h2>
@@ -208,11 +217,12 @@ export default function CompetitionsPage() {
       <div className="form-actions"><button type="submit" className="button button--primary" disabled={saving}>Confirm {actionLabels[lifecycle.action].toLowerCase()}</button>
         <button type="button" className="button button--secondary" onClick={() => setLifecycle(undefined)} disabled={saving}>Cancel</button></div>
     </form>}
-    {sponsors ? <SponsorsPanel id={sponsors.id} name={sponsors.name} onClose={() => setSponsors(null)} /> :
-    history ? <CompetitionHistory key={history.id} competition={history} onBack={() => setHistory(null)} /> :
+    {history ? <CompetitionRecords id={history.id} name={history.name} key={history.id} /> :
+    historyId ? <DataState error={error ?? (data ? 404 : undefined)} retry={refresh} /> :
+    sponsors ? <SponsorsPanel id={sponsors.id} name={sponsors.name} onClose={() => setSponsors(null)} /> :
     selection ? selection === "new" || detail.data?.id === selection ?
       <DraftForm key={selection} draft={selection === "new" ? undefined : detail.data}
-        onCancel={() => setSelection(null)} onSaved={() => { setSelection(null); setSuccess(true); refresh(); viewed?.refresh(); }} /> :
+        onCancel={closeEditor} onSaved={() => { closeEditor(); setSuccess(true); refresh(); viewed?.refresh(); }} /> :
       <DataState error={detail.error} retry={detail.refresh} /> :
       <section className="panel inset">
         <div className="section-header"><h2>Current and previous competitions</h2>
@@ -238,11 +248,11 @@ export default function CompetitionsPage() {
                 {edit && (status==="DRAFT" || data.operations) && <button type="button" className="button button--secondary"
                   onClick={() => { setSuccess(false);setSelection(id); }}>{status==="DRAFT" ? "Edit draft" : "Edit schedule"}</button>}
                 {manage && <button type="button" className="button button--secondary"
-                  onClick={() => { viewed?.select(id);router.push("/dashboard"); }}>Manage</button>}
+                  onClick={() => { viewed?.select(id);router.push("/dashboard"); }}>Open workspace</button>}
                 {data.operations && ["DRAFT","ACTIVE"].includes(status) && <button type="button" className="button button--secondary"
                   onClick={() => setSponsors(competition)}>Sponsors &amp; prizes</button>}
-                {!edit && <button type="button" className="button button--secondary"
-                  onClick={() => { setSuccess(false);setHistory(competition); }}>View records</button>}
+                {status!=="DRAFT" && <Link className="button button--secondary" href={`/competitions?records=${id}`}
+                  onClick={() => { viewed?.select(id);setSuccess(false); }}>View records</Link>}
               </div>
               {data.operations && id!=="legacy" && <div className="form-actions">
                 {actions.map((action) => <button key={action} type="button" className="button button--secondary"
@@ -252,61 +262,4 @@ export default function CompetitionsPage() {
           })}</ul>}
       </section>}
   </>;
-}
-
-function CompetitionHistory({ competition, onBack }: { competition: Summary; onBack(): void }) {
-  const root = "/competitions/" + competition.id + "/history";
-  const [section, setSection] = useState<"participants" | "submissions" | "rankings" | "awards">("participants");
-  const [page, setPage] = useState(1);
-  const [week, setWeek] = useState<number>();
-  const people = useAdminData<{ rows: Person[]; total: number }>(section === "participants" ? root+"/participants?page="+page : null);
-  const entries = useAdminData<{ rows: Entry[]; total: number }>(section === "submissions" ? root+"/submissions?page="+page : null);
-  const rounds = useAdminData<{ rows: Round[] }>(section === "rankings" ? root+"/rounds" : null);
-  const currentWeek = week ?? rounds.data?.rows[0]?.number;
-  const ranking = useAdminData<{ rows: { participantId: string; name: string; submissionId: string; status: string; value?: { sum: number } }[];
-    published: { entries: { submissionId: string }[] } | null }>(section === "rankings" && currentWeek ? root+"/rankings/"+currentWeek : null);
-  const awards = useAdminData<{ rows: { version: number; position: number; participantId: string; prizeTitle?: string }[] }>(section === "awards" ? root+"/awards" : null);
-  const tabs = { participants:"Participants", submissions:"Submissions", rankings:"Weekly rankings", awards:"Published prizes" } as const;
-  const records = section === "participants" ? people.data?.total : entries.data?.total;
-  return <section className="panel inset">
-    <div className="section-header"><h2>{competition.name}</h2>
-      <button type="button" className="button button--secondary" onClick={onBack}>Back to competitions</button>
-    </div>
-    <div className="round-tabs" role="group" aria-label="Competition history">
-      {(Object.keys(tabs) as (keyof typeof tabs)[]).map((tab) => <button key={tab} type="button"
-        className="button button--secondary" aria-pressed={section === tab} onClick={() => { setPage(1); setSection(tab); }}>{tabs[tab]}</button>)}
-    </div>
-    {section === "participants" && (!people.data ? <DataState error={people.error} retry={people.refresh} /> :
-      <ul className="detail-list">{people.data.rows.map((row) => <li key={row.publicId}><strong>{row.publicId}</strong> · {row.name}</li>)}</ul>)}
-    {section === "submissions" && (!entries.data ? <DataState error={entries.error} retry={entries.refresh} /> :
-      <ul className="detail-list">{entries.data.rows.map((row) => {
-        const reference = entryReference(row);
-        return <li key={reference}><strong>{reference}</strong> · {row.participant.name}
-          {row.images.map(({ kind }) => <p key={kind}><a className="text-link" target="_blank" rel="noreferrer"
-            href={`/api/admin${root}/submissions/${encodeURIComponent(reference)}/images/${kind}`}>
-            {kind === "MAIN" ? "View Kolam photo" : "View verification photo"}</a></p>)}</li>;
-      })}</ul>)}
-    {section === "rankings" && (!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <>
-      <div className="form-stack"><label>Round
-        <select value={currentWeek ?? ""} onChange={(event) => setWeek(Number(event.currentTarget.value))}>
-          {rounds.data.rows.map(({ number }) => <option key={number} value={number}>Week {number}</option>)}
-        </select></label></div>
-      {currentWeek && (!ranking.data ? <DataState error={ranking.error} retry={ranking.refresh} /> :
-        <ul className="detail-list">{ranking.data.rows.map((row) => <li key={row.submissionId}>
-          <strong>{row.participantId}</strong> · {row.name} · {row.submissionId} · {row.value ? `${row.value.sum/1000} / 10` : row.status}
-          {ranking.data?.published?.entries.some((entry) => entry.submissionId === row.submissionId) && " · Shortlisted"}
-        </li>)}</ul>)}
-    </>)}
-    {section === "awards" && (!awards.data ? <DataState error={awards.error} retry={awards.refresh} /> :
-      <ul className="detail-list">{awards.data.rows.map(({ version, position, participantId, prizeTitle }) =>
-        <li key={`${version}-${position}`}>Position {position} · {participantId}{prizeTitle && ` · ${prizeTitle}`} · Publication {version}
-          {competition.id!=="legacy" && version===awards.data?.rows[0]?.version &&
-            <p><a className="text-link" href={`/api/admin${root}/workflow/final/certificate/${position}`}>Download certificate</a></p>}
-        </li>)}</ul>)}
-    {(section === "participants" || section === "submissions") && records !== undefined &&
-      (records === 0 ? <p>No records in this competition.</p> : records > 12 && <div className="form-actions">
-        <button type="button" className="button button--secondary" disabled={page === 1} onClick={() => setPage(page-1)}>Previous page</button>
-        <button type="button" className="button button--secondary" disabled={page*12 >= records} onClick={() => setPage(page+1)}>Next page</button>
-      </div>)}
-  </section>;
 }

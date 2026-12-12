@@ -10,14 +10,14 @@ const adminId = /^RIO(?:-(?:DEMO-)?[a-f0-9-]{36}|\d{3,19}-W[1-9]\d{0,3}-0[12])$/
 const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36})$/;
 const competitionId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function allowed(path: string[], method: string) {
+function allowed(path: string[], method: string): boolean {
   const [group, id, images, kind] = path;
   if (group === "competitions") {
     if (path.length === 1 || path.length === 2 && competitionId.test(id)) return ["GET", "POST"].includes(method);
     if (competitionId.test(id) && images === "lifecycle") return path.length === 3 && method === "POST";
     if (competitionId.test(id) && images === "sponsors") return path.length === 3 && ["GET","POST"].includes(method) ||
       path.length === 5 && method === "GET" && competitionId.test(kind) && path[4] === "logo";
-    if (competitionId.test(id) && images === "history" && path[3] === "workflow") return allowed(path.slice(3),method);
+    if (competitionId.test(id) && images === "history" && path[3] === "workflow") return method === "GET" && allowed(path.slice(3),method);
     if ((competitionId.test(id) || id === "legacy") && images === "history" && path[3] === "recovery") return allowed(path.slice(3),method);
     if (method !== "GET" || !(competitionId.test(id) || id === "legacy") || images !== "history") return false;
     const [area, reference, category, photo] = path.slice(3);

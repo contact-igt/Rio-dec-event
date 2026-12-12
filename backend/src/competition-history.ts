@@ -5,7 +5,8 @@ import { adminReadApi } from "./admin-read.js";
 import { competitionIdPattern } from "./competition-identity.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { judgeReadScope } from "./judging.js";
-import { shortlistState, weeklyReviewRows } from "./weekly-scoring.js";
+import { shortSubmissionId } from "./submission-reference.js";
+import { shortlistState, weeklyReviewRows, type Candidate } from "./weekly-scoring.js";
 
 export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient, signImage?: AdminImageSigner, reviewPhotos = false,
   workflow?: ReturnType<typeof Router>, recovery?: ReturnType<typeof Router>, official = false) {
@@ -14,6 +15,7 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
     const id = request.params.competitionId;
     const staff = response.locals.staff as StaffIdentity | undefined;
     if (!staff) return response.status(401).json({ code: "AUTH_REQUIRED" });
+    if (request.method !== "GET" && !request.path.startsWith("/recovery/")) return response.sendStatus(405);
     if (id === "legacy" && !official && workflow && staff.role === "ADMIN") {
       response.locals.competitionId = null;
       response.locals.competition = { id:"legacy",name:"Previous Sydney demo",status:"ARCHIVED" };
@@ -41,35 +43,65 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
         WHERE v.state='PUBLISHED' ORDER BY v.version DESC,item.ordinality`;
       return response.json({ rows });
     }
-    const rows = await db.$queryRaw`
-      SELECT v.version, v.published_at AS "publishedAt", a.position, p.public_id AS "participantId", s.public_id AS "submissionId",
-        a.prize_title AS "prizeTitle",a.prize_details AS "prizeDetails"
+    const rows = await db.$queryRaw<{ version:number; position:number; participantId:string; name:string; submissionId:string;
+      week:number; slot:number; prizeTitle:string|null; prizeDetails:string|null; snapshot:Candidate[]|null }[]>`
+      SELECT v.version,a.position,p.public_id AS "participantId",p.name,s.public_id AS "submissionId",r.number AS week,s.slot,
+        a.prize_title AS "prizeTitle",a.prize_details AS "prizeDetails",published.entries AS snapshot
       FROM public.competition_final_publications v
       JOIN public.competition_final_awards a ON (a.competition_id,a.publication_version)=(v.competition_id,v.version)
       JOIN public.participants p ON p.id=a.participant_id
       JOIN public.submissions s ON s.id=a.submission_id
-      WHERE v.competition_id=${id}::uuid ORDER BY v.version DESC,a.position`;
-    return response.json({ rows });
+      JOIN public.rounds r ON r.id=s.round_id
+      LEFT JOIN LATERAL (
+        SELECT entries FROM public.scored_shortlist_versions
+        WHERE round_id=r.id AND state='PUBLISHED' AND recorded_at<=v.published_at
+        ORDER BY version DESC LIMIT 1
+      ) published ON true
+      WHERE v.competition_id=${id}::uuid AND v.version=(
+        SELECT max(version) FROM public.competition_final_publications WHERE competition_id=v.competition_id
+      ) ORDER BY a.position`;
+    return response.json({ rows:rows.map(({ snapshot,slot,...row }) => {
+      const submissionId = shortSubmissionId(row.participantId,row.week,slot) ?? row.submissionId;
+      const published = snapshot?.find((item) => item.submissionId===submissionId && item.participantId===row.participantId);
+      return { ...row,submissionId,score:published ? published.sum/1000 : null };
+    }) });
   });
   router.get("/rankings/:week", async (request,response) => {
     if (response.locals.staff.role !== "ADMIN") return response.status(403).json({ code: "FORBIDDEN" });
     if (!/^(?:[1-9]|[1-4]\d|5[0-2])$/.test(request.params.week)) {
       return response.status(404).json({ code: "NOT_FOUND" });
     }
+    const { view = "rankings", page = "1", limit = "12", q = "" } = request.query;
+    if (!["rankings","shortlists"].includes(String(view)) || typeof view !== "string" ||
+        typeof page !== "string" || !/^[1-9]\d{0,3}$/.test(page) ||
+        typeof limit !== "string" || !/^(?:[1-9]|[12]\d|30)$/.test(limit) ||
+        typeof q !== "string" || q.length>100) return response.sendStatus(400);
     const record = await judging.$transaction(async (tx) => {
       const round = await tx.round.findFirst({
         where: { competitionId: response.locals.competitionId as string | null, number: Number(request.params.week) },
         select: { id: true },
       });
       if (!round) return;
-      const rows = await weeklyReviewRows(tx, round.id);
       const published = await shortlistState(tx, round.id, true);
-      return { rows, published: published ?? null };
+      const filters = q.trim().toLowerCase();
+      const shortlist = view==="shortlists" ? published?.entries ?? [] : undefined;
+      const people = shortlist?.length ? await tx.participant.findMany({
+        where:{ publicId:{ in:shortlist.map(({ participantId }) => participantId) },competitionId:response.locals.competitionId as string|null },
+        select:{ publicId:true,name:true },
+      }) : [];
+      const names = new Map(people.map(({ publicId,name }) => [publicId,name]));
+      const source = shortlist
+        ? shortlist.map((item) => ({ ...item,name:names.get(item.participantId) ?? "",score:item.sum/1000 }))
+        : (await weeklyReviewRows(tx,round.id)).flatMap((entry,index) =>
+          entry.value ? [{ ...entry,rank:index+1,score:entry.value.sum/1000 }] : []);
+      const matches = source.filter((row) => [row.name,row.participantId,row.submissionId].some((value) => value.toLowerCase().includes(filters)));
+      return { rows:matches.slice((Number(page)-1)*Number(limit),Number(page)*Number(limit)), total:matches.length,
+        page:Number(page),limit:Number(limit),published:view==="shortlists" && published ? { recordedAt:published.recordedAt } : published ?? null };
     }, { isolationLevel: "RepeatableRead" });
     return record ? response.json(record) : response.status(404).json({ code: "NOT_FOUND" });
   });
   if (recovery) router.use(recovery);
-  if (workflow) router.use((request,response,next) => response.locals.competitionId === null ? next() : workflow(request,response,next));
+  if (workflow) router.use((request,response,next) => response.locals.competitionId === null || request.method !== "GET" ? next() : workflow(request,response,next));
   router.use(judgeReadScope(judging, true, true), adminReadApi(db, signImage, undefined, reviewPhotos, true, true, judging));
   return router;
 }

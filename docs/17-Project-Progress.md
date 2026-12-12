@@ -185,3 +185,7 @@ The Sydney demo cutover passed. Port 4000 stayed ready, the authenticated demo r
 Implemented — Awaiting Review. The Admin competition list now shows separated cards, schedule-aware actions and exact completion blockers. Non-empty weeks require a published shortlist and qualifying entries require final publication. Empty weeks no longer block completion. Named removal supports paused or ended competitions and prevents removal of a running active competition. The official mode is independent of the demo deadline and uses separate database roles and private storage keys. A no-active official page shows the approved English and Tamil event names, keeps registration closed, and omits test assets.
 
 Sydney has verified the official profile with registration closed and all three pre-existing official rounds intact. Both Vercel checks and exact demo cleanup follow the backend verification.
+
+## 2026-12-12 — Admin weekly records and compact schedules
+
+Implemented — Awaiting Review. Competition Records has scoped Participants, Submissions, Rankings, Shortlists and published Winners views. Configured weeks, row counts, search and pagination stay within the selected competition and week. Existing authorized participant details and entry details are reused. Historical entry links preserve the records tab and week. The dashboard and schedule show compact counts and IST windows. Official registration remains closed.

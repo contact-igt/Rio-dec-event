@@ -276,3 +276,7 @@ Keep Mangaiyarum Margaliyum as the fixed public brand. Internal competition name
 ## 2026-12-12 — Official profile and cleanup separation
 
 Admin publication safeguards apply to ended competitions with real entries. An operator can instead use named soft deletion of an ended or paused competition. The official app uses dedicated roles and the configured active schedule. An authenticated gateway profile distinguishes official mode from the expired demo. The operator approved the exact two managed demo IDs and the three exact legacy round IDs in the verified inventory, with the official database, Admin accounts and Judge account excluded.
+
+## 2026-12-12 — Historical browsing and publication records
+
+Use the existing authenticated history API and private photo routes. Historical rankings reuse the existing finalized ordering. The shortlist view reads stored publication candidates and scores. The winner view reads the latest published prize positions and the score from the shortlist snapshot available when those prizes were published. If older data lacks a publication score or original rank, leave it unspecified. Historical score and publication routes are read-only, while the existing active workflows and authorized returning-code recovery are preserved.
