@@ -255,3 +255,7 @@ Status: Implemented — Awaiting Review. The owned participant-results final-sho
 
 ## 2026-12-14 — Season 2 official product prizes and social thumbnail
 Implemented — Awaiting Review. The landing page shows the three approved bilingual prizes before launch. The RIO Admin preset prefills the same visible prize rows; managed values and visibility take precedence after activation. The public JPEG preserves the supplied creative on a 1200 × 630 canvas and is referenced by Open Graph and Twitter. No changes to saved competitions, past awards or registration eligibility.
+
+## 2026-12-14 — Associate Partners heading
+
+Implemented — Awaiting Review. The public sponsor heading now reads Associate Partners. The sponsor cards and carousel are unchanged.

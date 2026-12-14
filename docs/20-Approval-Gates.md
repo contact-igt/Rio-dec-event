@@ -249,3 +249,7 @@ User authorized scoped testing and deployment, subject to the existing recovery 
 
 ## 2026-12-14 — Season 2 prizes and sharing
 User approved the prize preset, public prize cards, supplied social image and Vercel rollout. Existing databases, published results, official activation and infrastructure are outside the approved scope.
+
+## 2026-12-14 — Associate Partners heading
+
+User approved the public heading copy change and its GitHub/Vercel release.

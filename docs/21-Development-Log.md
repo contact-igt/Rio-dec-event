@@ -741,3 +741,7 @@ Added the ONCE preset and final form gating, improved final-round gallery labels
 
 ## 2026-12-14 — Season 2 prizes and sharing preview
 Updated the landing cards and the Admin season preset. Extracted the product crops from the supplied mobile creative and placed the supplied social creative on a landscape JPEG without cropping. Frontend and Admin lint, type checks and production builds passed. A focused preset comparison confirmed that all three positions, English names and Tamil details match the public page, and the final-round ONCE setting remains in place.
+
+## 2026-12-14 — Associate Partners heading
+
+Changed only the sponsor heading in frontend/app/optional-sections.tsx to Associate Partners.
