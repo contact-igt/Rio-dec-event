@@ -245,3 +245,7 @@ Implemented — Awaiting Review. Phase 2 adds an opt-in workflow with one daily 
 ## 2026-12-14 - Phase 3 final verification and coordinated release
 
 Implemented — Awaiting Review locally. Production rollout is Blocked. The Admin preset supplies the confirmed IST submission windows, 10 places per shortlist and three final prizes. It leaves the final allowance pending and prevents activation. The public calendar shows the last eligible date for midnight cutoffs. The hosted candidate retains 5 MiB per photo at the adapter and photo API. No official draft or active competition was created. Existing hosted branch remains 8b9f43d.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+Implemented — Awaiting Review. The RIO 2026 Admin preset uses one successful entry per shortlisted participant for the entire final, January 11 at 00:00 IST through January 16 at 00:00 IST exclusive. General rounds keep the daily IST allowance. Returning participants see bilingual eligibility and completion messages, and upload controls appear only while a verified finalist can submit. The default sponsor carousel now moves even at desktop widths. The 5 MiB per-photo limit and existing production infrastructure are retained.

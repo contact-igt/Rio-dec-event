@@ -4,7 +4,7 @@ import Image from "next/image";
 import { usePublicCompetition } from "./public-competition";
 import { Header } from "./header";
 import { Registration } from "./registration";
-import { Bilingual } from "./registration-copy";
+import { Bilingual, RegistrationText } from "./registration-copy";
 import { RegistrationDraftProvider } from "./registration-draft";
 import { WeeklyWinners } from "./weekly-winners";
 import { PreviousGallery, SponsorSection } from "./optional-sections";
@@ -320,6 +320,7 @@ export default function Home() {
                       {revised ? <>
                         <li>Published shortlisted participants qualify for the final round.</li>
                         <li>Finalists must submit new Kolams. Final judging uses these new entries.</li>
+                        {!active && <li><RegistrationText text="Each shortlisted participant can submit only one Kolam entry during the entire final round." /></li>}
                         {finalLimit && <li>Up to {finalLimit} finalists are selected, followed by up to {state?.winnerCount ?? 3} final prize winners.</li>}
                       </> : <li>Published shortlisted entries advance to final judging.</li>}
                       {active && state.giftHamper && <li>{state.giftHamper}</li>}

@@ -27,7 +27,7 @@ export function SponsorSection({ sponsors }: { sponsors: Sponsor[] }) {
     <section className="band sponsors-section" aria-labelledby="sponsor-heading">
       <div className="shell">
         <h2 id="sponsor-heading">Our Proud Sponsors</h2>
-        <SponsorCards key={JSON.stringify(cards)} sponsors={cards} />
+        <SponsorCards key={JSON.stringify(cards)} sponsors={cards} alwaysScroll={!sponsors.length} />
       </div>
     </section>
   );

@@ -336,3 +336,7 @@ Use a server-side Asia/Kolkata date key per participant and competition. Reserve
 ## 2026-12-14 - Phase 3 final verification and coordinated release
 
 The user confirmed midnight IST, inclusive at opening and exclusive at closing. General rounds run from December 16 to December 27, December 27 to January 3, and January 3 to January 10. The exclusive final runs from January 11 to January 16. The public page shows the last eligible day of each. General shortlist releases are permitted from the closing day. The preset uses January 16 for final judging and shortlist selection/publication, and January 17 for the winner announcement. Editable publication gates default to midnight on the confirmed days and still require explicit Admin action. The final-entry allowance must be confirmed before activation. Preserve the verified 5 MiB production ceiling until the full hosted path and capacity pass verification.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+The client confirmed one final-round entry per shortlisted participant for January 11–15. Set ONCE in the current event preset. Future competitions retain the configurable final policy. Keep default sponsors moving under normal motion preferences, even when four cards fit. Visual repeats carry no accessible actions. Competition-specific sponsors retain priority.

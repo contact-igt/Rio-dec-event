@@ -760,7 +760,8 @@ test("competition ownership enforces same-competition references and protects hi
     const date = (time) => new Date(time).toISOString();
     const setTime = (time) => { clock = Date.parse(time); };
     setTime("2026-12-15T12:00:00+05:30");
-    const pending = await command("/official/competitions",{ ...rioEventSchedule,revised:true },201);
+    assert.equal(rioEventSchedule.finalEntryPolicy,"ONCE");
+    const pending = await command("/official/competitions",{ ...rioEventSchedule,revised:true,finalEntryPolicy:"PENDING" },201);
     const pendingPath = "/official/competitions/"+pending.id;
     const pendingDraft = await command(pendingPath);
     assert.equal(pendingDraft.finalEntryPolicy,"PENDING");
@@ -781,7 +782,8 @@ test("competition ownership enforces same-competition references and protects hi
       resultsAt:date("2031-07-17T09:00:00+05:30"),
       weeks:[
         { week:1, opensAt:date("2031-07-01T00:00:00+05:30"), closesAt:date("2031-07-11T00:00:00+05:30"), publishAfter:date("2031-07-11T00:00:00+05:30"),limit:10 },
-        { week:2, opensAt:date("2031-07-11T00:00:00+05:30"), closesAt:date("2031-07-13T00:00:00+05:30"), publishAfter:date("2031-07-13T00:00:00+05:30"),limit:10 },
+        { week:2, opensAt:date("2031-07-11T00:00:00+05:30"), closesAt:date("2031-07-12T00:00:00+05:30"), publishAfter:date("2031-07-12T00:00:00+05:30"),limit:10 },
+        { week:3, opensAt:date("2031-07-12T00:00:00+05:30"), closesAt:date("2031-07-13T00:00:00+05:30"), publishAfter:date("2031-07-13T00:00:00+05:30"),limit:10 },
       ] };
     setTime("2031-07-01T23:59:00+05:30");
     const competition = await command("/official/competitions",setup,201);
@@ -790,7 +792,7 @@ test("competition ownership enforces same-competition references and protects hi
     const firstRound = await openCompetitionEntry(photoDb,clock);
     assert.equal(firstRound.revised,true);
     const members = [];
-    for (const suffix of [40,41,42,43]) {
+    for (const suffix of Array.from({ length:12 },(_,index) => 40+index)) {
       const phone = "+120255501"+suffix;
       const response = await post("/registrations",{ ...form,whatsapp:phone,competitionId:competition.id,roundId:firstRound.id });
       assert.equal(response.status,201,await response.clone().text());
@@ -827,7 +829,7 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await (await post("/member-status",auth)).json()).remaining,1);
     assert.equal((await send(firstRound,members[1],{ verification:main })).status,422);
     const general = [firstEntry,nextEntry];
-    for (const member of members.slice(1,3)) {
+    for (const member of members.slice(1,11)) {
       const result = await send(firstRound,member);
       assert.equal(result.status,201,await result.clone().text());
       general.push((await result.json()).submissionId);
@@ -839,29 +841,49 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await score(general[0],marks)).total,8);
     for (const [i,id] of general.entries()) if (i) await score(id,{ ...marks,skill:80-i });
     setTime("2031-07-11T00:00:01+05:30");
-    const secondRound = await openCompetitionEntry(photoDb,clock);
-    const repeat = await send(secondRound,members[0]);
-    assert.equal(repeat.status,201,await repeat.clone().text());
-    await score((await repeat.json()).submissionId,marks);
-    const shortlist = async (round) => {
+    async function shortlist(round, verifyDraft = false) {
       const path = workflow+"/shortlist/"+round;
-      const { recommended, version } = await command(path);
+      const { recommended, version, entries } = await command(path);
+      assert.equal(recommended.length,10);
+      const selected = entries.filter(entry => recommended.includes(entry.submissionId));
+      assert.equal(new Set(selected.map(({ participantId }) => participantId)).size,10);
+      const scored = entries.filter(({ score }) => score !== null);
+      assert.ok(scored.every(({ score },i) => i === 0 || score <= scored[i-1].score));
       await command(path+"/select",{ entryIds:recommended,version });
+      assert.deepEqual((await command(path)).selected,recommended);
+      if (verifyDraft) assert.equal((await command(workflow)).eligibleFinalCount,0);
       await command(path+"/publish",{ version:version+1 });
-    };
-    await shortlist(1);
-    setTime("2031-07-13T00:00:01+05:30");
-    await shortlist(2);
-    assert.equal((await command(workflow)).eligibleFinalCount,3);
+      assert.deepEqual((await command(path)).published,recommended);
+    }
+    await shortlist(1,true);
+    for (const [week,opens,closes] of [[2,11,12],[3,12,13]]) {
+      setTime(`2031-07-${opens}T00:00:01+05:30`);
+      const round = await openCompetitionEntry(photoDb,clock);
+      assert.equal(round.number,week);
+      for (const [i,member] of members.slice(0,11).entries()) {
+        const entry = await send(round,member);
+        assert.equal(entry.status,201,await entry.clone().text());
+        await score((await entry.json()).submissionId,{ ...marks,skill:80-i });
+      }
+      setTime(`2031-07-${closes}T00:00:01+05:30`);
+      await shortlist(week);
+    }
+    assert.equal((await command(workflow)).eligibleFinalCount,10);
     assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
     setTime("2031-07-14T00:00:01+05:30");
     const finalRound = await openCompetitionEntry(photoDb,clock);
     assert.equal(finalRound.final,true);
-    assert.equal((await post("/registrations",{ ...form,whatsapp:"+12025550144",competitionId:competition.id,roundId:finalRound.id })).status,409);
-    assert.equal((await (await send(finalRound,members[3])).json()).code,"FINAL_NOT_ELIGIBLE");
+    assert.equal((await post("/registrations",{ ...form,whatsapp:"+12025550153",competitionId:competition.id,roundId:finalRound.id })).status,409);
+    assert.equal((await (await send(finalRound,members[11])).json()).code,"FINAL_NOT_ELIGIBLE");
     assert.equal((await send(firstRound,members[0])).status,409);
     const finals = [];
-    for (const member of members.slice(0,3)) {
+    failNextWrite=true;
+    assert.equal((await send(finalRound,members[0])).status,503);
+    const finalAttempts = await Promise.all([send(finalRound,members[0]),send(finalRound,members[0])]);
+    assert.equal(finalAttempts.filter(({ status }) => status === 201).length,1);
+    finals.push((await finalAttempts.find(({ status }) => status === 201).json()).submissionId);
+    assert.equal((await (await send(finalRound,members[0])).json()).code,"FINAL_LIMIT_REACHED");
+    for (const member of members.slice(1,10)) {
       const result=await send(finalRound,member);
       assert.equal(result.status,201,await result.clone().text());
       finals.push((await result.json()).submissionId);
@@ -872,33 +894,37 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await (await send(finalRound,members[0])).json()).code,"FINAL_LIMIT_REACHED");
     await command(workflow+"/entry/"+finals[0],early,403);
     await command(workflow+"/entry/"+finals[0],{ ...early,marks:{ ...marks,symmetry:80 } },422,"assigned");
-    for (const [i,id] of finals.entries()) await score(id,{ ...marks,skill:80-i });
-    assert.equal((await command(workflow)).ranking.length,3);
+    for (const [i,id] of finals.entries()) await score(id,{ ...marks,skill:70+i });
+    const finalRanking = (await command(workflow)).ranking;
+    assert.equal(finalRanking.length,10);
+    assert.equal(finalRanking[0].entryIds[0],finals[9]);
     const finalPath = workflow+"/shortlist/final";
     const { recommended, version } = await command(finalPath);
+    assert.equal(recommended.length,10);
+    const winners = recommended.slice(0,3);
     await command(finalPath+"/select",{ entryIds:recommended,version },409);
     setTime("2031-07-16T07:01:00+05:30");
     await command(finalPath+"/select",{ entryIds:recommended,version });
     await command(finalPath+"/publish",{ version:version+1 },409);
-    await command(workflow+"/final",{ action:"save",version:0,entryIds:finals,resolution:"" },409);
+    await command(workflow+"/final",{ action:"save",version:0,entryIds:winners,resolution:"" },409);
     setTime("2031-07-16T08:01:00+05:30");
     await command(finalPath+"/publish",{ version:version+1 });
-    await command(workflow+"/final",{ action:"save",version:0,entryIds:finals,resolution:"" });
+    await command(workflow+"/final",{ action:"save",version:0,entryIds:winners,resolution:"" });
     await command(workflow+"/final",{ action:"approve",version:1 });
     await command(workflow+"/final",{ action:"publish",version:2 },409);
     setTime("2031-07-17T09:01:00+05:30");
     await command(workflow+"/final",{ action:"publish",version:2 });
     const published = await command("/active");
     assert.equal(published.winners.length,3);
-    assert.equal(published.finalShortlist.entries.length,3);
-    assert.equal((await certificate(members[0].registration.publicId,members[0].phone,competition.id)).status,200);
-    assert.equal((await certificate(members[3].registration.publicId,members[3].phone,competition.id)).status,404);
+    assert.equal(published.finalShortlist.entries.length,10);
+    assert.equal((await certificate(members[9].registration.publicId,members[9].phone,competition.id)).status,200);
+    assert.equal((await certificate(members[0].registration.publicId,members[0].phone,competition.id)).status,404);
     await score(finals[0],{ ...marks,skill:75 },1,"Synthetic correction after publication");
     await command(workflow+"/entry/"+finals[0]+"/approve-correction",{ judgeId, version:1 });
     const afterCorrection = await command("/active");
     assert.deepEqual(afterCorrection.winners,published.winners);
     assert.deepEqual(afterCorrection.finalShortlist,published.finalShortlist);
-    assert.equal((await owner.query("SELECT count(*)::int AS n FROM public.participants WHERE competition_id=$1",[competition.id])).rows[0].n,4);
+    assert.equal((await owner.query("SELECT count(*)::int AS n FROM public.participants WHERE competition_id=$1",[competition.id])).rows[0].n,12);
   });
   const purge = (await readFile(new URL("../deploy/demo-competition-cleanup.sql",import.meta.url),"utf8"))
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'");

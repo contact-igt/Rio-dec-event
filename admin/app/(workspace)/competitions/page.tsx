@@ -156,7 +156,7 @@ function DraftForm({ draft, useEventSchedule, onSaved, onCancel }: { draft?: Dra
       {revised && <>
         <p>Only participants in a published general-round shortlist can submit in the final round.</p>
         <label>Final-round submission allowance
-          <select name="finalEntryPolicy" defaultValue={draft?.finalEntryPolicy ?? "PENDING"}
+          <select name="finalEntryPolicy" defaultValue={draft?.finalEntryPolicy ?? defaults?.finalEntryPolicy ?? "PENDING"}
             disabled={Boolean(draft && draft.status !== "DRAFT")}>
             <option value="PENDING">Pending confirmation</option>
             <option value="DAILY">One entry per IST calendar day</option>

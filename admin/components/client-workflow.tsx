@@ -156,9 +156,12 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
     score !== null && (data.recommended.includes(submissionId) || selected.includes(submissionId)));
   const selectedRows = data?.entries.filter(({ submissionId }) => selected.includes(submissionId)) ?? [];
   return <section className="panel inset">
-    <h2>Week {week} rankings</h2>
+    <h2>{week === "final" ? "Final round rankings" : `Week ${week} rankings`}</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
-      <p>{data.limit} shortlist places · {selected.length} selected · {data.completed} scored · {data.pending} pending</p>
+      <p>{selected.length}/{data.limit} selected · {data.completed} scored · {data.pending} pending</p>
+      {data.canSelect && data.recommended.length > 0 && <button type="button" className="button button--secondary"
+        disabled={action.busy || (!data.selectionIssue && selected.length === data.recommended.length && data.recommended.every((id) => selected.includes(id)))}
+        onClick={() => void action.act(`${path}/select`, { version:data.version, entryIds:data.recommended })}>Select Top {data.limit}</button>}
       <p>{data.pending ? "Provisional ranking. Finalize all reviews before publishing." : data.state === "PUBLISHED" ?
         <strong role="status">Shortlist published.</strong> : !data.canPublish ? "Publication opens after submissions close and the scheduled publication time arrives." :
         data.selectionIssue ? "Review the updated recommendations before publishing." :
@@ -169,7 +172,7 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         Save selection with updated scores
       </button>}
       {!data.entries.length ? <p>No submissions for this week.</p> : !data.completed ? <p>Rankings will appear after judging begins.</p> :
-        <div className="table-scroll" role="region" aria-label={`Week ${week} ranked entries`} tabIndex={0}><table>
+        <div className="table-scroll" role="region" aria-label={week === "final" ? "Final round ranked entries" : `Week ${week} ranked entries`} tabIndex={0}><table>
           <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Submission ID</th><th>Kolam photo</th>
             <th>Weighted score</th><th>Review</th><th>Shortlist status</th><th>Entry</th>{showShortlistActions && <th>Shortlist action</th>}</tr></thead>
           <tbody>{data.entries.filter(({score}) => score !== null).map((entry) => {

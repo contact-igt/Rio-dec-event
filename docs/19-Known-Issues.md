@@ -85,3 +85,7 @@ Hosted capacity and readiness are pending approval and verification. Confirm fin
 ## 2026-12-14 - Phase 3 final verification and coordinated release
 
 Sydney SSH at 13.239.85.156:22 timed out twice before authentication, including a strict known-host attempt with the existing owner key. Verify existing instance reachability and restore access from the authorized current IP. The RDS recovery point and protected-write baseline, hosted 10 MiB capacity and live staff sign-in were unavailable for verification. Pending client work remains the final prize list, official sharing thumbnail and final submission allowance. Custom-domain work is assigned separately. Cleanup, official activation and staff training remain separate.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+The final submission allowance is resolved. The official competition remains inactive, and the prize list and sharing thumbnail remain pending. Production judging, entry and publication mutations are restricted to isolated fixtures.

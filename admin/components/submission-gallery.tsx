@@ -37,7 +37,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
     </PageHeading>
     {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <div className="week-row">
       <RoundTabs rounds={rounds.data.rows} value={week} onChange={(value) => { setSelectedWeek(value ?? null); setPage(1); }} includeAll />
-      {round && <div className="round-period"><CalendarDays size={18} aria-hidden /><div><strong>Week {round.number}</strong><span>{shortDate(round.opensAt)} – {shortDate(round.closesAt)}</span></div></div>}
+      {round && <div className="round-period"><CalendarDays size={18} aria-hidden /><div><strong>{roundLabel(round)}</strong><span>{shortDate(round.opensAt)} – {shortDate(round.closesAt)}</span></div></div>}
     </div>}
     <div className="panel filter-bar">
       <SearchField value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search name, registration ID or entry ID" />
@@ -55,7 +55,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
         <article className="entry-card panel" key={entry.publicId}>
           <PrivatePhoto id={entry.publicId} kind="MAIN" available={entry.images.some((image) => image.kind === "MAIN")} />
           <div className="entry-body"><div className="entry-code"><span>{entryReference(entry)}</span><Status value={entry.reviewStatus ?? "Submitted"} /></div>
-            <h2>{entry.participant.name}</h2><p className="muted small">Registration ID {entry.participant.publicId} · Week {entry.round.number} · {shortDate(entry.submittedAt)}</p>
+            <h2>{entry.participant.name}</h2><p className="muted small">Registration ID {entry.participant.publicId} · {roundLabel(entry.round)} · {shortDate(entry.submittedAt)}</p>
             <Link className="button button--secondary" href={`/gallery/${entryReference(entry)}?${entryQuery}`}>{scoring ? "Score entry" : "View entry"} <ArrowUpRight size={16} /><span className="sr-only"> {entryReference(entry)}</span></Link>
           </div>
         </article>,

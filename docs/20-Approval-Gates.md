@@ -239,3 +239,7 @@ The client approved the revised daily policy, exclusive final workflow, four equ
 ## 2026-12-14 - Phase 3 final verification and coordinated release
 
 The user approved the confirmed schedule preset, focused security/regression verification and a coordinated Sydney and Vercel production release, conditional on all deployment gates. Scope includes only the reviewed additive migration and necessary scoped PostgreSQL grants. AWS IAM, billing, infrastructure sizing, DNS, destructive testing, official activation and participant-data cleanup are excluded. Production release paused before any hosted mutation because the existing authorized SSH path is unreachable.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+The user approved the focused final-round policy, sponsor animation, shortlist usability, synthetic workflow verification and both frontend deployments. Official activation and production test writes remain outside scope.

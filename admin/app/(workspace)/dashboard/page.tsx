@@ -15,7 +15,7 @@ export default function DashboardPage() {
   const progress = useAdminData<{
     weeks: { week: number; total: number; completed?: number; pending: number; publicationState?: string }[];
     finalRound?: { week: number };
-    finalPool: { submissionId: string }[];
+    finalPool: { submissionId: string; participantId: string }[];
     eligibleFinalCount?: number;
     pendingFinal: number;
     finalShortlistPublished?: boolean;
@@ -54,7 +54,9 @@ export default function DashboardPage() {
                   <td>{status ? status.completed ?? status.total-status.pending : "—"}</td><td>{status?.pending ?? "—"}</td></tr>;
               })}</tbody></table>
           </div> : <EmptyState title="No rounds recorded" />}
-          {final && <p className="muted small">{workflow?.eligibleFinalCount ?? 0} eligible for the final round</p>}
+          {final && workflow && <p className="muted small">{workflow.eligibleFinalCount ?? 0} eligible for the final round · {
+            Math.max(0, (workflow.eligibleFinalCount ?? 0) - new Set(workflow.finalPool.map(({ participantId }) => participantId)).size)
+          } yet to submit</p>}
         </section>
         <section className="panel inset dashboard-week-card">
           <div className="section-title"><CalendarDays size={20} aria-hidden /><h2>Competition timeline</h2></div>

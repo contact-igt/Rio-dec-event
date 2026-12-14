@@ -48,3 +48,7 @@ For revised competitions, participants register once, then submit one Kolam with
 ## 2026-12-14 - Phase 3 final verification and coordinated release
 
 The public eligible dates for this event are December 16–26, December 27–January 2, January 3–9, and January 11–15 for the exclusive final. All boundaries are midnight IST. The general shortlists are scheduled for December 27, January 3 and January 10. Final Top 10 selection is scheduled for January 16 and final winners for January 17. Explicit authorized publication remains required. The final submission allowance is pending.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+Current event final-round allowance confirmed. Each participant whose general-round shortlist has been published may submit one successful entry with two photos during January 11–15 IST. Future competition policies remain configurable.

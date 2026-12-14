@@ -19,5 +19,6 @@ export const rioEventSchedule = {
   finalShortlistAt: midnight("2027-01-16"),
   resultsAt: midnight("2027-01-17"),
   finalShortlistLimit: 10,
+  finalEntryPolicy: "ONCE",
   winnerCount: 3,
 } as const;

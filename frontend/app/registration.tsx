@@ -298,7 +298,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [member, setMember] = useState<{ mobile: string; code: string; registrationId: string; finalEligible?: boolean; allowance?: "DAILY" | "FINAL_ONCE"; week: number; remaining: number | null; registered: boolean; publicId?: string;
     missingProfile?: MissingProfile; context?: EntryContext }>();
   const [clientWorkflow, setClientWorkflow] = useState(false);
-  const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean }>();
+  const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean; final: boolean }>();
   const [lookupError, setLookupError] = useState<{ mobile: string; code: string; message: string; reason?: string }>();
   const [eligible, setEligible] = useState(false);
   const [formIssues, setFormIssues] = useState<FormIssues>({});
@@ -330,9 +330,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const lookupCode = returning && completeReturningCode(code) ? code : "";
   const verifiedMember = currentMember?.code === lookupCode && currentMember.registrationId === registrationId ? currentMember : undefined;
   const finalEligibilityMessage = "Only published shortlisted participants may enter the final round.";
+  const finalAllowanceMessage = "Each shortlisted participant can submit only one Kolam entry during the entire final round.";
+  const finalSubmittedMessage = "You have already submitted your final-round entry.";
+  const showEntryFields = !finalOpen || (isReturning && verifiedMember?.finalEligible === true && (verifiedMember.remaining ?? 0) > 0);
   const limitReachedMessage = verifiedMember?.allowance === "DAILY"
     ? "You already submitted an entry today. Your allowance resets at midnight IST."
-    : verifiedMember?.allowance === "FINAL_ONCE" ? "You have already submitted your final-round entry." : weeklyLimitMessage;
+    : verifiedMember?.allowance === "FINAL_ONCE" ? finalSubmittedMessage : weeklyLimitMessage;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
   const submissionWindowClosed = competitionOpen === false && !(finalOpen && isReturning);
   const checkingMobile = !submissionWindowClosed && workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
@@ -352,15 +355,15 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [photoCheck, setPhotoCheck] = useState<{ main?: File; person: File; attempt: number; error: string }>();
   const currentPhotoCheck = photoCheck && photoCheck.main === mainFile && photoCheck.person === personFile && photoCheck.attempt === photoAttempt
     ? photoCheck : undefined;
-  const checkingPhoto = Boolean(!submissionWindowClosed && privateSubmission && personFile && !currentPhotoCheck);
+  const checkingPhoto = Boolean(showEntryFields && !submissionWindowClosed && privateSubmission && personFile && !currentPhotoCheck);
   useEffect(() => {
-    if (submissionWindowClosed || !privateSubmission || !personFile) return;
+    if (!showEntryFields || submissionWindowClosed || !privateSubmission || !personFile) return;
     const controller = new AbortController();
     void checkSelectedPhotos(mainFile, personFile, controller.signal).catch(() => checkRetry).then(error => {
       if (!controller.signal.aborted) setPhotoCheck({ main: mainFile, person: personFile, attempt: photoAttempt, error });
     });
     return () => controller.abort();
-  }, [submissionWindowClosed, privateSubmission, mainFile, personFile, photoAttempt]);
+  }, [showEntryFields, submissionWindowClosed, privateSubmission, mainFile, personFile, photoAttempt]);
 
 
   useEffect(() => {
@@ -619,7 +622,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         setSubmissionId(typeof uploadResult.submissionId === "string" ? uploadResult.submissionId : uploadResult.publicId);
         setPublicId(registeredParticipantRef.current);
         if (typeof uploadResult.week === "number" && typeof uploadResult.remaining === "number") {
-          setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning });
+          setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning,
+            final: finalOpen && verifiedMember?.allowance === "FINAL_ONCE" });
         }
         clearDrafts();
         setReturningCode("");
@@ -641,6 +645,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       setError(
         uploadResult?.code === "ROUND_CLOSED"
           ? registrationClosedMessage
+          : uploadResult?.code === "FINAL_LIMIT_REACHED" ? finalSubmittedMessage
           : uploadResult?.code === "WEEKLY_LIMIT_REACHED" ? weeklyLimitMessage
           : typeof uploadResult?.message === "string"
             ? uploadResult.message
@@ -670,6 +675,10 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     if (activeLookupError?.reason === "ROUND_CLOSED" || exhausted) {
       setFormIssues({});
       setError(exhausted ? verifiedMember?.finalEligible === false ? finalEligibilityMessage : limitReachedMessage : registrationClosedMessage);
+      return;
+    }
+    if (!showEntryFields) {
+      setError(activeLookupError?.message ?? "Enter your private returning code to check entry availability.");
       return;
     }
     const form = event.currentTarget;
@@ -739,6 +748,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       <RegistrationLayout introduction={children}><section ref={confirmation} className="registration registration-confirmation" id={id} aria-labelledby={headingId}>
         <h2 ref={confirmationHeading} id={headingId} tabIndex={-1}><RegistrationText text={(receipt?.returning ?? returning) ? "Entry submitted successfully!" : "Thank you for registering!"} /></h2>
         <p><RegistrationText text="Your entry has been submitted successfully." /></p>
+        {receipt?.final && receipt.remaining === 0 && <p role="status"><RegistrationText text={finalSubmittedMessage} /></p>}
         <dl className="registration-reference">
           <dt><RegistrationText text="Registration ID" /></dt>
           <dd>{publicId}</dd>
@@ -807,7 +817,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
           if (formIssues[field]) setFormIssues((issues) => ({ ...issues, [field]: undefined }));
         }} onSubmit={submit}>
-        {!awaitingPhotoRetry && <div className="form-grid">
+        {(!finalOpen || isReturning) && !awaitingPhotoRetry && <div className="form-grid">
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
             indianMobiles={official || indianMobiles} returning={isReturning} error={formIssues[field]} />)}
           {revised && isReturning && <div className="field full">
@@ -829,8 +839,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           <p className="form-status" role="status"><RegistrationText text="Enter your private returning code to check entry availability." /></p>
         )}
         {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
-          <RegistrationText text={verifiedMember.finalEligible === false ? finalEligibilityMessage : verifiedMember.remaining === 0 ? limitReachedMessage : "Entries are open."} />
+          <RegistrationText text={verifiedMember.finalEligible === false ? "You have not qualified for the exclusive final round." : verifiedMember.remaining === 0
+            ? limitReachedMessage : finalOpen ? "You qualified for the exclusive final round." : "Entries are open."} />
         </p>}
+        {finalOpen && activeLookupError && <p className="form-status" role="status"><RegistrationText text={activeLookupError.message} /></p>}
+        {finalOpen && verifiedMember?.allowance === "FINAL_ONCE" && <p><RegistrationText text={finalAllowanceMessage} /></p>}
+        {showEntryFields && <>
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
             <dl ref={partialConfirmation} tabIndex={-1}>
@@ -903,6 +917,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             {submitLabel}
           </button>
         </div>
+        </>}
         {error && <p className="form-status" role="alert"><RegistrationText text={error} /></p>}
       </form>
       {recoveryEnabled && isReturning && <ReturningCodeRecovery mobile={draft.values.whatsapp} />}

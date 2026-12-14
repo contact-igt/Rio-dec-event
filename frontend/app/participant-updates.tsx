@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { prizes } from "./content";
+import { RegistrationText } from "./registration-copy";
 
 type Updates = { competitionId?: string; registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
   entries?: { week: number; submissionId: string; final?: boolean; submittedOn?: string; underReview?: boolean; status: "PENDING" | "SHORTLISTED" | "NOT_SHORTLISTED" }[];
@@ -119,10 +120,10 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
           !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
         }</li>)}</ul>}
         {updates.finalRound && <div>
-          <p>{updates.finalRound.eligible ? "You qualified for the exclusive final round." : "You have not qualified for the exclusive final round."}</p>
-          {updates.finalRound.eligible && <p>{updates.finalRound.submissionOpen
+          <p><RegistrationText text={updates.finalRound.eligible ? "You qualified for the exclusive final round." : "You have not qualified for the exclusive final round."} /></p>
+          {updates.finalRound.eligible && <p><RegistrationText text={updates.finalRound.submissionOpen
             ? updates.finalRound.canSubmit ? "You can submit a new final-round entry." : "Your final-round allowance has been used."
-            : "Final-round submissions are currently closed."}</p>}
+            : "Final-round submissions are currently closed."} /></p>}
           <p>{updates.finalRound.published ? updates.finalRound.shortlisted ? "You are on the published final shortlist."
             : "You are not on the published final shortlist." : "Final shortlist pending publication."}</p>
         </div>}

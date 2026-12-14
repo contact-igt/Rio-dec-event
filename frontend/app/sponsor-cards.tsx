@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 type SponsorCard = { name: string; logos: readonly string[]; link?: string | null };
 
-export function SponsorCards({ sponsors }: { sponsors: SponsorCard[] }) {
+export function SponsorCards({ sponsors, alwaysScroll }: { sponsors: SponsorCard[]; alwaysScroll: boolean }) {
   const strip = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const website = useRef<HTMLAnchorElement>(null);
@@ -16,7 +16,8 @@ export function SponsorCards({ sponsors }: { sponsors: SponsorCard[] }) {
   const [focus, setFocus] = useState<{ index: number; left: number; top: number; pinned: boolean; button: HTMLButtonElement }>();
   const focused = focus;
   const count = Math.min(sponsors.length, visible);
-  const scrolling = count < sponsors.length;
+  const repeat = alwaysScroll && count === sponsors.length && sponsors.length > 1;
+  const scrolling = repeat || count < sponsors.length;
 
   useEffect(() => {
     const element = strip.current;
@@ -54,12 +55,12 @@ export function SponsorCards({ sponsors }: { sponsors: SponsorCard[] }) {
           distance.current = revealIndex.current * stride;
           revealIndex.current = null;
         }
-        const loop = stride * cards.length;
+        const loop = stride * sponsors.length;
         if (!focused && !hovered && lastTime !== undefined && !document.hidden) {
           distance.current = (distance.current + Math.min(50, time - lastTime) * .034) % loop;
         }
         cards.forEach((card, index) => {
-          const left = index * stride;
+          const left = (index % sponsors.length) * stride;
           const position = ((left - distance.current + stride) % loop + loop) % loop - stride;
           card.style.transform = `translateX(${position - left}px)`;
         });
@@ -73,7 +74,7 @@ export function SponsorCards({ sponsors }: { sponsors: SponsorCard[] }) {
       cancelAnimationFrame(frame);
       preference.removeEventListener("change", reset);
     };
-  }, [focused, hovered, scrolling]);
+  }, [focused, hovered, repeat, scrolling, sponsors.length]);
 
   useEffect(() => {
     if (!focused) return;
@@ -135,6 +136,11 @@ export function SponsorCards({ sponsors }: { sponsors: SponsorCard[] }) {
             </span>
           </button>
         ))}
+        {repeat && sponsors.map(({ logos }) => <div key={logos[0]} aria-hidden="true" className="sponsor-logo sponsor-clone">
+          <span className="sponsor-artwork" data-count={logos.length}>
+            {logos.map((logo) => <Image key={logo} src={logo} width={240} height={112} alt="" unoptimized referrerPolicy="no-referrer" />)}
+          </span>
+        </div>)}
       </div>
     </div>
     {focused && <div id={popover} className="sponsor-popover" style={{ left:focused.left,top:focused.top }}>
