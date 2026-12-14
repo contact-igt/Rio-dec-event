@@ -1,4 +1,4 @@
-import type { Prisma } from "./generated/prisma/client.js";
+import { Prisma } from "./generated/prisma/client.js";
 import { compareFinalized, criterionUnits, rankFinalized } from "./event-results.js";
 import { revisedRubric, revisedScale, rubric, scale } from "./judging.js";
 import { shortSubmissionId } from "./submission-reference.js";
@@ -26,7 +26,7 @@ export function recommendShortlist(candidates: Candidate[], limit: number) {
   return { rows, recommended };
 }
 
-export async function weeklyReviewRows(db: Db, roundId: string, expectedScale: string = scale) {
+export async function weeklyReviewRows(db: Db, roundId: string, expectedScale: string = scale, pageIds?: string[]) {
   const rows = await db.$queryRaw<(Partial<WeeklyScore> & { participantId: string; legacyId: string; name: string; slot: number; week: number; judgeCount: number; revised: boolean })[]>`
     SELECT p.public_id AS "participantId",s.public_id AS "legacyId",p.name,s.slot,r.number AS week,roster.n AS "judgeCount",
       coalesce(w.version,0) AS version, CASE WHEN w.version IS NOT NULL THEN w.marks ELSE j.marks END AS marks,
@@ -40,7 +40,8 @@ export async function weeklyReviewRows(db: Db, roundId: string, expectedScale: s
     LEFT JOIN LATERAL (SELECT * FROM public.weekly_score_revisions v WHERE v.submission_id=s.id AND v.judge_id=roster.judge ORDER BY version DESC LIMIT 1) w ON true
     LEFT JOIN public.judge_scores j ON j.submission_id=s.id AND j.judge_id=roster.judge
       AND NOT EXISTS (SELECT 1 FROM public.published_score_amendments a WHERE a.score_id=j.id AND a.approved_at IS NOT NULL)
-    WHERE s.round_id=${roundId}::uuid AND s.status='SUBMITTED'`;
+    WHERE s.round_id=${roundId}::uuid AND s.status='SUBMITTED'
+      ${pageIds === undefined ? Prisma.empty : Prisma.sql`AND s.id=ANY(${pageIds}::uuid[])`}`;
   return rows.map((row) => {
     const value = row.judgeCount === 1 && row.total ? exactWeeklyScore(row as WeeklyScore, expectedScale) : undefined;
     return { participantId: row.participantId, name: row.name, week: row.week,

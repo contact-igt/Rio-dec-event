@@ -350,3 +350,7 @@ The client supplied the product artwork and approved Refrigerator (பிரி�
 ## 2026-12-14 — Associate Partners heading
 
 The client approved Associate Partners as the exact public sponsor heading.
+
+## 2026-12-14 — Production performance and controlled demo
+
+Authorized targeted performance changes, bounded isolated load tests and guarded rollout. The official workflow uses the same active competition for public browsing and guest entry. It has no separate authenticated audience for a test competition. Do not activate a hosted test event under this profile or change the official schedule. Use the retained completed event for authorized review. Cleanup requires separate approval.

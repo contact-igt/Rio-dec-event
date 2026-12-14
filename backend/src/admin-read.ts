@@ -199,14 +199,20 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
     const finalized = new Set(access.judge?.finalized);
-    const shortlist = clientWorkflow && rows.length ? await db.$queryRaw<{ id: string; shortlisted: boolean }[]>`
+    const shortlist = clientWorkflow && !(weeklyScoring && judging) && rows.length ? await db.$queryRaw<{ id: string; shortlisted: boolean }[]>`
       SELECT submission_id AS id,shortlisted FROM public.shortlist_reviews WHERE submission_id=ANY(${rows.map(({ id }) => id)}::uuid[])` : [];
     const decisions = new Map(shortlist.map(({ id, shortlisted }) => [id, shortlisted]));
-    const scores = weeklyScoring && judging ? new Map((await Promise.all([...new Set(rows.map(({ roundId }) => roundId))]
-      .map(async (id) => {
+    const byRound = new Map<string, string[]>();
+    for (const { id, roundId } of rows) {
+      const batch = byRound.get(roundId);
+      if (batch) batch.push(id);
+      else byRound.set(roundId,[id]);
+    }
+    const scores = weeklyScoring && judging ? new Map((await Promise.all([...byRound]
+      .map(async ([id, pageIds]) => {
         const [row] = await judging.$queryRaw<{ revised: boolean }[]>`SELECT c.revised_workflow AS revised
           FROM public.rounds r JOIN public.competitions c ON c.id=r.competition_id WHERE r.id=${id}::uuid`;
-        return weeklyReviewRows(judging,id,row?.revised ? revisedScale : scale);
+        return weeklyReviewRows(judging,id,row?.revised ? revisedScale : scale,pageIds);
       }))).flat().map((row) => [row.submissionId,row])) : undefined;
     return response.json({ total, rows: rows.map(({ id, roundId: _roundId, ...entry }) => ({ ...withSubmissionId(entry),
       ...(scores ? (() => {
@@ -263,6 +269,10 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       select: { objectKey: true, kind: true, contentType: true, submission: { select: { id: true, roundId: true } } },
     });
     if (!image) return missing(response);
+    if (request.query.variant === "preview") {
+      const preview = await signImage.preview?.(image, image.submission.roundId, image.submission.id);
+      if (preview) return response.set("Cache-Control", "private, no-store").type("webp").send(preview);
+    }
     return response.redirect(302, await signImage(image, image.submission.roundId, image.submission.id));
   });
   return router;

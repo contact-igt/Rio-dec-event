@@ -25,6 +25,7 @@ import { participantResults } from "../src/participant-results.ts";
 import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
 import { createPrivateWebsiteAdapterApp } from "../src/private-website-adapter.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
+import { detectPerson } from "../src/person-photo.ts";
 import { createPrivatePhotoSubmissions, PrivatePhotoError } from "../src/private-photo-submissions.ts";
 import { rioEventSchedule } from "../../admin/lib/rio-event-schedule.ts";
 
@@ -191,20 +192,25 @@ test("competition ownership enforces same-competition references and protects hi
   const entryNow = () => clock;
   const objects = new Map();
   let failNextWrite = false;
+  let measuring = false;
   const storage = { async put(key, photo) {
     if (failNextWrite) { failNextWrite = false; throw new Error("Synthetic storage failure"); }
+    if (measuring) await writeFile(join(directory,key.replaceAll("/","-")),photo.body);
     objects.set(key,photo.kind);
-  },async remove(key) { objects.delete(key); } };
+  },async remove(key) {
+    if (measuring) await rm(join(directory,key.replaceAll("/","-")),{ force:true });
+    objects.delete(key);
+  } };
   const open = async () => {
     const round = await openCompetitionEntry(photoDb,entryNow());
     if (!round) throw new PrivatePhotoError(409,"ROUND_CLOSED");
     const service = createPrivatePhotoSubmissions({ prisma:round.revised ? officialPhoto : photoDb,storage,roundId:round.id,competitionId:round.competitionId, revised:round.revised,final:round.final,finalEntryPolicy:round.finalEntryPolicy,
-      allowParticipant:() => true,now:entryNow,comparePhotos:false });
+      allowParticipant:() => true,now:entryNow,comparePhotos:measuring });
     return { ...round,service };
   };
   const entryExpiry = Date.parse("2032-01-01T00:00:00Z");
   const scopedUploads = privatePhotoRoutes(undefined,{ token,expiresAt:entryExpiry,origin:"http://127.0.0.1:4401",now:entryNow,openRound:open,
-    privateMemberLookup:true,personDetector:async () => "present",profileDb:photoDb });
+    privateMemberLookup:true,personDetector:async (body) => measuring ? detectPerson(body) : "present",profileDb:photoDb });
   app.use("/owned",createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt:entryExpiry,
     demoDeadline:entryExpiry,clientWorkflow:true,flexibleSynthetic:true,competitionDb:photoDb },entryNow,scopedUploads,
     participantResults(officialPhoto,false,{ certificates:"winners" },true,true,true,true),undefined,open));
@@ -214,7 +220,9 @@ test("competition ownership enforces same-competition references and protects hi
     else if (fixture) response.locals.staff = { role:"JUDGE",id:fixture === "assigned" ? judgeId : otherJudge,version:1 };
     next();
   });
-  app.use("/competitions/:competitionId/history",competitionHistoryRoutes(reader,judge,async () => "https://example.invalid/fixture"));
+  const previewBytes = await sharp({ create:{width:32,height:32,channels:3,background:"#f28942"} }).webp().toBuffer();
+  const fixtureSigner = Object.assign(async () => "https://example.invalid/fixture",{ preview:async () => previewBytes });
+  app.use("/competitions/:competitionId/history",competitionHistoryRoutes(reader,judge,fixtureSigner));
   const logos = new Map();
   const sponsorStorage = {
     async put(competitionId,body) { const key = competitionId+"/"+randomUUID(); logos.set(key,body); return key; },
@@ -273,6 +281,13 @@ test("competition ownership enforces same-competition references and protects hi
   await get(first.id,"/submissions/"+second.reference,"admin",404);
   await get(first.id,"/submissions/"+second.reference+"/images/MAIN","assigned",404);
   await get(first.id,"/submissions/"+first.reference+"/images/MAIN","assigned",302);
+  const previewPath = "/submissions/"+first.reference+"/images/MAIN?variant=preview";
+  await get(first.id,previewPath,null,401);
+  await get(first.id,previewPath,"unassigned",404);
+  const preview = await get(first.id,previewPath,"assigned",200);
+  assert.equal(preview.headers.get("content-type"),"image/webp");
+  assert.equal(preview.headers.get("cache-control"),"private, no-store");
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()),previewBytes);
   const awards = await (await get(first.id,"/awards","admin",200)).json();
   assert.deepEqual(awards.rows.map(({ participantId,position }) => [participantId,position]),[["RIO001",1]]);
   await get(first.id,"/awards","assigned",403);
@@ -952,6 +967,50 @@ test("competition ownership enforces same-competition references and protects hi
     assert.deepEqual(afterCorrection.winners,published.winners);
     assert.deepEqual(afterCorrection.finalShortlist,published.finalShortlist);
     assert.equal((await owner.query("SELECT count(*)::int AS n FROM public.participants WHERE competition_id=$1",[competition.id])).rows[0].n,12);
+    if (process.env.RIO_PROFILE_LOCAL_UPLOADS === "true") await revisedTest.test("measure staged local registration and upload concurrency", async () => {
+      const photo = (name,width) => readFile(new URL("../../frontend/public/images/"+name,import.meta.url))
+        .then((bytes) => sharp(bytes).resize(width).png().toBuffer());
+      const sizes = await Promise.all([640,1200,1700].map(async (width) => ({
+        main:await photo("kolam-demonstration.webp",width),verification:await photo("kolam-with-participant-demonstration.webp",width),
+      })));
+      assert.ok(sizes.every(({ main,verification }) => main.length <= 5*1024*1024 && verification.length <= 5*1024*1024));
+      setTime("2031-07-07T12:00:00+05:30");
+      measuring = true;
+      let suffix = 53;
+      for (const count of [1,5,10,25]) {
+        const start = performance.now();
+        const cpu = process.cpuUsage();
+        const objectsBefore = objects.size;
+        const profiles = Array.from({ length:count },() => "+120255501"+suffix++);
+        const results = await Promise.all(profiles.map(async (phone,i) => {
+          const start = performance.now();
+          const response = await post("/registrations",{ ...form,whatsapp:phone,competitionId:competition.id,roundId:firstRound.id });
+          const registration = response.status;
+          if (registration!==201) return { registration,status:registration,total:performance.now()-start,upload:0 };
+          const member = { phone,registration:await response.json() };
+          const uploadStart = performance.now();
+          const upload = await send(firstRound,member,sizes[i%sizes.length]);
+          const payload = await upload.json();
+          return { registration,status:upload.status,code:payload.code,total:performance.now()-start,upload:performance.now()-uploadStart };
+        }));
+        const wall = performance.now()-start;
+        const elapsedCpu = process.cpuUsage(cpu);
+        const ok = results.filter(({ status }) => status===201).length;
+        const percentile = (key,p) => Math.round(results.map((item)=>item[key]).sort((a,b)=>a-b)[Math.ceil(p*count)-1]);
+        t.diagnostic(JSON.stringify({ concurrency:count,successful:ok,rate:ok*1000/wall,p50:percentile("total",.5),
+          p95:percentile("total",.95),p99:percentile("total",.99),uploadP95:percentile("upload",.95),
+          failureCodes:results.filter(({ status })=>status!==201).map(({ status,code })=>({ status,code })),
+          maxRssKiB:process.resourceUsage().maxRSS,cpuMs:(elapsedCpu.user+elapsedCpu.system)/1000,
+          photoBytes:sizes.map(({main,verification})=>[main.length,verification.length]) }));
+        assert.equal(objects.size-objectsBefore,ok*2);
+        const stored = await owner.query(`SELECT count(DISTINCT p.id)::int AS people, count(DISTINCT s.id)::int AS submissions,
+          count(img.id)::int AS images FROM participants p LEFT JOIN submissions s ON s.participant_id=p.id
+          LEFT JOIN submission_images img ON img.submission_id=s.id WHERE p.competition_id=$1 AND p.whatsapp=ANY($2)`,[competition.id,profiles]);
+        assert.deepEqual(stored.rows[0],{ people:results.filter(({registration})=>registration===201).length,submissions:ok,images:ok*2 });
+        if (ok !== count || percentile("total",.95)>5000) break;
+      }
+      measuring = false;
+    });
   });
   const purge = (await readFile(new URL("../deploy/demo-competition-cleanup.sql",import.meta.url),"utf8"))
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'");

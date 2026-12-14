@@ -1,10 +1,13 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { fromInstanceMetadata, fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import sharp from "sharp";
 import { privatePhotoPrefix, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 
 export type AdminImage = { kind: "MAIN" | "VERIFICATION"; objectKey: string; contentType: string };
-export type AdminImageSigner = (image: AdminImage, roundId: string, submissionId: string) => Promise<string>;
+export type AdminImageSigner = ((image: AdminImage, roundId: string, submissionId: string) => Promise<string>) & {
+  preview?: (image: AdminImage, roundId: string, submissionId: string) => Promise<Buffer | undefined>;
+};
 export const adminImageLifetimeSeconds = 60;
 
 export function adminLiveImageRole(owner: string, role: string | undefined) {
@@ -26,6 +29,42 @@ export function adminImageKey({ kind, objectKey, contentType }: AdminImage, roun
   return objectKey;
 }
 
+export function createImagePreview(load: (key: string) => Promise<Uint8Array>) {
+  const cache = new Map<string, Buffer>();
+  const pending = new Map<string, Promise<Buffer | undefined>>();
+  let tail: Promise<unknown> = Promise.resolve();
+  return async (key: string) => {
+    const cached = cache.get(key);
+    if (cached) {
+      cache.delete(key);
+      cache.set(key, cached);
+      return cached;
+    }
+    const existing = pending.get(key);
+    if (existing) return existing;
+    if (pending.size >= 8) return;
+    const requestedAt = Date.now();
+    const work = tail.then(async () => {
+      if (Date.now() - requestedAt > 3000) return;
+      try {
+        const body = await load(key);
+        const preview = await sharp(body, { limitInputPixels: 16_000_000 }).rotate()
+          .resize(512, 512, { fit: "inside", withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
+        if (preview.length <= 128 * 1024) {
+          cache.set(key, preview);
+          if (cache.size > 64) cache.delete(cache.keys().next().value!);
+        }
+        return preview;
+      } catch {
+        return;
+      }
+    }).finally(() => pending.delete(key));
+    pending.set(key, work);
+    tail = work;
+    return work;
+  };
+}
+
 export function createAdminImageSigner(owner: string, client?: S3Client, readRole?: string, target = resolveDemoPhotoTarget({})): AdminImageSigner {
   if (!/^\d{12}$/.test(owner)) throw new Error("Invalid Sydney bucket owner");
   const ec2 = fromInstanceMetadata({ timeout: 1000, maxRetries: 1, ec2MetadataV1Disabled: true });
@@ -38,8 +77,20 @@ export function createAdminImageSigner(owner: string, client?: S3Client, readRol
     }) : ec2,
     ignoreConfiguredEndpointUrls: true,
   });
-  return (image, roundId, submissionId) => getSignedUrl(storage, new GetObjectCommand({
+  const signer: AdminImageSigner = (image, roundId, submissionId) => getSignedUrl(storage, new GetObjectCommand({
     Bucket: target.bucket, Key: adminImageKey(image, roundId, submissionId,target.prefix),
     ExpectedBucketOwner: owner, ResponseCacheControl: "private, no-store",
   }), { expiresIn: adminImageLifetimeSeconds, hoistableHeaders: new Set(["x-amz-expected-bucket-owner"]) });
+  const preview = createImagePreview(async (key) => {
+    const result = await storage.send(new GetObjectCommand({
+      Bucket: target.bucket, Key: key, ExpectedBucketOwner: owner,
+    }), { abortSignal: AbortSignal.timeout(2500) });
+    if (!result.Body || !result.ContentLength || result.ContentLength > 10 * 1024 * 1024) {
+      if (result.Body && "destroy" in result.Body) result.Body.destroy();
+      throw new Error("Unsupported preview input");
+    }
+    return result.Body.transformToByteArray();
+  });
+  signer.preview = (image, roundId, submissionId) => preview(adminImageKey(image, roundId, submissionId, target.prefix));
+  return signer;
 }

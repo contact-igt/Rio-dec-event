@@ -16,8 +16,11 @@ import {
 } from "./content";
 
 function CampaignImage({ photo, variant = "" }: { photo: CampaignPhoto; variant?: string }) {
-  return <Image unoptimized className={`campaign-image ${variant}`} src={photo.src} alt={photo.alt}
-    width={photo.width} height={photo.height} />;
+  return <picture>
+    {photo.mobileSrc && <source media="(max-width: 640px)" srcSet={photo.mobileSrc} />}
+    <Image unoptimized className={`campaign-image ${variant}`} src={photo.src} alt={photo.alt}
+      width={photo.width} height={photo.height} />
+  </picture>;
 }
 
 function prizeReward(title?: string | null, details?: string | null) {
@@ -96,7 +99,7 @@ function EligibilityIcon({ name }: { name: keyof typeof eligibilityArtwork }) {
 }
 
 const stepArtwork = ["register", "kolam", "upload", "results"] as const;
-const aboutKolam = { src: "/images/kolam-about.webp", alt: "Pink and green floral Kolam with a lamp design at the centre", width: 1199, height: 1096 };
+const aboutKolam = { src: "/images/kolam-about.webp", mobileSrc: "/images/kolam-about-800.webp", alt: "Pink and green floral Kolam with a lamp design at the centre", width: 1199, height: 1096 };
 const scheduleKolam = { src: "/images/kolam-schedule.webp", alt: "", width: 960, height: 960 };
 
 function Lotus() {
@@ -111,7 +114,7 @@ function Footer({ name }: { name:string }) {
       <div className="shell footer-grid">
         <div className="footer-identity">
           <a className="footer-logo" href={competition.site}>
-            <Image unoptimized src={images.logo} alt={competition.organizer} width={2891} height={1669} />
+            <Image unoptimized src={images.displayLogo} alt={competition.organizer} width={2891} height={1669} />
           </a>
           <p className="footer-campaign">{name}</p>
         </div>
@@ -208,7 +211,10 @@ export default function Home() {
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. {revised ? "Enter for a chance to qualify for the exclusive final round." : "Enter for a chance to be shortlisted for final judging."}</p>
                 <div className="hero-art" aria-hidden="true">
-                  <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
+                  <picture>
+                    <source media="(max-width: 640px)" srcSet={images.heroArtwork.mobileSrc} />
+                    <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" loading="eager" fetchPriority="high" />
+                  </picture>
                 </div>
                 <dl className="highlights">
                   <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>

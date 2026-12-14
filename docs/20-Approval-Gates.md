@@ -253,3 +253,7 @@ User approved the prize preset, public prize cards, supplied social image and Ve
 ## 2026-12-14 — Associate Partners heading
 
 User approved the public heading copy change and its GitHub/Vercel release.
+
+## 2026-12-14 — Production performance and controlled demo
+
+User approved scope-limited performance testing and deployment subject to RDS recovery and protected-data validation. Fictional hosted data were authorized only if the test competition can stay isolated from public visitors. That gate did not pass. No external tunnel, hosted demo activation or cleanup is authorized under the existing public-profile limitations.

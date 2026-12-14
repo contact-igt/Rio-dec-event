@@ -58,7 +58,8 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false, root
   const [open, setOpen] = useState(false);
   const [loadedSource, setLoadedSource] = useState("");
   const label = kind === "MAIN" ? "Kolam Photo" : "Person with Kolam";
-  const src = adminAsset(`${root}/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
+  const original = adminAsset(`${root}/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
+  const src = original + "&variant=preview";
   function retry() { setFailed(false); setAttempt((value) => value + 1); }
   function onError() {
     if (attempt === 0) retry();
@@ -76,7 +77,7 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false, root
         <span><Maximize2 size={17} aria-hidden /></span></button>
       : <div className="entry-photo">{image}{loading}</div>}
     {open && <Modal title={label} onClose={() => setOpen(false)} className="image-modal">
-      <Image src={src} className="image-full" alt={label} width={1200} height={900} unoptimized referrerPolicy="no-referrer"
+      <Image src={original} className="image-full" alt={label} width={1200} height={900} unoptimized referrerPolicy="no-referrer"
         loading="eager" onError={() => { setOpen(false); if (attempt < 2) retry(); else setFailed(true); }} />
     </Modal>}
   </>;

@@ -37,7 +37,7 @@ export const defaultSponsors = [
 ];
 
 export type CampaignAsset = { src: string; alt: string };
-export type CampaignPhoto = CampaignAsset & { width: number; height: number };
+export type CampaignPhoto = CampaignAsset & { width: number; height: number; mobileSrc?: string };
 
 export const prizes = [{ label: "First Prize" }, { label: "Second Prize" }, { label: "Third Prize" }] as const;
 
@@ -197,7 +197,8 @@ export const previousGallery: readonly CampaignAsset[] = [];
 
 export const images = {
   logo: "/images/rio-hospital-logo.png",
-  heroArtwork: { src: "/images/margazhi-courtyard.webp", width: 1672, height: 941 },
+  displayLogo: "/images/rio-hospital-logo-display.webp",
+  heroArtwork: { src: "/images/margazhi-courtyard.webp", mobileSrc: "/images/margazhi-courtyard-800.webp", width: 1672, height: 941 },
   faqArtwork: {
     src: "/images/faq-kolam-lamp.webp", width: 1200, height: 800,
     alt: "White Kolam with pink petals on dark courtyard stone beside a lit brass lamp",
@@ -219,9 +220,9 @@ export const images = {
 };
 
 export const photoExamples: readonly CampaignPhoto[] = [
-  { src: "/images/kolam-demonstration.webp", width: 1200, height: 900,
+  { src: "/images/kolam-demonstration.webp", mobileSrc: "/images/kolam-demonstration-800.webp", width: 1200, height: 900,
     alt: "A complete white Kolam in a sunlit courtyard" },
-  { src: "/images/kolam-with-participant-demonstration.webp", width: 1200, height: 900,
+  { src: "/images/kolam-with-participant-demonstration.webp", mobileSrc: "/images/kolam-with-participant-demonstration-800.webp", width: 1200, height: 900,
     alt: "A woman in a teal sari standing beside the same completed white Kolam" },
 ];
 

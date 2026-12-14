@@ -6,10 +6,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { S3Client } from "@aws-sdk/client-s3";
+import sharp from "sharp";
 import { createAdminAccount, readAdminAccount } from "../src/admin-auth.ts";
-import { adminLiveImageRole, createAdminImageSigner } from "../src/admin-images.ts";
+import { adminLiveImageRole, createAdminImageSigner, createImagePreview } from "../src/admin-images.ts";
 import { createAdminApp } from "../src/admin-server.ts";
 import { createApp } from "../src/app.ts";
+
+test("private preview bounds image dimensions, deduplicates reads and keeps originals intact", async () => {
+  const source = await sharp({ create: { width: 1600, height: 900, channels: 3, background: "#AE7340" } }).jpeg().toBuffer();
+  let reads = 0;
+  const preview = createImagePreview(async () => { reads++; return source; });
+  const [first, second] = await Promise.all([preview("a"), preview("a")]);
+  assert.equal(first, second);
+  assert.equal(await preview("a"), first);
+  assert.equal(reads, 1);
+  const rendered = await sharp(first).metadata();
+  assert.deepEqual([rendered.format, rendered.width, rendered.height], ["webp", 512, 288]);
+  assert.equal((await sharp(source).metadata()).width, 1600);
+  await preview("b");
+  assert.equal(reads, 2);
+  assert.equal(await createImagePreview(async () => Buffer.from("bad input"))("key"), undefined);
+});
 
 test("the baseline server does not mount any admin routes", async (t) => {
   const server = createApp(undefined, async () => {}).listen(0, "127.0.0.1");

@@ -23,7 +23,7 @@ export function Header() {
     <header className="site-header">
       <div className="shell header-inner">
         <a href="#top" className="header-logo" aria-label={`${competition.organizer}, competition home`}>
-          <Image unoptimized src={images.logo} alt={competition.organizer} width={2891} height={1669} />
+          <Image unoptimized src={images.displayLogo} alt={competition.organizer} width={2891} height={1669} />
         </a>
         <nav id="main-navigation" aria-label="Competition" className={open ? "navigation is-open" : "navigation"}>
           {navigation.map(([label, href]) => <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>)}

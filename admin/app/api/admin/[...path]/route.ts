@@ -85,7 +85,8 @@ async function proxy(request: NextRequest, context: Context) {
       path[0] === "competitions" && path.length === 7 && path[3] === "submissions";
     const selection = request.nextUrl.searchParams.get("viewCompetition");
     if ((signedImage || path[0] === "workflow" && path[2] === "certificate") && selection) forward.set("x-rio-view-competition",selection);
-    const query = path[0] !== "competitions" && path.length === 4 || signedImage ? "" : request.nextUrl.search;
+    const query = signedImage ? (request.nextUrl.searchParams.get("variant") === "preview" ? "?variant=preview" : "")
+      : path[0] !== "competitions" && path.length === 4 ? "" : request.nextUrl.search;
     const response = await fetch(`${upstream.base}/${path.map(encodeURIComponent).join("/")}${query}`, init);
     const outgoing = new Headers(headers);
     const type = response.headers.get("content-type");

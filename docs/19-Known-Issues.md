@@ -92,3 +92,7 @@ The final submission allowance is resolved. The official competition remains ina
 
 ## 2026-12-14 — Participant Updates and certificate fixes
 PostgreSQL could not infer the registration ID type inside jsonb_build_object (42P18), causing the revised Participant Updates endpoint to return 503. Poppler omitted certificate title and participant name because the embedded font program was WOFF. Both fixes passed local verification. Pending the guarded production rollout, the live release may still exhibit these issues.
+
+## 2026-12-14 — Production performance and controlled demo
+
+Actual Sydney upload capacity is unverified. The isolated PostgreSQL/model/disk test hit upload backpressure at five simultaneous users. Production uses direct HTTPS uploads to Sydney, and the 5 MiB limit remains. EC2 cannot describe the RDS instance or recovery point under its existing role. The official profile cannot simultaneously open a private test competition for guest submissions and keep the event out of the public competition feed.
