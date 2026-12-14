@@ -358,3 +358,7 @@ Authorized targeted performance changes, bounded isolated load tests and guarded
 ## 2026-12-14 — Concurrent photo submissions and production test preflight
 
 The new request allows a brief public test event, with a mandatory non-destructive way to remove it from the official feed if interrupted. Pause closes entry but still displays the event. Completion requires the end and pending publications to be resolved; archive requires completion. Preserve the prior event and retain the official closed presentation. Keep the global registration rate guard and per-IP Nginx limits; absorb short bursts before multipart parsing.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+Keep Pause distinct from Deactivate. Paused events remain visible with entry closed. A deactivated event frees the public slot without archiving, deleting data, or changing its schedule. Reactivation reuses rounds and judge assignments. The lifecycle transaction uses the existing competition lock and waits for accepted uploads or rejects while reservations remain.

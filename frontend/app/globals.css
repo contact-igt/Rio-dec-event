@@ -207,6 +207,15 @@ h2 + p { margin-top: 12px; }
 label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px; margin-block: 4px; padding-block: 8px; font-size: .81rem; color: var(--muted); cursor: pointer; }
 .terms input[type="checkbox"] { appearance: auto; width: 17px; height: 17px; min-height: 0; flex: none; margin: 1px 0 0; padding: 0; accent-color: var(--blue); }
 .terms a { color: var(--blue); font-weight: 700; text-decoration: underline; }
+.registration-instagram {
+  display: grid; gap: 8px; padding: 12px;
+  border: 1px solid var(--warm-line); border-radius: 10px; background: var(--blue-soft);
+}
+.registration-instagram-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.registration-instagram-header h3 { display: flex; align-items: center; gap: 6px; font-size: 1rem; }
+.registration-instagram-header svg { flex: none; }
+.registration-instagram-header .button { min-height: 44px; }
+.registration-instagram .terms { margin: 0; }
 .form-actions { display: flex; justify-content: center; margin-block: 8px 2px; }
 .form-status { margin-top: 6px; font-size: .82rem; color: var(--blue-deep); }
 .form-status:empty { margin-top: 0; }

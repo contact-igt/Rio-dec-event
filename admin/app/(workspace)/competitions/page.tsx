@@ -11,10 +11,10 @@ import { DataState, useAdminData } from "../../../components/live";
 import { SponsorsPanel } from "./sponsors";
 import { rioEventSchedule } from "../../../lib/rio-event-schedule";
 
-type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number; canActivate?:boolean; pendingFinalPolicy?:boolean; completion?: { code:string; weeks?:number[] } };
-type Action = "activate" | "pause" | "resume" | "complete" | "archive" | "delete";
+type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number; canActivate?:boolean; canReactivate?:boolean; pendingFinalPolicy?:boolean; completion?: { code:string; weeks?:number[] } };
+type Action = "activate" | "pause" | "resume" | "deactivate" | "reactivate" | "complete" | "archive" | "delete";
 const actionLabels: Record<Action,string> = {
-  activate:"Activate",pause:"Deactivate",resume:"Resume",complete:"Complete",archive:"Archive",delete:"Delete",
+  activate:"Activate",pause:"Pause",resume:"Resume",deactivate:"Deactivate Competition",reactivate:"Reactivate",complete:"Complete",archive:"Archive",delete:"Delete",
 };
 function lifecycleMessage(code?:string, weeks?:number[]) {
   switch (code) {
@@ -254,9 +254,12 @@ export default function CompetitionsPage() {
         </select></label>
         <label className="check-row"><input type="checkbox" name="replaceLegacy" />Confirm replacing the previous competition if its schedule is still running</label>
         <p>Switching preserves the previous competition’s dates, entries and results.</p></>}
-      {lifecycle.action === "delete" && <><p>This hides the competition from management. Its records and certificate entitlements are retained.</p>
+      {(lifecycle.action === "delete" || lifecycle.action === "deactivate") && <>
+        <p>{lifecycle.action === "deactivate" ? "This hides the competition from the public website and closes submissions. Staff can still view its records." :
+          "This hides the competition from management. Its records and certificate entitlements are retained."}</p>
         <label>Type the exact competition name to confirm<input name="confirmName" required autoComplete="off" /></label></>}
-      {lifecycle.action === "pause" && <p>New entries will close until you resume this competition.</p>}
+      {lifecycle.action === "pause" && <p>The event stays visible on the website while new entries are paused.</p>}
+      {lifecycle.action === "reactivate" && <p>This makes the competition visible again. Entries follow its existing schedule.</p>}
       {lifecycleError && <p className="field-error" role="alert">{lifecycleError}</p>}
       <div className="form-actions"><button type="submit" className="button button--primary" disabled={saving}>Confirm {actionLabels[lifecycle.action].toLowerCase()}</button>
         <button type="button" className="button button--secondary" onClick={() => setLifecycle(undefined)} disabled={saving}>Cancel</button></div>
@@ -281,8 +284,11 @@ export default function CompetitionsPage() {
             const edit = ["DRAFT","ACTIVE","PAUSED"].includes(status);
             const manage = ["ACTIVE","PAUSED"].includes(status);
             const actions: Action[] = status==="DRAFT" ? [...(canActivate ? ["activate" as const] : []),"delete"] :
-              status==="ACTIVE" ? ["pause"] : status==="PAUSED" ? ["resume","delete"] :
-              status==="ENDED" ? [...(!completion ? ["complete" as const] : []),"delete"] :
+              status==="ACTIVE" ? ["pause","deactivate"] : status==="PAUSED" ? ["resume","deactivate","delete"] :
+              status==="DEACTIVATED" ? [
+                ...(competition.canReactivate ? ["reactivate" as const] : !completion ? ["complete" as const] : []),"delete",
+              ] :
+              status==="ENDED" ? [...(!completion ? ["complete" as const] : []),"deactivate","delete"] :
               status==="COMPLETED" ? ["archive","delete"] : ["delete"];
             return <li className="competition-card" key={id}>
               <div><h3>{name}</h3>

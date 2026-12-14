@@ -267,3 +267,7 @@ Implemented — Awaiting Review. Public landing assets use a smaller display log
 ## 2026-12-14 — Concurrent photo submissions and production test preflight
 
 Implemented — Awaiting Review. Registration now queues three authenticated uploads before parsing and keeps the existing two active slots. The frontend retries server-confirmed temporary upload congestion once with the same idempotency key. The staged adapter rollout is recovery-gated. The production test event is blocked on fail-safe public unpublishing and sanctioned Indian fixture numbers.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+Implemented — Awaiting Review. The registration form has a dedicated Instagram panel. Staff can confirm Deactivate Competition by exact name, then use Reactivate while its schedule permits. The Admin-only release and additive status constraint migration are staged. The hosted demo requires sanctioned fixture contacts.

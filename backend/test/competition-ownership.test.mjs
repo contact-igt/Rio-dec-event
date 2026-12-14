@@ -841,6 +841,29 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await send(firstRound,members[0],payload)).status,200);
     assert.equal((await (await send(firstRound,members[0])).json()).code,"DAILY_LIMIT_REACHED");
     const firstEntry=(await entry.json()).submissionId;
+    const lifecyclePath = "/official/competitions/"+competition.id+"/lifecycle";
+    const deactivate = { action:"deactivate",revision:2,confirmName:setup.name };
+    await command(lifecyclePath,deactivate,403,"assigned");
+    assert.equal((await command(lifecyclePath,{ ...deactivate,confirmName:"Wrong name" },409)).code,"COMPETITION_NAME_MISMATCH");
+    const reservation = randomUUID();
+    await owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,entry_key,reservation_expires_at,updated_at)
+      SELECT $1,$2,$3,id,$4,1,'RESERVED','2031-07-01',now()+interval '1 minute',now()
+      FROM participants WHERE competition_id=$2 AND public_id=$5`,[reservation,competition.id,"RIO-DEMO-"+reservation,firstRound.id,members[1].registration.publicId]);
+    try {
+      assert.equal((await command(lifecyclePath,deactivate,409)).code,"COMPETITION_UPLOADS_PENDING");
+      assert.equal((await command("/active")).active,true);
+    } finally {
+      await owner.query("DELETE FROM submissions WHERE id=$1 AND status='RESERVED'",[reservation]);
+    }
+    assert.equal((await command(lifecyclePath,deactivate)).status,"DEACTIVATED");
+    assert.equal((await command("/official/competitions")).rows.find(({id})=>id===competition.id)?.canReactivate,true);
+    assert.equal((await command("/active")).active,false);
+    assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
+    assert.equal((await post("/member-status",auth)).status,409);
+    assert.equal((await send(firstRound,members[1])).status,409);
+    assert.equal((await command(lifecyclePath,{ action:"reactivate",revision:3 })).status,"ACTIVE");
+    assert.equal((await openCompetitionEntry(photoDb,clock)).id,firstRound.id);
+    assert.equal((await send(firstRound,members[0],payload)).status,200);
     t.diagnostic(`Direct adapter fixture accepted JPEG ${jpeg.length} bytes and PNG ${png.length} bytes in one entry.`);
     setTime("2031-07-02T00:00:01+05:30");
     assert.equal((await (await post("/member-status",auth)).json()).remaining,1);
@@ -1029,6 +1052,14 @@ test("competition ownership enforces same-competition references and protects hi
       }
       measuring = false;
     });
+    setTime("2031-07-17T09:01:00+05:30");
+    assert.equal((await command(lifecyclePath,{ ...deactivate,revision:4 })).status,"DEACTIVATED");
+    assert.equal((await command(lifecyclePath,{ action:"reactivate",revision:5 },409)).code,"COMPETITION_ENDED");
+    assert.equal((await command("/active")).active,false);
+    assert.equal((await certificate(members[9].registration.publicId,members[9].phone,competition.id)).status,200);
+    await get(competition.id,"/awards","admin",200);
+    assert.equal((await command(lifecyclePath,{ action:"complete",revision:5 })).status,"COMPLETED");
+    assert.equal((await command(lifecyclePath,{ action:"archive",revision:6 })).status,"ARCHIVED");
   });
   const purge = (await readFile(new URL("../deploy/demo-competition-cleanup.sql",import.meta.url),"utf8"))
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'");

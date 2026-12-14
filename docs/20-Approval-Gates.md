@@ -261,3 +261,7 @@ User approved scope-limited performance testing and deployment subject to RDS re
 ## 2026-12-14 — Concurrent photo submissions and production test preflight
 
 User approved the application-level queue and guarded rollout. The new production test may be briefly visible only if the preflight demonstrates timely restoration without deletion or authorization bypass and uses safe fixture contacts. Cleanup and AWS changes remain unapproved.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+The user approved the dedicated Instagram panel, non-destructive deactivation, guarded rollout and a temporarily visible production test after safe deactivation is deployed. Activation requires approved test contacts and photos, a fresh recovery gate and a verified restoration procedure. Cleanup is excluded.

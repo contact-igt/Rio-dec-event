@@ -111,7 +111,9 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
       SELECT 'legacy' AS id,'Previous Sydney demo' AS name,'ARCHIVED' AS status,starts_at AS "startsAt",ends_at AS "endsAt",0 AS revision
       FROM public.competition_workflow WHERE id AND EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT')`)[0] : undefined;
     const competitions = await Promise.all(rows.map(async (row) => ({
-      ...row, completion:operations && row.status==="ENDED" ? await completionIssue(db,row.id) : undefined,
+      ...row, canReactivate:row.status==="DEACTIVATED" && +row.endsAt>now(),
+      completion:operations && (row.status==="ENDED" || row.status==="DEACTIVATED" && +row.endsAt<=now())
+        ? await completionIssue(db,row.id) : undefined,
     })));
     return response.json({ rows:legacy ? [...competitions,legacy] : competitions,operations });
   });
@@ -124,7 +126,7 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
   if (operations) router.post("/competitions/:id/lifecycle",body,async (request,response) => {
     const id = request.params.id;
     const { action,revision,judgeId,replaceLegacy,confirmName } = request.body ?? {};
-    if (!competitionIdPattern.test(id) || !["activate","pause","resume","complete","archive","delete"].includes(action) ||
+    if (!competitionIdPattern.test(id) || !["activate","pause","resume","deactivate","reactivate","complete","archive","delete"].includes(action) ||
         !Number.isSafeInteger(revision) || revision < 1) return response.status(422).json({ code:"INVALID_LIFECYCLE" });
     const outcome = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('rio-client-workflow',0))::text`;
@@ -143,45 +145,56 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
           deleted_at=now(),updated_at=now(),revision=revision+1 WHERE id=${id}::uuid`;
         return { id,status:"DELETED",revision:revision+1 };
       }
-      if (action === "activate") {
-        if (current.status !== "DRAFT") return "COMPETITION_NOT_READY";
+      if (action === "deactivate") {
+        if (!["ACTIVE","PAUSED"].includes(current.status)) return "COMPETITION_NOT_READY";
+        if (confirmName !== current.name) return "COMPETITION_NAME_MISMATCH";
+        const [state] = await tx.$queryRaw<{ pending:boolean }[]>`SELECT EXISTS(
+          SELECT FROM public.submissions WHERE competition_id=${id}::uuid AND status='RESERVED') AS pending`;
+        if (state.pending) return "COMPETITION_UPLOADS_PENDING";
+      }
+      if (action === "activate" || action === "reactivate") {
+        if (current.status !== (action === "activate" ? "DRAFT" : "DEACTIVATED")) return "COMPETITION_NOT_READY";
         if (current.revised && current.finalEntryPolicy === "PENDING") return "FINAL_ENTRY_POLICY_REQUIRED";
-        if (ended || !current.weeks.some((week) => +week.closesAt>now())) return "DRAFT_SCHEDULE_EXPIRED";
+        if (ended) return action === "activate" ? "DRAFT_SCHEDULE_EXPIRED" : "COMPETITION_ENDED";
+        if (action === "activate" && !current.weeks.some((week) => +week.closesAt>now())) return "DRAFT_SCHEDULE_EXPIRED";
         const [state] = await tx.$queryRaw<{ blocked:boolean;legacyOpen:boolean }[]>`SELECT
           EXISTS(SELECT FROM public.competitions WHERE status IN ('ACTIVE','PAUSED')) OR EXISTS(SELECT FROM public.submissions WHERE status='RESERVED') AS blocked,
           NOT ${official} AND NOT EXISTS(SELECT FROM public.competitions WHERE status<>'DRAFT')
             AND EXISTS(SELECT FROM public.competition_workflow WHERE id AND ends_at>${new Date(now())}) AS "legacyOpen"`;
         if (state.blocked || state.legacyOpen && replaceLegacy !== true) return "ACTIVE_COMPETITION_EXISTS";
-        if (typeof judgeId !== "string" || !competitionIdPattern.test(judgeId) ||
-          !await tx.judge.findFirst({ where:{ id:judgeId,active:true },select:{ id:true } })) return "JUDGE_REQUIRED";
-        const rounds = current.revised ? [...current.weeks, {
-          week: current.weeks.length + 1, opensAt: current.finalOpensAt, closesAt: current.finalClosesAt,
-          limit: current.finalShortlistLimit!, publishAfter: current.finalShortlistAt!, final: true,
-        }] : current.weeks;
-        for (const week of rounds) {
-          if ("final" in week) {
-            await tx.$executeRaw`INSERT INTO public.competition_round_settings
-              (competition_id,number,opens_at,closes_at,publish_after,shortlist_limit,exclusive_final)
-              VALUES(${id}::uuid,${week.week},${week.opensAt},${week.closesAt},${week.publishAfter},${week.limit},true)`;
+        if (action === "activate") {
+          if (typeof judgeId !== "string" || !competitionIdPattern.test(judgeId) ||
+            !await tx.judge.findFirst({ where:{ id:judgeId,active:true },select:{ id:true } })) return "JUDGE_REQUIRED";
+          const rounds = current.revised ? [...current.weeks, {
+            week: current.weeks.length + 1, opensAt: current.finalOpensAt, closesAt: current.finalClosesAt,
+            limit: current.finalShortlistLimit!, publishAfter: current.finalShortlistAt!, final: true,
+          }] : current.weeks;
+          for (const week of rounds) {
+            if ("final" in week) {
+              await tx.$executeRaw`INSERT INTO public.competition_round_settings
+                (competition_id,number,opens_at,closes_at,publish_after,shortlist_limit,exclusive_final)
+                VALUES(${id}::uuid,${week.week},${week.opensAt},${week.closesAt},${week.publishAfter},${week.limit},true)`;
+            }
+            const round = randomUUID();
+            await tx.$executeRaw`INSERT INTO public.rounds(id,competition_id,number,opens_at,closes_at,updated_at,exclusive_final)
+              VALUES(${round}::uuid,${id}::uuid,${week.week},${week.opensAt},${week.closesAt},now(),${"final" in week})`;
+            await tx.$executeRaw`INSERT INTO public.competition_workflow_rounds(round_id,shortlist_limit,publish_after)
+              VALUES(${round}::uuid,${week.limit},${week.publishAfter})`;
+            await tx.judgingWeek.create({ data:{ roundId:round },select:{ roundId:true } });
+            await tx.judgingAssignment.create({ data:{ roundId:round,judgeId },select:{ roundId:true } });
           }
-          const round = randomUUID();
-          await tx.$executeRaw`INSERT INTO public.rounds(id,competition_id,number,opens_at,closes_at,updated_at,exclusive_final)
-            VALUES(${round}::uuid,${id}::uuid,${week.week},${week.opensAt},${week.closesAt},now(),${"final" in week})`;
-          await tx.$executeRaw`INSERT INTO public.competition_workflow_rounds(round_id,shortlist_limit,publish_after)
-            VALUES(${round}::uuid,${week.limit},${week.publishAfter})`;
-          await tx.judgingWeek.create({ data:{ roundId:round },select:{ roundId:true } });
-          await tx.judgingAssignment.create({ data:{ roundId:round,judgeId },select:{ roundId:true } });
         }
       } else if (action === "pause" || action === "resume") {
         if (ended) return "COMPETITION_ENDED";
         if (current.status !== (action==="pause" ? "ACTIVE" : "PAUSED")) return "COMPETITION_NOT_READY";
       } else if (action === "complete") {
-        if (!["ACTIVE","PAUSED"].includes(current.status)) return "COMPETITION_NOT_READY";
+        if (!["ACTIVE","PAUSED","DEACTIVATED"].includes(current.status)) return "COMPETITION_NOT_READY";
         if (!ended) return "COMPETITION_STILL_RUNNING";
         const issue = await completionIssue(tx,id);
         if (issue) return issue;
-      } else if (current.status !== "COMPLETED") return "COMPETITION_NOT_READY";
-      const status = action === "activate" || action === "resume" ? "ACTIVE" : action==="pause" ? "PAUSED" : action === "complete" ? "COMPLETED" : "ARCHIVED";
+      } else if (action === "archive" && current.status !== "COMPLETED") return "COMPETITION_NOT_READY";
+      const status = action === "activate" || action === "resume" || action === "reactivate" ? "ACTIVE"
+        : action === "pause" ? "PAUSED" : action === "deactivate" ? "DEACTIVATED" : action === "complete" ? "COMPLETED" : "ARCHIVED";
       await tx.$executeRaw`UPDATE public.competitions SET status=${status},revision=revision+1,updated_at=now() WHERE id=${id}::uuid`;
       return { id,status,revision:revision+1 };
     }, { timeout:15000 });

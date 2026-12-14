@@ -874,8 +874,20 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             </p>}
           </div>
         )}
-        {showCompetitionFields && (needsProfile || missing?.instagram) && <div className="field full">
-          <a className="text-button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
+        {showCompetitionFields && (needsProfile || missing?.instagram) && <section className="field full registration-instagram" aria-labelledby={`${id}-instagram-heading`}>
+          <div className="registration-instagram-header">
+            <div>
+              <h3 id={`${id}-instagram-heading`}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.3" cy="6.8" r="1" fill="currentColor" stroke="none" />
+                </svg>
+                Follow Us on Instagram
+              </h3>
+              <span>@riochildrenhospitals</span>
+            </div>
+            <a className="button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
+          </div>
+          <p><Bilingual tamil="போட்டியில் பங்கேற்க ரியோ மருத்துவமனையின் இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடரவும்.">Follow RIO Hospital on Instagram to participate in the competition.</Bilingual></p>
           <label className="terms">
             <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
               checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
@@ -884,7 +896,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             <span><Bilingual tamil="ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர்வதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
           </label>
           <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
-        </div>}
+        </section>}
         {showCompetitionFields && (needsProfile || missing?.consent) && <label className="terms">
           <input type="checkbox" name="photoUsageConsent" checked={draft.photoUsageConsent ?? false}
             onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />

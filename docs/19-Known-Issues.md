@@ -100,3 +100,7 @@ Actual Sydney upload capacity is unverified. The isolated PostgreSQL/model/disk 
 ## 2026-12-14 — Concurrent photo submissions and production test preflight
 
 The shared registration limit remains 30 requests/minute and the existing direct-upload Nginx rule remains 6 requests/minute per source IP with burst 6. Sydney registration capacity and CPU credit balance are still unverified. An incomplete official-profile event cannot be hidden by Pause or ordinary archival. The existing US fixture phone range is rejected by the official Indian-number validation. No official demo activation was attempted.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+The new hosted test needs approved Indian fixture numbers and permitted photos. The isolated fixture phone range is ineligible on the official profile. The earlier completed hosted event remains available. The official schedule remains inactive.
