@@ -81,3 +81,7 @@ The supplied assets cover four sponsor groups. The final 1200 x 630 share creati
 ## 2026-12-14 - Phase 2 revised competition workflow
 
 Hosted capacity and readiness are pending approval and verification. Confirm final entry allowance and exact IST times before configuring the official event. The sharing thumbnail and revised prize list remain pending. The custom domain previously returned 404 and was not retested or changed during this local phase. Use the existing Vercel address.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+Sydney SSH at 13.239.85.156:22 timed out twice before authentication, including a strict known-host attempt with the existing owner key. Verify existing instance reachability and restore access from the authorized current IP. The RDS recovery point and protected-write baseline, hosted 10 MiB capacity and live staff sign-in were unavailable for verification. Pending client work remains the final prize list, official sharing thumbnail and final submission allowance. Custom-domain work is assigned separately. Cleanup, official activation and staff training remain separate.

@@ -152,8 +152,11 @@ function Footer({ name }: { name:string }) {
 const calendarDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 const publicDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
 
-function dateRange(opens: string, closes: string) {
-  return publicDate.formatRange(new Date(opens), new Date(closes)).replace(/\s*–\s*/g, " – ");
+function dateRange(opens: string, closes: string, exclusiveClose = false) {
+  const end = new Date(closes);
+  // The public calendar describes eligible days. A midnight cutoff belongs to the next day.
+  if (exclusiveClose && closes.includes("T") && (+end + 330 * 60_000) % 86_400_000 === 0) end.setTime(+end - 1);
+  return publicDate.formatRange(new Date(opens), end).replace(/\s*–\s*/g, " – ");
 }
 
 export default function Home() {
@@ -292,13 +295,13 @@ export default function Home() {
                     {generalRounds.map(({ week, opens, closes, shortlist }) => <li key={week}>
                       <LandingIcon name="calendar" />
                       <span>Round {week} — General Competition</span>
-                      {opens && closes && <small>{dateRange(opens, closes)}</small>}
+                      {opens && closes && <small>{dateRange(opens, closes, revised)}</small>}
                       {shortlist && <small>Shortlist: {publicDate.format(new Date(shortlist))}</small>}
                     </li>)}
                     {finalOpens && finalCloses && <li className="event-final">
                       <LandingIcon name="calendar" />
                       <span>Final Round — Shortlisted Participants Only</span>
-                      <small>{dateRange(finalOpens, finalCloses)}</small>
+                      <small>{dateRange(finalOpens, finalCloses, revised)}</small>
                     </li>}
                   </ol>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>

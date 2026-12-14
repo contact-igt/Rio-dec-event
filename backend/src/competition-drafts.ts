@@ -7,7 +7,7 @@ import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 
 type Competition = {
   id: string; name: string; status: string; startsAt: Date; endsAt: Date; finalOpensAt: Date;
-  revised: boolean; finalEntryPolicy: "DAILY" | "ONCE"; finalShortlistLimit: number | null; finalShortlistAt: Date | null; finalShortlistSelectAt: Date | null; finalReviewOpensAt: Date | null;
+  revised: boolean; finalEntryPolicy: "DAILY" | "ONCE" | "PENDING"; finalShortlistLimit: number | null; finalShortlistAt: Date | null; finalShortlistSelectAt: Date | null; finalReviewOpensAt: Date | null;
   finalClosesAt: Date; resultsAt: Date; winnerCount: number; revision: number; giftHamper: string | null;
 };
 type Week = { week: number; opensAt: Date; closesAt: Date; publishAfter: Date; limit: number };
@@ -97,11 +97,12 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
     next();
   });
   router.get("/competitions", async (_request, response) => {
-    const rows = await db.$queryRaw<(Pick<Competition, "id" | "name" | "status" | "startsAt" | "endsAt" | "revision"> & { roundCount:number; canActivate:boolean })[]>`
+    const rows = await db.$queryRaw<(Pick<Competition, "id" | "name" | "status" | "startsAt" | "endsAt" | "revision"> & { roundCount:number; canActivate:boolean; pendingFinalPolicy:boolean })[]>`
       SELECT id,name,CASE WHEN status IN ('ACTIVE','PAUSED') AND ends_at<=${new Date(now())} THEN 'ENDED' ELSE status END AS status,
         starts_at AS "startsAt", ends_at AS "endsAt",revision,
         (SELECT count(*)::int FROM public.competition_round_settings r WHERE r.competition_id=c.id AND NOT r.exclusive_final) AS "roundCount",
-        (status='DRAFT' AND ends_at>${new Date(now())} AND EXISTS(
+        (revised_workflow AND final_entry_policy='PENDING') AS "pendingFinalPolicy",
+        (status='DRAFT' AND (NOT revised_workflow OR final_entry_policy<>'PENDING') AND ends_at>${new Date(now())} AND EXISTS(
           SELECT FROM public.competition_round_settings r WHERE r.competition_id=c.id AND r.closes_at>${new Date(now())}
         )) AS "canActivate"
       FROM public.competitions c WHERE deleted_at IS NULL
@@ -144,6 +145,7 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
       }
       if (action === "activate") {
         if (current.status !== "DRAFT") return "COMPETITION_NOT_READY";
+        if (current.revised && current.finalEntryPolicy === "PENDING") return "FINAL_ENTRY_POLICY_REQUIRED";
         if (ended || !current.weeks.some((week) => +week.closesAt>now())) return "DRAFT_SCHEDULE_EXPIRED";
         const [state] = await tx.$queryRaw<{ blocked:boolean;legacyOpen:boolean }[]>`SELECT
           EXISTS(SELECT FROM public.competitions WHERE status IN ('ACTIVE','PAUSED')) OR EXISTS(SELECT FROM public.submissions WHERE status='RESERVED') AS blocked,

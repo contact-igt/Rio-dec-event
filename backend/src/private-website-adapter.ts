@@ -13,7 +13,7 @@ const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const approvedIpGateway = "https://13.239.85.156";
-import { maximumPhotoBytes, maximumMultipartBytes } from "./photo-upload-limits.js";
+import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
@@ -37,6 +37,7 @@ export type PrivateWebsiteAdapterConfig = {
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
   clientWorkflow?: boolean;
+  largePhotos?: boolean;
   hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean; official?: boolean };
 };
 
@@ -167,11 +168,13 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     participantWorkflow: workflow,
     indianMobiles,
     clientWorkflow,
+    largePhotos: environment.RIO_LARGE_PHOTO_GATEWAY_READY === "true",
     hosted,
   };
 }
 
-function parseMultipartSubmission(body: Buffer, contentType: string): Promise<ParsedSubmissionForm> {
+function parseMultipartSubmission(body: Buffer, contentType: string, maximumPhotoBytes: number): Promise<ParsedSubmissionForm> {
+  const cap = maximumPhotoBytes / (1024 * 1024);
   return new Promise((resolveForm, rejectForm) => {
     const fail = (status: number, code: string, message: string) => rejectForm(new AdapterError(status, code, message));
     let publicId: string | undefined;
@@ -214,7 +217,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
         const chunks: Buffer[] = [];
         let size = 0;
         file.on("limit", () => {
-          rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be 10 MB or smaller.");
+          rejectOnce(413, "PHOTO_TOO_LARGE", `Each photograph must be ${cap} MB or smaller.`);
         });
         file.on("data", (chunk: Buffer) => {
           size += chunk.length;
@@ -223,7 +226,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
         file.on("end", () => {
           if (settled) return;
           if (size === 0 || size > maximumPhotoBytes) {
-            rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be non-empty and 10 MB or smaller.");
+            rejectOnce(413, "PHOTO_TOO_LARGE", `Each photograph must be non-empty and ${cap} MB or smaller.`);
             return;
           }
           const photo = {
@@ -269,7 +272,7 @@ async function readJsonSafe(response: Response) {
   }
 }
 
-function mapSubmissionError(status: number, code: unknown): { status: number; code: string; message: string } {
+function mapSubmissionError(status: number, code: unknown, cap: number): { status: number; code: string; message: string } {
   if (code === "FINAL_NOT_ELIGIBLE") return { status: 403, code, message: "Only published shortlisted participants may enter the final round." };
   if (status === 401 || status === 403) {
     return {
@@ -329,7 +332,7 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
     return {
       status: 413,
       code: "PHOTO_TOO_LARGE",
-      message: "Each photograph must be 10 MB or smaller, and both together no more than 20 MB.",
+      message: `Each photograph must be ${cap} MB or smaller.`,
     };
   }
   if (status === 415 || code === "PHOTO_TYPE_UNSUPPORTED") {
@@ -387,6 +390,9 @@ export function createPrivateWebsiteAdapterApp(
 
   let expectedOrigin = config.adapterOrigin;
   const hosted = config.hosted;
+  const photoBytes = hosted && !config.largePhotos ? standardPhotoBytes : maximumPhotoBytes;
+  const cap = photoBytes / (1024 * 1024);
+  const submissionError = (status: number, code: unknown) => mapSubmissionError(status, code, cap);
   function equalSecret(actual: string, expected: string) {
     const input = Buffer.from(actual);
     const secret = Buffer.from(expected);
@@ -540,8 +546,8 @@ export function createPrivateWebsiteAdapterApp(
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
     const deadline = response.locals.demoDeadline as number;
-    const advertiseLargePhotos = hosted ? process.env.RIO_LARGE_PHOTO_GATEWAY_READY === "true" : config.participantWorkflow;
-    response.json({ enabled: true, ...(advertiseLargePhotos ? { maxPhotoBytes: maximumPhotoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+    const advertiseLargePhotos = hosted ? config.largePhotos : config.participantWorkflow;
+    response.json({ enabled: true, ...(advertiseLargePhotos ? { maxPhotoBytes: photoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
       ...(hosted?.official ? { official:true } : demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
@@ -570,7 +576,7 @@ export function createPrivateWebsiteAdapterApp(
         const upstream = await memberStatus(phone, reference, request.body?.profile,request.body?.competitionId,request.body?.roundId);
         const payload = await readJsonSafe(upstream);
         if (upstream.ok && payload) return response.json(payload);
-        if (upstream.status === 409 || upstream.status === 403) return response.status(upstream.status).json(mapSubmissionError(upstream.status, payload?.code));
+        if (upstream.status === 409 || upstream.status === 403) return response.status(upstream.status).json(submissionError(upstream.status, payload?.code));
         if (upstream.status === 401) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
         if (upstream.status === 422 && payload?.code === "PROFILE_REQUIRED") return response.status(422).json(payload);
       } catch { /* The upstream may be stopped while the private site is open. */ }
@@ -642,7 +648,7 @@ export function createPrivateWebsiteAdapterApp(
           const status = await memberStatus(normalizedPhone);
           if (!status.ok) {
             const failure = await readJsonSafe(status);
-            const mapped = mapSubmissionError(status.status, failure?.code);
+            const mapped = submissionError(status.status, failure?.code);
             return response.status(mapped.status).json(mapped);
           }
         }
@@ -689,7 +695,7 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
       if (upstream.status === 409) {
-        if (payload?.code === "ROUND_CLOSED") return response.status(409).json(mapSubmissionError(409,payload.code));
+        if (payload?.code === "ROUND_CLOSED") return response.status(409).json(submissionError(409,payload.code));
         response.status(409).json({
           code: (demoDeadline !== undefined || hosted?.official) ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
           message: (demoDeadline !== undefined || hosted?.official) ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
@@ -734,7 +740,7 @@ export function createPrivateWebsiteAdapterApp(
   }, allowHostedUpload, (request, response, next) => {
     if (!request.is(["image/jpeg", "image/png"])) return response.sendStatus(415);
     next();
-  }, boundedPhotoUpload(maximumPhotoBytes, async (request, response) => {
+  }, boundedPhotoUpload(photoBytes, async (request, response) => {
     if (!Buffer.isBuffer(request.body)) return response.sendStatus(422);
     const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/check-person`, {
       method: "POST", headers: { "Content-Type": request.get("Content-Type")!,
@@ -742,7 +748,7 @@ export function createPrivateWebsiteAdapterApp(
       body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(12_000),
     }).catch(() => undefined);
     if (upstream?.status === 204) return response.sendStatus(204);
-    const result = mapSubmissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
+    const result = submissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
     return response.status(result.status).json(result);
   }, ["image/jpeg", "image/png"]));
 
@@ -768,19 +774,19 @@ export function createPrivateWebsiteAdapterApp(
           }
           response.locals.photoParticipant = { phone, reference };
         } catch {
-          response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
+          response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
           return;
         }
       }
       next();
     },
-    boundedPhotoUpload(maximumMultipartBytes, async (request, response) => {
+    boundedPhotoUpload(multipartPhotoLimit(photoBytes), async (request, response) => {
       if (!Buffer.isBuffer(request.body)) {
         response.status(400).json({ code: "TWO_PHOTOS_REQUIRED", message: "Upload both required photographs." });
         return;
       }
       const idempotencyKey = request.get("Idempotency-Key")!;
-      const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "");
+      const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "", photoBytes);
       if (config.participantWorkflow) {
         const { phone, reference } = response.locals.photoParticipant as { phone: string; reference: string };
         if (reference !== parsed.publicId) {
@@ -790,7 +796,7 @@ export function createPrivateWebsiteAdapterApp(
           const status = await memberStatus(phone, reference).catch(() => null);
           const member = status && await readJsonSafe(status);
           if (!status?.ok && status?.status !== 401) {
-            const failure = mapSubmissionError(status?.status === 409 ? 409 : 503, member?.code);
+            const failure = submissionError(status?.status === 409 ? 409 : 503, member?.code);
             return response.status(failure.status).json(failure);
           }
           if (!status?.ok || member?.publicId !== parsed.publicId) {
@@ -812,14 +818,14 @@ export function createPrivateWebsiteAdapterApp(
           redirect: "error", signal: AbortSignal.timeout(8_000),
         });
       } catch {
-        response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
+        response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
         return;
       }
 
       const grantPayload = await readJsonSafe(grantResponse);
       const uploadGrant = typeof grantPayload?.uploadGrant === "string" ? grantPayload.uploadGrant : undefined;
       if (grantResponse.status !== 200 || !uploadGrant) {
-        const mapped = mapSubmissionError(grantResponse.status, grantPayload?.code);
+        const mapped = submissionError(grantResponse.status, grantPayload?.code);
         response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
         return;
       }
@@ -846,7 +852,7 @@ export function createPrivateWebsiteAdapterApp(
           redirect: "error", signal: AbortSignal.timeout(25_000),
         });
       } catch {
-        response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
+        response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
         return;
       }
 
@@ -861,7 +867,7 @@ export function createPrivateWebsiteAdapterApp(
         });
         return;
       }
-      const mapped = mapSubmissionError(uploadResponse.status, uploadPayload?.code);
+      const mapped = submissionError(uploadResponse.status, uploadPayload?.code);
       if (mapped.status === 429) response.set("Retry-After", "2");
       response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
     }),
@@ -883,7 +889,7 @@ export function createPrivateWebsiteAdapterApp(
     if (status === 413) {
       response.status(413).json({
         code: "PHOTO_TOO_LARGE",
-        message: "The request is too large. Each photograph must be 10 MB or smaller.",
+        message: `The request is too large. Each photograph must be ${cap} MB or smaller.`,
       });
       return;
     }

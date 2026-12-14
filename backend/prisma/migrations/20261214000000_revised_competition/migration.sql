@@ -1,7 +1,7 @@
 BEGIN;
 ALTER TABLE public.competitions
   ADD COLUMN revised_workflow boolean NOT NULL DEFAULT false,
-  ADD COLUMN final_entry_policy text NOT NULL DEFAULT 'DAILY' CHECK (final_entry_policy IN ('DAILY', 'ONCE')),
+  ADD COLUMN final_entry_policy text NOT NULL DEFAULT 'DAILY' CHECK (final_entry_policy IN ('DAILY', 'ONCE', 'PENDING')),
   ADD COLUMN final_shortlist_limit integer CHECK (final_shortlist_limit BETWEEN 1 AND 10000),
   ADD COLUMN final_shortlist_at timestamptz,
   ADD COLUMN final_shortlist_select_at timestamptz,
@@ -10,6 +10,7 @@ ALTER TABLE public.competitions
   ADD CONSTRAINT competitions_schedule_check CHECK (
     starts_at < final_opens_at AND final_opens_at < final_closes_at AND final_closes_at <= results_at
     AND (CASE WHEN revised_workflow THEN final_closes_at <= ends_at ELSE results_at < ends_at END)),
+  ADD CONSTRAINT revised_final_policy_confirmed CHECK (NOT revised_workflow OR status = 'DRAFT' OR final_entry_policy <> 'PENDING'),
   ADD CONSTRAINT revised_competition_schedule_check CHECK (
     NOT revised_workflow OR (final_shortlist_limit IS NOT NULL AND final_shortlist_limit >= winner_count
       AND final_review_opens_at >= final_opens_at AND final_review_opens_at <= final_shortlist_at

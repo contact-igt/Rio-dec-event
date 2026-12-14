@@ -235,3 +235,7 @@ The user authorized a Phase 1 local checkpoint only. Do not push or deploy daily
 ## 2026-12-14 - Phase 2 revised competition workflow
 
 The client approved the revised daily policy, exclusive final workflow, four equal-weight criteria and 10 MB per-photo preparation for local implementation and a local checkpoint. Hosted migration, AWS changes, Git push and deployments remain pending separate approval. No competition was created or activated on the hosted system.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+The user approved the confirmed schedule preset, focused security/regression verification and a coordinated Sydney and Vercel production release, conditional on all deployment gates. Scope includes only the reviewed additive migration and necessary scoped PostgreSQL grants. AWS IAM, billing, infrastructure sizing, DNS, destructive testing, official activation and participant-data cleanup are excluded. Production release paused before any hosted mutation because the existing authorized SSH path is unreachable.

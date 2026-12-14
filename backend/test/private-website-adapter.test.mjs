@@ -1015,13 +1015,14 @@ test("real person validation rejects bypassed and identical uploads before stora
     return { created: true, publicId: "fixture" };
   } };
   const api = await listen(t, createPrivateRegistrationApp(undefined,
-    { token, fixtures: new Set(), expiresAt }, Date.now, privatePhotoRoutes(service, { token, expiresAt, origin, now: Date.now, roundId })));
+    { token, fixtures: new Set(), expiresAt }, Date.now, privatePhotoRoutes(service, { token, expiresAt, origin, now: Date.now, roundId, maximumFileBytes:5*1024*1024 })));
   const headers = { Origin: origin, Authorization: `Bearer ${token}` };
   const check = (body, supplied = headers) => fetch(api.origin + "/api/private-photo-submissions/check-person", {
     method: "POST", headers: { ...supplied, "Content-Type": "image/jpeg" }, body,
   });
   assert.equal((await check(person, { Origin: origin })).status, 401);
   assert.equal((await check(person)).status, 204);
+  assert.equal((await check(Buffer.alloc(5*1024*1024+1))).status,413);
   assert.equal((await (await check(kolam)).json()).code, "PERSON_NOT_DETECTED");
   const grant = await fetch(api.origin + "/api/private-photo-submissions/grants", {
     method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ publicId: "RIO001" }),
@@ -1036,6 +1037,7 @@ test("real person validation rejects bypassed and identical uploads before stora
   };
   assert.equal((await (await submit(person, kolam)).json()).code, "PERSON_NOT_DETECTED");
   assert.equal((await (await submit(kolam, kolam)).json()).code, "IDENTICAL_PHOTOS");
+  assert.equal((await submit(Buffer.alloc(5*1024*1024+1),person)).status,413);
   assert.equal(submissions, 0);
   assert.equal((await submit(kolam, person)).status, 201);
   assert.equal(submissions, 1);
@@ -1068,5 +1070,12 @@ test("official adapter requires the authenticated official photo profile and nev
   const status = await response.json();
   assert.equal(status.official,true);
   assert.equal(status.demoDeadline,undefined);
+  assert.equal(status.maxPhotoBytes,undefined);
   assert.match(status.uploadTicket,/^\d{13}\.[A-Za-z0-9_-]{43}$/);
+  const oversized = await fetch(origin+"/api/private-test/submissions?check=person",{
+    method:"POST",headers:{ Origin:"https://registration.example.test","X-RIO-Demo-Ticket":status.uploadTicket,
+      "Content-Type":"image/jpeg" },body:Buffer.alloc(5*1024*1024+1),
+  });
+  assert.equal(oversized.status,413);
+  assert.match((await oversized.json()).message,/5 MB/);
 });

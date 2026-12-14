@@ -241,3 +241,7 @@ Implemented - Awaiting Review. The local public landing page has the bilingual t
 ## 2026-12-14 - Phase 2 revised competition workflow
 
 Implemented — Awaiting Review. Phase 2 adds an opt-in workflow with one daily IST entry, a distinct eligible-only final round, four equal-weight criteria, explicit final shortlist and winner publication, and verified winners-only certificates. Admin and Judge views distinguish general and final activity. Existing workflows retain their limits, scoring and history. The local checkpoint includes Phase 1 through its parent commit. No hosted changes. Backend: 51 passed on disposable PostgreSQL 17. The direct adapter accepted a 10,055,767-byte JPEG and a 10,278,393-byte PNG in one entry and rejected a photo over 10 MiB.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+Implemented — Awaiting Review locally. Production rollout is Blocked. The Admin preset supplies the confirmed IST submission windows, 10 places per shortlist and three final prizes. It leaves the final allowance pending and prevents activation. The public calendar shows the last eligible date for midnight cutoffs. The hosted candidate retains 5 MiB per photo at the adapter and photo API. No official draft or active competition was created. Existing hosted branch remains 8b9f43d.

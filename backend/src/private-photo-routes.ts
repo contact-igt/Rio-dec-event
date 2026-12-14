@@ -11,7 +11,7 @@ import { detectPerson } from "./person-photo.js";
 import { competitionIdPattern } from "./competition-identity.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-import { maximumPhotoBytes as maximumFileBytes, maximumMultipartBytes } from "./photo-upload-limits.js";
+import { maximumPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 const maximumPixels = 16_000_000;
 const grantLifetimeMs = 10 * 60_000;
 const names = { kolam: "MAIN", verification: "VERIFICATION" } as const;
@@ -27,7 +27,7 @@ function filenameFingerprint(filename: string | undefined) {
   return stem && stem.length >= 5 ? createHash("sha256").update(stem).digest("hex") : undefined;
 }
 
-function readPhotoParts(body: Buffer, contentType: string): Promise<RawPhoto[]> {
+function readPhotoParts(body: Buffer, contentType: string, maximumFileBytes: number): Promise<RawPhoto[]> {
   return new Promise((resolve, reject) => {
     const invalid = () => reject(new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED"));
     const seen = new Set<string>();
@@ -60,7 +60,7 @@ function readPhotoParts(body: Buffer, contentType: string): Promise<RawPhoto[]> 
   });
 }
 
-async function decodePhoto(photo: RawPhoto): Promise<SubmissionPhoto> {
+async function decodePhoto(photo: RawPhoto, maximumFileBytes: number): Promise<SubmissionPhoto> {
   if (photo.body.length > maximumFileBytes) throw new PrivatePhotoError(413, "PHOTO_TOO_LARGE");
   const format = photo.body.subarray(0, jpegSignature.length).equals(jpegSignature) ? "jpeg"
     : photo.body.subarray(0, pngSignature.length).equals(pngSignature) ? "png" : undefined;
@@ -133,12 +133,13 @@ function privateUploadGrant(token: string, expiresAt: number, now: () => number)
 
 export function privatePhotoRoutes(
   submissions: ReturnType<typeof createPrivatePhotoSubmissions> | undefined,
-  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false, personDetector = detectPerson, profileDb }: {
+  { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false, personDetector = detectPerson, profileDb, maximumFileBytes = maximumPhotoBytes }: {
     token: string; roundId?: string; expiresAt: number; origin: string; now: () => number;
     openRound?: () => Promise<{ id: string; number: number; closesAtMs?: number; competitionId?: string; revised?: boolean; final?: boolean; finalEntryPolicy?: "DAILY" | "ONCE"; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
     indianMobiles?: boolean;
     privateMemberLookup?: boolean;
     personDetector?: typeof detectPerson;
+    maximumFileBytes?: number;
     profileDb?: import("./generated/prisma/client.js").PrismaClient;
   },
 ) {
@@ -226,7 +227,7 @@ export function privatePhotoRoutes(
     next();
   }, boundedPhotoUpload(maximumFileBytes, async (request, response) => {
     if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(422, "PHOTO_INVALID");
-    const photo = await decodePhoto({ kind: "VERIFICATION", mimeType: request.get("Content-Type")!, body: request.body });
+    const photo = await decodePhoto({ kind: "VERIFICATION", mimeType: request.get("Content-Type")!, body: request.body }, maximumFileBytes);
     await requirePerson(photo.body, personDetector);
     response.sendStatus(204);
   }, ["image/jpeg", "image/png"]));
@@ -237,12 +238,12 @@ export function privatePhotoRoutes(
     }
     if (!request.is("multipart/form-data")) throw new PrivatePhotoError(415, "MULTIPART_REQUIRED");
     next();
-  }, boundedPhotoUpload(maximumMultipartBytes, async (request, response) => {
+  }, boundedPhotoUpload(multipartPhotoLimit(maximumFileBytes), async (request, response) => {
     grant.verify(request.get("X-RIO-Upload-Grant"));
     if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
-    const parts = await readPhotoParts(request.body, request.get("Content-Type") ?? "");
+    const parts = await readPhotoParts(request.body, request.get("Content-Type") ?? "", maximumFileBytes);
     const photos = [];
-    for (const part of parts) photos.push(await decodePhoto(part));
+    for (const part of parts) photos.push(await decodePhoto(part, maximumFileBytes));
     const main = photos.find(photo => photo.kind === "MAIN")!;
     const person = photos.find(photo => photo.kind === "VERIFICATION")!;
     if (main.sha256 === person.sha256) throw new PrivatePhotoError(422, "IDENTICAL_PHOTOS");

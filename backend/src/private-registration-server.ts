@@ -4,6 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
+import { maximumPhotoBytes, standardPhotoBytes } from "./photo-upload-limits.js";
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
 import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
@@ -254,6 +255,8 @@ function start() {
     indianMobiles: config.indianMobiles,
     privateMemberLookup: config.official || config.demoDeadline !== undefined,
     profileDb: clientWorkflow ? prisma : undefined,
+    maximumFileBytes: (config.official || config.demoDeadline !== undefined) && process.env.RIO_LARGE_PHOTO_GATEWAY_READY !== "true"
+      ? standardPhotoBytes : maximumPhotoBytes,
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
     ? participantResults(prisma, config.indianMobiles, undefined, !config.official, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true",reusable,config.official) : undefined;

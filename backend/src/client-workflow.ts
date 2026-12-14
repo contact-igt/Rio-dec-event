@@ -243,14 +243,14 @@ export function workflowSchedule(input: unknown, existingDeadline?: number) {
   if (finalShortlistSelectAt && (finalShortlistSelectAt < finalClosesAt || finalShortlistSelectAt > finalShortlistAt!)) {
     invalid("finalShortlistSelectAt", "Selection opens after final submissions close and by final shortlist publication.");
   }
-  if (finalReviewOpensAt && (finalReviewOpensAt < finalOpensAt || finalReviewOpensAt >= finalShortlistSelectAt!)) {
+  if (finalReviewOpensAt && (finalReviewOpensAt < finalOpensAt || finalReviewOpensAt > finalShortlistSelectAt!)) {
     invalid("finalReviewOpensAt", "Final judging must open during the final round or before final shortlist publication.");
   }
   if (finalShortlistAt && (finalShortlistAt < finalClosesAt || finalShortlistAt > resultsAt)) {
     invalid("finalShortlistAt", "The final shortlist must open after submissions close and by the winner announcement.");
   }
-  const finalEntryPolicy = value.finalEntryPolicy ?? "DAILY";
-  if (finalEntryPolicy !== "DAILY" && finalEntryPolicy !== "ONCE") invalid("finalEntryPolicy", "Choose a final-round entry allowance.");
+  const finalEntryPolicy = revised ? value.finalEntryPolicy ?? "PENDING" : "DAILY";
+  if (finalEntryPolicy !== "DAILY" && finalEntryPolicy !== "ONCE" && finalEntryPolicy !== "PENDING") invalid("finalEntryPolicy", "Choose a final-round entry allowance.");
   if (!Array.isArray(value.weeks) || !value.weeks.length || value.weeks.length > 52) return invalid("weeks","Include all configured rounds.");
   const weeks = [];
   let previousClose = startsAt;

@@ -44,3 +44,7 @@ The approved successor workflow is one entry per day and registration once per c
 ## 2026-12-14 - Phase 2 revised competition workflow
 
 For revised competitions, participants register once, then submit one Kolam with two photos per IST calendar day under the same identity. Published general shortlist participants may submit in the separate exclusive final round. Round times, finalist counts and prizes come from Admin configuration. Scheduled times allow authorized action and do not publish results automatically. Final submission frequency remains configurable pending the client decision.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+The public eligible dates for this event are December 16–26, December 27–January 2, January 3–9, and January 11–15 for the exclusive final. All boundaries are midnight IST. The general shortlists are scheduled for December 27, January 3 and January 10. Final Top 10 selection is scheduled for January 16 and final winners for January 17. Explicit authorized publication remains required. The final submission allowance is pending.

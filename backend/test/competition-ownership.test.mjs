@@ -26,6 +26,7 @@ import { createPrivateRegistrationApp } from "../src/private-registration-server
 import { createPrivateWebsiteAdapterApp } from "../src/private-website-adapter.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions, PrivatePhotoError } from "../src/private-photo-submissions.ts";
+import { rioEventSchedule } from "../../admin/lib/rio-event-schedule.ts";
 
 const pgBin = process.env.RIO_PRIVATE_TEST_PG_BIN;
 test("competition ownership enforces same-competition references and protects historical staff reads", {
@@ -329,7 +330,7 @@ test("competition ownership enforces same-competition references and protects hi
   const expiredClock = Date.now()+60_000;
   const { app:entryAdapter } = createPrivateWebsiteAdapterApp({
     adapterOrigin:publicOrigin,upstreamBaseUrl:upstreamBase,upstreamOrigin:"http://127.0.0.1:4401",operatorToken:token,
-    staticDir:".",participantWorkflow:true,clientWorkflow:true,
+    staticDir:".",participantWorkflow:true,clientWorkflow:true,largePhotos:true,
     hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiredClock },
   },(url,options) => url.endsWith("/api/client-demo")
     ? Promise.resolve(Response.json({ expiresAt:expiredClock,clientWorkflow:true })) : fetch(url,options));
@@ -758,6 +759,20 @@ test("competition ownership enforces same-competition references and protects hi
   await t.test("revised policy isolates IST limits and the published final shortlist", async () => {
     const date = (time) => new Date(time).toISOString();
     const setTime = (time) => { clock = Date.parse(time); };
+    setTime("2026-12-15T12:00:00+05:30");
+    const pending = await command("/official/competitions",{ ...rioEventSchedule,revised:true },201);
+    const pendingPath = "/official/competitions/"+pending.id;
+    const pendingDraft = await command(pendingPath);
+    assert.equal(pendingDraft.finalEntryPolicy,"PENDING");
+    assert.deepEqual(pendingDraft.weeks.map(({ opensAt,closesAt }) => [opensAt,closesAt]), [
+      ["2026-12-15T18:30:00.000Z","2026-12-26T18:30:00.000Z"],
+      ["2026-12-26T18:30:00.000Z","2027-01-02T18:30:00.000Z"],
+      ["2027-01-02T18:30:00.000Z","2027-01-09T18:30:00.000Z"],
+    ]);
+    assert.equal(pendingDraft.finalOpensAt,"2027-01-10T18:30:00.000Z");
+    assert.equal(pendingDraft.finalClosesAt,"2027-01-15T18:30:00.000Z");
+    assert.equal((await command(pendingPath+"/lifecycle",{ action:"activate",judgeId,revision:1 },409)).code,"FINAL_ENTRY_POLICY_REQUIRED");
+    assert.equal((await command(pendingPath,{ ...rioEventSchedule,revised:true,finalEntryPolicy:"DAILY",revision:1 })).revision,2);
     const setup = { name:"Revised fixture", revised:true, winnerCount:3, finalEntryPolicy:"ONCE", finalShortlistLimit:10,
       startsAt:date("2031-07-01T00:00:00+05:30"), endsAt:date("2031-07-16T23:59:59+05:30"),
       finalOpensAt:date("2031-07-14T00:00:00+05:30"), finalClosesAt:date("2031-07-16T00:00:00+05:30"),

@@ -9,8 +9,9 @@ import { useCompetitionSelection, useWorkspaceProfile } from "../../../component
 import { PageHeading } from "../../../components/ui";
 import { DataState, useAdminData } from "../../../components/live";
 import { SponsorsPanel } from "./sponsors";
+import { rioEventSchedule } from "../../../lib/rio-event-schedule";
 
-type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number; canActivate?:boolean; completion?: { code:string; weeks?:number[] } };
+type Summary = { id: string; name: string; status: string; startsAt: string; endsAt: string; revision: number; roundCount?:number; canActivate?:boolean; pendingFinalPolicy?:boolean; completion?: { code:string; weeks?:number[] } };
 type Action = "activate" | "pause" | "resume" | "complete" | "archive" | "delete";
 const actionLabels: Record<Action,string> = {
   activate:"Activate",pause:"Deactivate",resume:"Resume",complete:"Complete",archive:"Archive",delete:"Delete",
@@ -20,6 +21,7 @@ function lifecycleMessage(code?:string, weeks?:number[]) {
     case "WEEKLY_PUBLICATIONS_PENDING": return `Finish judging and publish the shortlist for ${weeks?.length ? "Week "+weeks.join(", ") : "each week with entries"}.`;
     case "FINAL_PUBLICATION_PENDING": return "Publish the final results on the Winners page before completing this competition.";
     case "COMPETITION_UPLOADS_PENDING": return "An upload is still being processed. Try again after it finishes.";
+    case "FINAL_ENTRY_POLICY_REQUIRED": return "Confirm the final-round submission allowance before activating.";
     case "DRAFT_SCHEDULE_EXPIRED": return "Edit the draft to add a future submission window before activation.";
     case "COMPETITION_ENDED": return "The competition has ended. Use Complete or Delete.";
     case "COMPETITION_STILL_RUNNING": return "Wait until the competition ends before completing it.";
@@ -33,7 +35,7 @@ function lifecycleMessage(code?:string, weeks?:number[]) {
 }
 type Week = { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number };
 type Draft = Summary & {
-  revised?: boolean; finalEntryPolicy?: "DAILY" | "ONCE"; finalShortlistLimit?: number; finalShortlistAt?: string; finalShortlistSelectAt?: string; finalReviewOpensAt?: string;
+  revised?: boolean; finalEntryPolicy?: "DAILY" | "ONCE" | "PENDING"; finalShortlistLimit?: number; finalShortlistAt?: string; finalShortlistSelectAt?: string; finalReviewOpensAt?: string;
   finalOpensAt: string; finalClosesAt: string; resultsAt: string; winnerCount: number; weeks: Week[]; revision: number;
   giftHamper?: string | null; prizes?: { position: number; title: string | null; details: string | null; visible: boolean }[];
 };
@@ -48,10 +50,11 @@ const roundFields = [
 ] as const;
 const ist = (value: string) => new Date(Date.parse(value) + 330 * 60_000).toISOString().slice(0,16);
 
-function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): void; onCancel(): void }) {
+function DraftForm({ draft, useEventSchedule, onSaved, onCancel }: { draft?: Draft; useEventSchedule: boolean; onSaved(): void; onCancel(): void }) {
+  const defaults = useEventSchedule ? rioEventSchedule : undefined;
   const [revised, setRevised] = useState(draft?.revised ?? !draft);
-  const [count, setCount] = useState(draft?.weeks.length ?? 0);
-  const [winnerCount, setWinnerCount] = useState(draft ? String(draft.winnerCount) : "");
+  const [count, setCount] = useState(draft?.weeks.length ?? defaults?.weeks.length ?? 0);
+  const [winnerCount, setWinnerCount] = useState(draft ? String(draft.winnerCount) : defaults ? String(defaults.winnerCount) : "");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,7 +125,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
   return <form className="panel inset form-stack schedule-editor" noValidate onSubmit={save}>
     <h2>{draft ? "Edit competition settings" : "New competition draft"}</h2>
     <fieldset><legend>Competition settings</legend>
-      {input("name", "Competition name", "text", draft?.name)}
+      {input("name", "Competition name", "text", draft?.name ?? defaults?.name)}
       <label>Workflow
         <select value={revised ? "revised" : "legacy"} disabled={Boolean(draft && draft.status !== "DRAFT")}
           onChange={(event) => setRevised(event.currentTarget.value === "revised")}>
@@ -138,31 +141,32 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
         </select>
         {fields.weeks && <span id="draft-error-weeks" className="field-error">{fields.weeks}</span>}
       </label>
-      {scheduleFields.slice(0,2).map(([key,label]) => input(key,label,"datetime-local",draft?.[key]))}
+      {scheduleFields.slice(0,2).map(([key,label]) => input(key,label,"datetime-local",draft?.[key] ?? defaults?.[key]))}
     </fieldset>
     {Array.from({ length: count }, (_, index) => {
       const week = index+1;
       return <fieldset key={week}><legend>{revised ? "General round" : "Week"} {week}</legend>
-        {roundFields.map(([key,prefix,label]) => input(prefix+"-"+week,label,"datetime-local",draft?.weeks[index]?.[key]))}
-        {input("limit-"+week,"Shortlist limit","number",draft?.weeks[index]?.limit)}
+        {roundFields.map(([key,prefix,label]) => input(prefix+"-"+week,label,"datetime-local",draft?.weeks[index]?.[key] ?? defaults?.weeks[index]?.[key]))}
+        {input("limit-"+week,"Shortlist limit","number",draft?.weeks[index]?.limit ?? defaults?.weeks[index]?.limit)}
       </fieldset>;
     })}
     <fieldset><legend>{revised ? "Exclusive final round and results" : "Final awards"}</legend>
       {scheduleFields.slice(2).map(([key,label]) => input(key,revised && key === "finalOpensAt" ? "Final submissions open" :
-        revised && key === "finalClosesAt" ? "Final submissions close" : label,"datetime-local",draft?.[key]))}
+        revised && key === "finalClosesAt" ? "Final submissions close" : label,"datetime-local",draft?.[key] ?? defaults?.[key]))}
       {revised && <>
         <p>Only participants in a published general-round shortlist can submit in the final round.</p>
         <label>Final-round submission allowance
-          <select name="finalEntryPolicy" defaultValue={draft?.finalEntryPolicy ?? "DAILY"}
+          <select name="finalEntryPolicy" defaultValue={draft?.finalEntryPolicy ?? "PENDING"}
             disabled={Boolean(draft && draft.status !== "DRAFT")}>
+            <option value="PENDING">Pending confirmation</option>
             <option value="DAILY">One entry per IST calendar day</option>
             <option value="ONCE">One entry for the entire final round</option>
           </select>
         </label>
-        {input("finalReviewOpensAt","Final judging opens","datetime-local",draft?.finalReviewOpensAt)}
-        {input("finalShortlistSelectAt","Final shortlist selection opens","datetime-local",draft?.finalShortlistSelectAt)}
-        {input("finalShortlistAt","Final shortlist publication opens","datetime-local",draft?.finalShortlistAt)}
-        {input("finalShortlistLimit","Final shortlist count","number",draft?.finalShortlistLimit ?? 10)}
+        {input("finalReviewOpensAt","Final judging opens","datetime-local",draft?.finalReviewOpensAt ?? defaults?.finalReviewOpensAt)}
+        {input("finalShortlistSelectAt","Final shortlist selection opens","datetime-local",draft?.finalShortlistSelectAt ?? defaults?.finalShortlistSelectAt)}
+        {input("finalShortlistAt","Final shortlist publication opens","datetime-local",draft?.finalShortlistAt ?? defaults?.finalShortlistAt)}
+        {input("finalShortlistLimit","Final shortlist count","number",draft?.finalShortlistLimit ?? defaults?.finalShortlistLimit ?? 10)}
       </>}
       <label>Number of final prizes
         <input name="winnerCount" type="number" min="1" max="20" value={winnerCount}
@@ -220,7 +224,8 @@ export default function CompetitionsPage() {
   const [success, setSuccess] = useState(false);
   const { data, error, refresh } = useAdminData<{ rows: Summary[]; operations?:boolean }>(allowed ? "/competitions" : null);
   const history = data?.rows.find((item) => item.id===historyId && item.status!=="DRAFT");
-  const detail = useAdminData<Draft>(allowed && selection && selection !== "new" ? "/competitions/" + selection : null);
+  const newDraft = selection === "new" || selection === "rio-event";
+  const detail = useAdminData<Draft>(allowed && selection && !newDraft ? "/competitions/" + selection : null);
   const judges = useAdminData<{ rows:{ id:string;name:string;active:boolean }[] }>(lifecycle?.action==="activate" ? "/judges" : null);
   if (!allowed) return <PageHeading title="Competitions">Competition drafts are unavailable.</PageHeading>;
   async function transition(event: FormEvent<HTMLFormElement>) {
@@ -259,13 +264,16 @@ export default function CompetitionsPage() {
     {history ? <CompetitionRecords id={history.id} name={history.name} key={history.id} /> :
     historyId ? <DataState error={error ?? (data ? 404 : undefined)} retry={refresh} /> :
     sponsors ? <SponsorsPanel id={sponsors.id} name={sponsors.name} onClose={() => setSponsors(null)} /> :
-    selection ? selection === "new" || detail.data?.id === selection ?
-      <DraftForm key={selection} draft={selection === "new" ? undefined : detail.data}
+    selection ? newDraft || detail.data?.id === selection ?
+      <DraftForm key={selection} draft={newDraft ? undefined : detail.data} useEventSchedule={selection === "rio-event"}
         onCancel={closeEditor} onSaved={() => { closeEditor(); setSuccess(true); refresh(); viewed?.refresh(); }} /> :
       <DataState error={detail.error} retry={detail.refresh} /> :
       <section className="panel inset">
         <div className="section-header"><h2>Current and previous competitions</h2>
-          <button type="button" className="button button--primary" onClick={() => { setSuccess(false); setSelection("new"); }}>New competition</button>
+          <div className="form-actions">
+            <button type="button" className="button button--secondary" onClick={() => { setSuccess(false); setSelection("rio-event"); }}>Use RIO 2026 schedule</button>
+            <button type="button" className="button button--primary" onClick={() => { setSuccess(false); setSelection("new"); }}>New competition</button>
+          </div>
         </div>
         {!data ? <DataState error={error} retry={refresh} /> : data.rows.length === 0 ? <p>No competitions configured.</p> :
           <ul className="competition-list">{data.rows.map((competition) => {
@@ -281,7 +289,7 @@ export default function CompetitionsPage() {
                 <p>{status[0]+status.slice(1).toLowerCase()}{competition.roundCount ? ` · ${competition.roundCount} weeks` : ""}</p>
                 <p className="muted">{ist(startsAt).replace("T"," ")} – {ist(endsAt).replace("T"," ")} IST</p>
                 {completion && <p>{lifecycleMessage(completion.code,completion.weeks)}</p>}
-                {status==="DRAFT" && canActivate===false && <p>{lifecycleMessage("DRAFT_SCHEDULE_EXPIRED")}</p>}
+                {status==="DRAFT" && canActivate===false && <p>{lifecycleMessage(competition.pendingFinalPolicy ? "FINAL_ENTRY_POLICY_REQUIRED" : "DRAFT_SCHEDULE_EXPIRED")}</p>}
               </div>
               <div className="form-actions">
                 {edit && (status==="DRAFT" || data.operations) && <button type="button" className="button button--secondary"
