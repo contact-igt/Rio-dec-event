@@ -40,3 +40,7 @@ The public Terms & Conditions dialog shows every rule in English and Tamil, incl
 ## 2026-12-14 - Client revision phase 1 public landing page
 
 The approved successor workflow is one entry per day and registration once per competition. Subsequent entries use the registered WhatsApp number and private returning code. The two-photo requirement and originality and Instagram rules remain. The public rule excluding deities and sacred figures was removed. The judges' decision is final. Winners must collect prizes in person at an approved RIO hospital unit within one week of results. Courier delivery and late claims are unavailable. Phase 2 enforcement and coordinated release are pending.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+For revised competitions, participants register once, then submit one Kolam with two photos per IST calendar day under the same identity. Published general shortlist participants may submit in the separate exclusive final round. Round times, finalist counts and prizes come from Admin configuration. Scheduled times allow authorized action and do not publish results automatically. Final submission frequency remains configurable pending the client decision.

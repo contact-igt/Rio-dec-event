@@ -146,7 +146,7 @@ export function registrationRouter(
           if (scoped.now() >= await scoped.deadline(tx)) return;
           if (competitionId && roundId) {
             const current = await openCompetitionEntry(tx,scoped.now());
-            if (!sameCompetitionRound(current,{ competitionId,id:roundId })) return;
+            if (current?.final || !sameCompetitionRound(current,{ competitionId,id:roundId })) return;
           } else if (scoped.official || await hasManagedCompetition(tx)) return;
           return tx.participant.create({ ...args,data:{ ...args.data,competitionId } });
         }) : await participants.create(args);

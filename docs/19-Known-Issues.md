@@ -77,3 +77,7 @@ The isolated demo gate expired as scheduled. The official profile must verify th
 ## 2026-12-14 - Client revision phase 1 public landing page
 
 The supplied assets cover four sponsor groups. The final 1200 x 630 share creative and revised prize list were absent. The custom domain returned HTTP 404 on December 14. Local canonical and Open Graph URL use the verified Vercel origin. Image tags and public asset verification are pending the official creative. The proposed January 23 prize event is unapproved.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Hosted capacity and readiness are pending approval and verification. Confirm final entry allowance and exact IST times before configuring the official event. The sharing thumbnail and revised prize list remain pending. The custom domain previously returned 404 and was not retested or changed during this local phase. Use the existing Vercel address.

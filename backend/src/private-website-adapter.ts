@@ -13,8 +13,7 @@ const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const approvedIpGateway = "https://13.239.85.156";
-const maximumPhotoBytes = 5 * 1024 * 1024;
-const maximumMultipartBytes = 11 * 1024 * 1024;
+import { maximumPhotoBytes, maximumMultipartBytes } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
@@ -215,7 +214,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
         const chunks: Buffer[] = [];
         let size = 0;
         file.on("limit", () => {
-          rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be 5 MB or smaller.");
+          rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be 10 MB or smaller.");
         });
         file.on("data", (chunk: Buffer) => {
           size += chunk.length;
@@ -224,7 +223,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
         file.on("end", () => {
           if (settled) return;
           if (size === 0 || size > maximumPhotoBytes) {
-            rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be non-empty and 5 MB or smaller.");
+            rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be non-empty and 10 MB or smaller.");
             return;
           }
           const photo = {
@@ -271,6 +270,7 @@ async function readJsonSafe(response: Response) {
 }
 
 function mapSubmissionError(status: number, code: unknown): { status: number; code: string; message: string } {
+  if (code === "FINAL_NOT_ELIGIBLE") return { status: 403, code, message: "Only published shortlisted participants may enter the final round." };
   if (status === 401 || status === 403) {
     return {
       status: 401,
@@ -293,6 +293,9 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
         message: "This Kolam photograph was already submitted in the current round. Choose a different Kolam photograph and retry.",
       };
     }
+    if (code === "DAILY_LIMIT_REACHED") return { status: 409, code, message: "You already submitted an entry today. Your allowance resets at midnight IST." };
+    if (code === "FINAL_LIMIT_REACHED") return { status: 409, code, message: "You have already submitted your final-round entry." };
+    if (code === "ENTRY_DATE_CHANGED") return { status: 409, code, message: "The IST date changed during upload. Submit the photos again." };
     if (code === "WEEKLY_LIMIT_REACHED") {
       return {
         status: 409,
@@ -326,7 +329,7 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
     return {
       status: 413,
       code: "PHOTO_TOO_LARGE",
-      message: "Each photograph must be 5 MB or smaller, and both together under 11 MB.",
+      message: "Each photograph must be 10 MB or smaller, and both together no more than 20 MB.",
     };
   }
   if (status === 415 || code === "PHOTO_TYPE_UNSUPPORTED") {
@@ -537,7 +540,8 @@ export function createPrivateWebsiteAdapterApp(
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
     const deadline = response.locals.demoDeadline as number;
-    response.json({ enabled: true, ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+    const advertiseLargePhotos = hosted ? process.env.RIO_LARGE_PHOTO_GATEWAY_READY === "true" : config.participantWorkflow;
+    response.json({ enabled: true, ...(advertiseLargePhotos ? { maxPhotoBytes: maximumPhotoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
       ...(hosted?.official ? { official:true } : demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
@@ -556,14 +560,17 @@ export function createPrivateWebsiteAdapterApp(
         return response.status(422).json({ code: "INVALID_PARTICIPANT_INPUT", message: mobileInputMessage });
       }
       const code: unknown = request.body?.returningCode;
-      const reference = code === undefined ? undefined : await authorizedReference(code, phone);
-      if (code !== undefined && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+      const authenticated = code === undefined ? undefined : await authorizedReference(code, phone);
+      const suppliedId = request.body?.registrationId;
+      const reference = suppliedId === undefined || typeof suppliedId === "string" && authenticated === suppliedId.trim().toUpperCase()
+        ? authenticated : undefined;
+      if ((code !== undefined || suppliedId !== undefined) && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
       try {
         if (request.body?.profile !== undefined && (!config.clientWorkflow || !reference)) return response.sendStatus(401);
         const upstream = await memberStatus(phone, reference, request.body?.profile,request.body?.competitionId,request.body?.roundId);
         const payload = await readJsonSafe(upstream);
         if (upstream.ok && payload) return response.json(payload);
-        if (upstream.status === 409) return response.status(409).json(mapSubmissionError(409, payload?.code));
+        if (upstream.status === 409 || upstream.status === 403) return response.status(upstream.status).json(mapSubmissionError(upstream.status, payload?.code));
         if (upstream.status === 401) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
         if (upstream.status === 422 && payload?.code === "PROFILE_REQUIRED") return response.status(422).json(payload);
       } catch { /* The upstream may be stopped while the private site is open. */ }
@@ -727,7 +734,7 @@ export function createPrivateWebsiteAdapterApp(
   }, allowHostedUpload, (request, response, next) => {
     if (!request.is(["image/jpeg", "image/png"])) return response.sendStatus(415);
     next();
-  }, boundedPhotoUpload("5mb", async (request, response) => {
+  }, boundedPhotoUpload(maximumPhotoBytes, async (request, response) => {
     if (!Buffer.isBuffer(request.body)) return response.sendStatus(422);
     const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/check-person`, {
       method: "POST", headers: { "Content-Type": request.get("Content-Type")!,
@@ -876,7 +883,7 @@ export function createPrivateWebsiteAdapterApp(
     if (status === 413) {
       response.status(413).json({
         code: "PHOTO_TOO_LARGE",
-        message: "The request is too large. Each photograph must be 5 MB or smaller.",
+        message: "The request is too large. Each photograph must be 10 MB or smaller.",
       });
       return;
     }

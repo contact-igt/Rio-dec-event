@@ -142,6 +142,20 @@ export const judgingCriteria = [
   },
 ] as const;
 
+export const legacyJudgingCriteria = [
+  ...judgingCriteria.slice(0, 2),
+  { label: "Symmetry & Balance", tamilLabel: "சமச்சீர் மற்றும் சமநிலை",
+    description: "Balanced arrangement and consistent patterns.", tamilDescription: "சமநிலையான அமைப்பும் சீரான வடிவங்களும்.",
+    weight: 20, icon: "balance" },
+  { ...judgingCriteria[2], weight: 15 },
+  { ...judgingCriteria[3], weight: 15 },
+] as const;
+
+export const legacyParticipationRule = [
+  "Each participant may enter up to two Kolams per week, with two clear photographs per entry.",
+  "ஒவ்வொரு பங்கேற்பாளரும் வாரத்திற்கு இரண்டு கோலங்களைச் சமர்ப்பிக்கலாம். ஒவ்வொரு கோலத்திற்கும் இரண்டு தெளிவான புகைப்படங்கள் தேவை.",
+] as const;
+
 export const faqs = [
   ["Who can participate in the competition?", "Women aged 18 to 60, inclusive, from anywhere in Tamil Nadu can participate."],
   ["How many Kolams can I submit?", "Submit one Kolam per day using your registered WhatsApp number and private returning code. You do not need to register again."],

@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../lib/api";
 import { ImageOff, Maximize2 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
@@ -45,7 +46,7 @@ export function RoundTabs({ rounds, value, onChange, includeAll = false }: {
   return <div className="round-tabs" aria-label="Filter by round" role="group">
     {includeAll && <button type="button" className="button button--secondary" aria-pressed={!value} onClick={() => onChange(undefined)}>All weeks</button>}
     {rounds.map((round) => <button key={round.number} type="button" className="button button--secondary"
-      aria-pressed={round.number === value} onClick={() => onChange(round.number)}>Week {round.number}</button>)}
+      aria-pressed={round.number === value} onClick={() => onChange(round.number)}>{roundLabel(round)}</button>)}
   </div>;
 }
 

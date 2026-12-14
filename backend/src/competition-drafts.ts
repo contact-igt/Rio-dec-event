@@ -7,6 +7,7 @@ import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 
 type Competition = {
   id: string; name: string; status: string; startsAt: Date; endsAt: Date; finalOpensAt: Date;
+  revised: boolean; finalEntryPolicy: "DAILY" | "ONCE"; finalShortlistLimit: number | null; finalShortlistAt: Date | null; finalShortlistSelectAt: Date | null; finalReviewOpensAt: Date | null;
   finalClosesAt: Date; resultsAt: Date; winnerCount: number; revision: number; giftHamper: string | null;
 };
 type Week = { week: number; opensAt: Date; closesAt: Date; publishAfter: Date; limit: number };
@@ -30,6 +31,8 @@ function draftInput(body: Record<string, unknown> | null | undefined) {
   const schedule = workflowSchedule({
     startsAt: body.startsAt, endsAt: body.endsAt, finalOpensAt: body.finalOpensAt,
     finalClosesAt: body.finalClosesAt, resultsAt: body.resultsAt, winnerCount: body.winnerCount, weeks: body.weeks,
+    revised: body.revised, finalEntryPolicy: body.finalEntryPolicy, finalShortlistLimit: body.finalShortlistLimit,
+    finalReviewOpensAt: body.finalReviewOpensAt, finalShortlistAt: body.finalShortlistAt, finalShortlistSelectAt: body.finalShortlistSelectAt,
   });
   const giftHamper = optionalText(body.giftHamper, 1000, "giftHamper");
   const configuredPrizes = body.prizes ?? [];
@@ -56,12 +59,13 @@ function draftInput(body: Record<string, unknown> | null | undefined) {
 async function byId(db: Prisma.TransactionClient, id: string) {
   const [draft] = await db.$queryRaw<Competition[]>`
     SELECT id, name, status, starts_at AS "startsAt", ends_at AS "endsAt", final_opens_at AS "finalOpensAt",
-      final_closes_at AS "finalClosesAt", results_at AS "resultsAt", winner_count AS "winnerCount", gift_hamper AS "giftHamper", revision
+      final_closes_at AS "finalClosesAt", results_at AS "resultsAt", winner_count AS "winnerCount", gift_hamper AS "giftHamper", revision, revised_workflow AS revised,
+      final_entry_policy AS "finalEntryPolicy", final_shortlist_limit AS "finalShortlistLimit", final_shortlist_at AS "finalShortlistAt", final_shortlist_select_at AS "finalShortlistSelectAt", final_review_opens_at AS "finalReviewOpensAt"
     FROM public.competitions WHERE id=${id}::uuid AND deleted_at IS NULL`;
   if (!draft) return;
   const weeks = await db.$queryRaw<Week[]>`
     SELECT number AS week, opens_at AS "opensAt", closes_at AS "closesAt", publish_after AS "publishAfter", shortlist_limit AS "limit"
-    FROM public.competition_round_settings WHERE competition_id=${id}::uuid ORDER BY number`;
+    FROM public.competition_round_settings WHERE competition_id=${id}::uuid AND NOT exclusive_final ORDER BY number`;
   const prizes = await db.$queryRaw<Prize[]>`SELECT position,title,details,visible
     FROM public.competition_prize_settings WHERE competition_id=${id}::uuid ORDER BY position`;
   return { ...draft, weeks, prizes };
@@ -96,7 +100,7 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
     const rows = await db.$queryRaw<(Pick<Competition, "id" | "name" | "status" | "startsAt" | "endsAt" | "revision"> & { roundCount:number; canActivate:boolean })[]>`
       SELECT id,name,CASE WHEN status IN ('ACTIVE','PAUSED') AND ends_at<=${new Date(now())} THEN 'ENDED' ELSE status END AS status,
         starts_at AS "startsAt", ends_at AS "endsAt",revision,
-        (SELECT count(*)::int FROM public.competition_round_settings r WHERE r.competition_id=c.id) AS "roundCount",
+        (SELECT count(*)::int FROM public.competition_round_settings r WHERE r.competition_id=c.id AND NOT r.exclusive_final) AS "roundCount",
         (status='DRAFT' AND ends_at>${new Date(now())} AND EXISTS(
           SELECT FROM public.competition_round_settings r WHERE r.competition_id=c.id AND r.closes_at>${new Date(now())}
         )) AS "canActivate"
@@ -148,10 +152,19 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
         if (state.blocked || state.legacyOpen && replaceLegacy !== true) return "ACTIVE_COMPETITION_EXISTS";
         if (typeof judgeId !== "string" || !competitionIdPattern.test(judgeId) ||
           !await tx.judge.findFirst({ where:{ id:judgeId,active:true },select:{ id:true } })) return "JUDGE_REQUIRED";
-        for (const week of current.weeks) {
+        const rounds = current.revised ? [...current.weeks, {
+          week: current.weeks.length + 1, opensAt: current.finalOpensAt, closesAt: current.finalClosesAt,
+          limit: current.finalShortlistLimit!, publishAfter: current.finalShortlistAt!, final: true,
+        }] : current.weeks;
+        for (const week of rounds) {
+          if ("final" in week) {
+            await tx.$executeRaw`INSERT INTO public.competition_round_settings
+              (competition_id,number,opens_at,closes_at,publish_after,shortlist_limit,exclusive_final)
+              VALUES(${id}::uuid,${week.week},${week.opensAt},${week.closesAt},${week.publishAfter},${week.limit},true)`;
+          }
           const round = randomUUID();
-          await tx.$executeRaw`INSERT INTO public.rounds(id,competition_id,number,opens_at,closes_at,updated_at)
-            VALUES(${round}::uuid,${id}::uuid,${week.week},${week.opensAt},${week.closesAt},now())`;
+          await tx.$executeRaw`INSERT INTO public.rounds(id,competition_id,number,opens_at,closes_at,updated_at,exclusive_final)
+            VALUES(${round}::uuid,${id}::uuid,${week.week},${week.opensAt},${week.closesAt},now(),${"final" in week})`;
           await tx.$executeRaw`INSERT INTO public.competition_workflow_rounds(round_id,shortlist_limit,publish_after)
             VALUES(${round}::uuid,${week.limit},${week.publishAfter})`;
           await tx.judgingWeek.create({ data:{ roundId:round },select:{ roundId:true } });
@@ -197,12 +210,30 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
           if (existing.status !== "DRAFT") {
             const active = await byId(tx,id);
             if (!active || active.weeks.length !== draft.weeks.length) return "ROUNDS_SETUP_REQUIRED";
+            if (active.revised !== draft.revised || active.finalEntryPolicy !== draft.finalEntryPolicy) return "SCHEDULE_LOCKED";
             const [state] = await tx.$queryRaw<{ reserved:boolean; approved:boolean }[]>`SELECT
               EXISTS(SELECT FROM public.submissions WHERE competition_id=${id}::uuid AND status='RESERVED') AS reserved,
               EXISTS(SELECT FROM public.competition_final_reviews WHERE competition_id=${id}::uuid AND state IN ('APPROVED','PUBLISHED')) AS approved`;
             if (state?.reserved) return "UPLOAD_IN_PROGRESS";
             if (state?.approved && (+active.finalOpensAt !== +draft.finalOpensAt || +active.finalClosesAt !== +draft.finalClosesAt ||
                 +active.resultsAt !== +draft.resultsAt || active.winnerCount !== draft.winnerCount)) return "SCHEDULE_LOCKED";
+            if (active.revised && (+active.finalOpensAt !== +draft.finalOpensAt || +active.finalClosesAt !== +draft.finalClosesAt ||
+                +active.finalReviewOpensAt! !== +draft.finalReviewOpensAt! || +active.finalShortlistAt! !== +draft.finalShortlistAt! || +active.finalShortlistSelectAt! !== +draft.finalShortlistSelectAt! ||
+                active.finalShortlistLimit !== draft.finalShortlistLimit)) {
+              const [final] = await tx.$queryRaw<{ id: string; locked: boolean }[]>`SELECT r.id,
+                EXISTS(SELECT FROM public.scored_shortlist_versions v WHERE v.round_id=r.id AND v.state='PUBLISHED')
+                OR EXISTS(SELECT FROM public.submissions s WHERE s.round_id=r.id AND s.submitted_at IS NOT NULL
+                  AND (s.submitted_at<${draft.finalOpensAt} OR s.submitted_at>=${draft.finalClosesAt})) AS locked
+                FROM public.rounds r WHERE r.competition_id=${id}::uuid AND r.exclusive_final`;
+              if (!final || final.locked) throw new ScheduleInputError("finalOpensAt","This change would invalidate final entries or the published final shortlist.");
+              await tx.$executeRaw`UPDATE public.rounds SET opens_at=${draft.finalOpensAt},closes_at=${draft.finalClosesAt},updated_at=now()
+                WHERE id=${final.id}::uuid`;
+              await tx.$executeRaw`UPDATE public.competition_workflow_rounds SET shortlist_limit=${draft.finalShortlistLimit},publish_after=${draft.finalShortlistAt}
+                WHERE round_id=${final.id}::uuid`;
+              await tx.$executeRaw`UPDATE public.competition_round_settings SET opens_at=${draft.finalOpensAt},
+                closes_at=${draft.finalClosesAt},publish_after=${draft.finalShortlistAt},shortlist_limit=${draft.finalShortlistLimit}
+                WHERE competition_id=${id}::uuid AND exclusive_final`;
+            }
             for (const [index,week] of draft.weeks.entries()) {
               const previous = active.weeks[index];
               if (+previous.opensAt === +week.opensAt && +previous.closesAt === +week.closesAt &&
@@ -221,11 +252,15 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
           }
           await tx.$executeRaw`UPDATE public.competitions SET name=${draft.name}, starts_at=${draft.startsAt}, ends_at=${draft.endsAt},
             final_opens_at=${draft.finalOpensAt}, final_closes_at=${draft.finalClosesAt}, results_at=${draft.resultsAt},
-            winner_count=${draft.winnerCount}, gift_hamper=${draft.giftHamper}, revision=revision+1, updated_at=now()
+            winner_count=${draft.winnerCount}, gift_hamper=${draft.giftHamper}, revised_workflow=${draft.revised},
+            final_entry_policy=${draft.finalEntryPolicy}, final_shortlist_limit=${draft.finalShortlistLimit},
+            final_shortlist_at=${draft.finalShortlistAt}, final_shortlist_select_at=${draft.finalShortlistSelectAt}, final_review_opens_at=${draft.finalReviewOpensAt}, revision=revision+1, updated_at=now()
             WHERE id=${id}::uuid`;
         } else {
-          await tx.$executeRaw`INSERT INTO public.competitions (id,name,starts_at,ends_at,final_opens_at,final_closes_at,results_at,winner_count,gift_hamper)
-            VALUES (${id}::uuid,${draft.name},${draft.startsAt},${draft.endsAt},${draft.finalOpensAt},${draft.finalClosesAt},${draft.resultsAt},${draft.winnerCount},${draft.giftHamper})`;
+          await tx.$executeRaw`INSERT INTO public.competitions (id,name,starts_at,ends_at,final_opens_at,final_closes_at,results_at,winner_count,gift_hamper,
+             revised_workflow,final_entry_policy,final_shortlist_limit,final_shortlist_at,final_shortlist_select_at,final_review_opens_at)
+            VALUES (${id}::uuid,${draft.name},${draft.startsAt},${draft.endsAt},${draft.finalOpensAt},${draft.finalClosesAt},${draft.resultsAt},${draft.winnerCount},${draft.giftHamper},
+             ${draft.revised},${draft.finalEntryPolicy},${draft.finalShortlistLimit},${draft.finalShortlistAt},${draft.finalShortlistSelectAt},${draft.finalReviewOpensAt})`;
         }
         for (const week of draft.weeks) {
           await tx.$executeRaw`INSERT INTO public.competition_round_settings
@@ -235,7 +270,7 @@ export function competitionDraftRoutes(db: PrismaClient, operations = false, now
               publish_after=excluded.publish_after,shortlist_limit=excluded.shortlist_limit`;
         }
         await tx.$executeRaw`DELETE FROM public.competition_round_settings
-          WHERE competition_id=${id}::uuid AND number>${draft.weeks.length}`;
+          WHERE competition_id=${id}::uuid AND NOT exclusive_final AND number>${draft.weeks.length}`;
         await tx.$executeRaw`DELETE FROM public.competition_prize_settings WHERE competition_id=${id}::uuid`;
         if (draft.prizes.length) {
           await tx.$executeRaw`INSERT INTO public.competition_prize_settings (competition_id,position,title,details,visible)

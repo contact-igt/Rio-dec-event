@@ -3,12 +3,13 @@ import { adminCookie, adminUpstream } from "../../../../lib/server-api";
 import { adminImageOrigin } from "../../../../lib/upstream";
 import { demoAccount, demoAuthentication, demoCookie } from "../../../../lib/demo-auth";
 import { demoRead } from "../../../../lib/demo-data";
+import { submissionReferencePattern as adminId } from "../../../../lib/api";
 
 type Context = { params: Promise<{ path: string[] }> };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
-const adminId = /^RIO(?:-(?:DEMO-)?[a-f0-9-]{36}|\d{3,19}-W[1-9]\d{0,3}-0[12])$/i;
 const participantId = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[a-f0-9-]{36})$/;
 const competitionId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const shortlistRound = /^(?:[1-9]\d{0,3}|final)$/;
 
 function allowed(path: string[], method: string): boolean {
   const [group, id, images, kind] = path;
@@ -23,15 +24,15 @@ function allowed(path: string[], method: string): boolean {
     const [area, reference, category, photo] = path.slice(3);
     if (path.length === 4) return ["overview", "awards", "dashboard", "rounds", "participants", "submissions"].includes(area);
     if (path.length === 5) return area === "participants" && participantId.test(reference) ||
-      area === "submissions" && adminId.test(reference) || area === "rankings" && /^(?:[1-9]|[1-4]\d|5[0-2])$/.test(reference);
+      area === "submissions" && adminId.test(reference) || area === "rankings" && /^(?:[1-9]|[1-4]\d|5[0-3])$/.test(reference);
     return path.length === 7 && area === "submissions" && adminId.test(reference) && category === "images" &&
       (photo === "MAIN" || photo === "VERIFICATION");
   }
   if (group === "workflow") return (path.length === 1 && method === "GET") ||
     (path.length === 3 && id === "entry" && adminId.test(images)) ||
-    (path.length === 3 && method === "GET" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images)) ||
+    (path.length === 3 && method === "GET" && id === "shortlist" && shortlistRound.test(images)) ||
     (path.length === 2 && method === "POST" && ["final","schedule"].includes(id)) ||
-    (path.length === 4 && ((method === "POST" && id === "shortlist" && /^[1-9]\d{0,3}$/.test(images) && ["select","approve","publish"].includes(kind)) ||
+    (path.length === 4 && ((method === "POST" && id === "shortlist" && shortlistRound.test(images) && ["select","approve","publish"].includes(kind)) ||
       (method === "POST" && id === "entry" && adminId.test(images) && kind === "approve-correction") ||
       (method === "GET" && id === "final" && images === "certificate" && /^(?:[1-9]|1[0-9]|20)$/.test(kind))));
   if (group === "recovery") return (method === "GET" && path.length === 1) ||

@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../lib/api";
 import Link from "next/link";
 import { useState } from "react";
 import { DataState, PrivatePhoto, useAdminData } from "./live";
@@ -32,7 +33,7 @@ export function ParticipantDetails({ person, onClose, root = "", entryHref }: { 
       {data.submissions.length ? <ul className="history">{data.submissions.map((entry) =>
         <li key={entry.publicId}>
           <div><Link className="text-link" href={entryHref?.(entryReference(entry)) ?? `/gallery/${entryReference(entry)}`}>{entryReference(entry)}</Link>
-            <span>Week {entry.round.number} · Slot {entry.slot} · {dateTime(entry.submittedAt)}</span>
+            <span>{roundLabel(entry.round)} · Slot {entry.slot} · {dateTime(entry.submittedAt)}</span>
           </div>
           <div className="history-live-photos">{entry.images.map(({ kind }) => <PrivatePhoto key={kind} id={entry.publicId} kind={kind} root={root} />)}</div>
         </li>,

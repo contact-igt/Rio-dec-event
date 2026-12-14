@@ -44,6 +44,11 @@ export function WeeklyWinners({ workflow, loading, failed, retry }: {
         <ul className="detail-list">{entries.map(({ participantId, submissionId }) => <li key={submissionId}>Registration ID {participantId}</li>)}</ul>
       </>}
     </div>)}
+    {workflow?.revised && <section className="band" aria-labelledby="final-shortlist-heading">
+      <h2 id="final-shortlist-heading">Final Shortlist</h2>
+      {workflow.finalShortlist ? <ul className="detail-list">{workflow.finalShortlist.entries.map(({ participantId,submissionId }) =>
+        <li key={submissionId}>Registration ID {participantId}</li>)}</ul> : <p>Final shortlist pending publication.</p>}
+    </section>}
     <section className="band" aria-labelledby="final-winners-heading">
       <h2 id="final-winners-heading">Final Winners</h2>
       {workflow?.winners?.length ? <ol className="winner-grid">{workflow.winners.map(({ participantId,position,name }, index) =>

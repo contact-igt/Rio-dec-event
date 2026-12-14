@@ -13,6 +13,11 @@ export const rubric = [
   { key: "appeal", label: "Overall Visual Appeal", weight: 15 },
 ] as const;
 
+export const revisedScale = "equal-tenths-v2";
+export const revisedRubric = rubric.filter(({ key }) => key !== "symmetry").map(({ key, label }) => ({
+  key, label: key === "skill" ? "Complexity" : label, weight: 25,
+}));
+
 const judgeSelect = { id: true, name: true, email: true, active: true } as const;
 const scoreSelect = { judgeId: true, marks: true, total: true, comments: true, finalizedAt: true, updatedAt: true, version: true } as const;
 const entrySelect = { id: true, publicId: true, roundId: true, slot: true, participant: { select: { publicId: true } }, round: { select: { number: true } } } as const;
@@ -67,15 +72,16 @@ async function lockWeek(db: Prisma.TransactionClient, roundId: string) {
   await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rio-judging-week:${roundId}`}, 0))::text AS locked`;
 }
 
-export function scoreInput(input: unknown) {
+export function scoreInput(input: unknown, expectedScale: string = scale) {
+  const scoringRubric = expectedScale === revisedScale ? revisedRubric : rubric;
   if (!input || typeof input !== "object") return undefined;
   const { scale: inputScale, marks, comments, finalize, version } = input as Record<string, unknown>;
-  if (inputScale !== scale || !marks || typeof marks !== "object" || Array.isArray(marks) || Object.keys(marks).length !== rubric.length ||
+  if (inputScale !== expectedScale || !marks || typeof marks !== "object" || Array.isArray(marks) || Object.keys(marks).length !== scoringRubric.length ||
       typeof comments !== "string" || comments.length > 2000 || comments.includes("\0") || typeof finalize !== "boolean" ||
       typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) return undefined;
   const criteria: Record<string, number | null> = {};
   let weighted = 0;
-  for (const criterion of rubric) {
+  for (const criterion of scoringRubric) {
     const value = (marks as Record<string, unknown>)[criterion.key];
     if (value === null && !finalize) {
       criteria[criterion.key] = null;
@@ -85,7 +91,7 @@ export function scoreInput(input: unknown) {
     criteria[criterion.key] = value;
     weighted += value * criterion.weight;
   }
-  return { marks: { scale, criteria }, comments: comments.trim(), finalize, version,
+  return { marks: { scale: expectedScale, criteria }, comments: comments.trim(), finalize, version,
     total: new Prisma.Decimal(weighted).div(100) };
 }
 

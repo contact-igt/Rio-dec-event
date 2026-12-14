@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../../../lib/api";
 import { ClientWorkflowView } from "../../../components/client-workflow";
 import { useWorkspaceProfile } from "../../../components/shell";
 
@@ -26,7 +27,7 @@ function LegacyRounds() {
     <PageHeading title="Rounds & schedule" action={<button className="button button--secondary" onClick={() => { setNow(Date.now()); rounds.refresh(); }}>Refresh rounds</button>}>Competition periods and completed entries recorded in the database.</PageHeading>
     {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : rounds.data.rows.length ?
       <div className="round-grid">{rounds.data.rows.map((round) => <section className="panel inset round-card" key={round.number}>
-        <div className="section-title"><CalendarDays size={20} aria-hidden /><h2>Week {round.number}</h2>
+        <div className="section-title"><CalendarDays size={20} aria-hidden /><h2>{roundLabel(round)}</h2>
           <Status value={roundState(round, now)} /></div>
         <dl className="detail-grid">
           <div><dt>Opens (IST)</dt><dd>{dateTime(round.opensAt)}</dd></div><div><dt>Closes (IST)</dt><dd>{dateTime(round.closesAt)}</dd></div>

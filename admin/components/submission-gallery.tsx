@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../lib/api";
 import { ArrowUpRight, CalendarDays } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -46,7 +47,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
       <button className="button button--quiet" onClick={() => { setSearch(""); setSelectedWeek(undefined); setSort("newest"); setReview(""); setPage(1); }}>Clear filters</button>
     </div>
     {judge && reviewed.data && pending.data && <p className="muted" role="status">{reviewed.data.total} reviewed · {pending.data.total} pending</p>}
-    <div className="gallery-meta"><p role="status"><strong>{entries.data ? `${entries.data.total} ${entries.data.total === 1 ? "entry" : "entries"}` : "Completed entries"}</strong><span>{week ? `Week ${week}` : "All weeks"}</span></p>
+    <div className="gallery-meta"><p role="status"><strong>{entries.data ? `${entries.data.total} ${entries.data.total === 1 ? "entry" : "entries"}` : "Completed entries"}</strong><span>{week ? roundLabel(round ?? { number: week }) : "All weeks"}</span></p>
       <label className="sort">Sort by <select value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
     </div>
     {!entries.data ? <DataState error={entries.error} retry={entries.refresh} /> : <>

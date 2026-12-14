@@ -12,6 +12,11 @@ import { useCompetitionSelection } from "./shell";
 
 type PublishedEntry = { participantId: string; submissionId: string };
 type Workflow = {
+  revised?: boolean;
+  finalRound?: { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number };
+  eligibleFinalCount?: number;
+  finalShortlistPublished?: boolean;
+  awardRanking?: { participantId: string; entryIds: string[]; rank: number; average: number; name?: string }[];
   competitionId?: string;
   event?: { status?:string; startsAt: string; endsAt: string; finalOpensAt: string; finalClosesAt: string; resultsAt: string; prizes: string[]; sponsors: unknown[] };
   weeks: { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number; total: number; pending: number;
@@ -63,7 +68,7 @@ function useWorkflowAction(refresh: () => void, competitionId?: string, onStale?
       }
       const messages: Record<string,string> = { ...shortlistChanges, SHORTLIST_NOT_READY: "Wait until submissions close, publication opens and all entries are scored.",
         SHORTLIST_SELECTION_REQUIRED: "Choose at least one eligible entry before publishing.",
-        INVALID_SHORTLIST: "Choose only the currently recommended entries within the weekly limit.",
+        INVALID_SHORTLIST: "Choose only the currently recommended entries within the shortlist limit.",
         RESULT_CHANGED: "The saved selection or results changed. Review the latest version before confirming again.",
         INVALID_SCHEDULE: "Check the date ranges, overlaps and shortlist limits.", SCHEDULE_LOCKED: "Published rounds cannot be rescheduled.",
         RESULT_NOT_READY: "Check the publication window and confirm all weekly shortlists are published.",
@@ -85,16 +90,16 @@ export function ClientEntryReview({ id, judge, final, scored, root = "" }: { id:
   const [saved, setSaved] = useState<{ id: string; score: Score }>();
   const { data, error, refresh } = useAdminData<{
     status: string; shortlisted: number; limit?: number; eligible: boolean; canShortlist: boolean; canScore: boolean;
-    score?: Score; scores: Score[]; rubric: Criterion[]; history: { version: number; total: number; reason: string | null; recordedAt: string }[];
+    scale?: string; final?: boolean; score?: Score; scores: Score[]; rubric: Criterion[]; history: { version: number; total: number; reason: string | null; recordedAt: string }[];
     correction?: { judgeId:string;version:number;reason:string;total:number };
   }>(path);
   const action = useWorkflowAction(refresh);
   const weeklyStatus = saved?.id === id ? (saved.score.finalizedAt ? "Scored" : "Draft Score") : data?.status;
   if (scored) return <section className="panel inset">
-    <h2>Weekly score</h2>
+    <h2>{data?.final ? "Final-round score" : "Round score"}</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <p role="status">{weeklyStatus}</p>
-      {judge && data.canScore && !data.correction ? <ScoreForm key={id} path={path} rubric={data.rubric} initial={data.score ?? null} allowRevision final
+      {judge && data.canScore && !data.correction ? <ScoreForm key={id} path={path} rubric={data.rubric} scale={data.scale} initial={data.score ?? null} allowRevision final
         onSaved={(score) => { setSaved({ id, score });refresh(); }} /> :
         judge ? <p>{data.score ? formatJudgingScore(data.score.total) : "Scoring is outside the configured review window."}</p> :
           data.scores.map((score) => <div key={score.version}><p>Weighted score {formatJudgingScore(score.total)}</p>
@@ -120,7 +125,7 @@ export function ClientEntryReview({ id, judge, final, scored, root = "" }: { id:
         {data.status !== "Not Shortlisted" && <button className="button button--secondary" disabled={action.busy}
           onClick={() => void action.act(path, { action: "remove" })}>{data.status === "Shortlisted" ? "Remove from shortlist" : "Mark not shortlisted"}</button>}
       </div>}
-      {final && (judge && data.canScore ? <ScoreForm path={path} rubric={data.rubric} initial={data.score ?? null} allowRevision final />
+      {final && (judge && data.canScore ? <ScoreForm path={path} rubric={data.rubric} scale={data.scale} initial={data.score ?? null} allowRevision final />
         : !data.eligible ? <p>This entry is outside the published final judging pool.</p>
           : judge ? <p>{data.score ? `Final score: ${formatJudgingScore(data.score.total)}` : "Final judging is not open."}</p>
             : <p>{data.scores.length ? data.scores.map((score) => formatJudgingScore(score.total)).join(", ") : "Final score pending."}</p>)}
@@ -135,7 +140,7 @@ export function ClientEntryReview({ id, judge, final, scored, root = "" }: { id:
   </section>;
 }
 
-function ScoredShortlist({ week }: { week: number }) {
+function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: boolean }) {
   const path = `/workflow/shortlist/${week}`;
   const { data, error, refresh } = useAdminData<{
     competitionId?: string;
@@ -190,10 +195,12 @@ function ScoredShortlist({ week }: { week: number }) {
           disabled={Boolean(data.selectionIssue) || !data.canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
           onClick={() => setConfirmation(true)}>Publish shortlist</button>
       </div>}
-      {confirmation && <Modal title={`Publish Week ${week} shortlist?`} className="shortlist-modal"
+      {confirmation && <Modal title={week === "final" ? "Publish final shortlist?" : `Publish round ${week} shortlist?`} className="shortlist-modal"
         onClose={() => { if (!action.busy) setConfirmation(false); }}>
         <p>{selected.length} shortlisted {selected.length === 1 ? "participant" : "participants"}</p>
-        <p>Publish these entries to the competition website and include them in combined final judging.</p>
+        <p>{week === "final" ? "Publish these finalists before assigning final prizes." : revised
+          ? "Publish these participants so they can enter the exclusive final round."
+          : "Publish these entries to the competition website and include them in combined final judging."}</p>
         {selectedRows.length > 0 && <ul className="shortlist-preview" aria-label="Entries to publish">
           {selectedRows.map(({ submissionId, name, score }) => <li key={submissionId}>
             <div><strong>{name}</strong><span>{submissionId}</span></div>
@@ -218,17 +225,18 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
   const rounds = useAdminData<{ rows: Round[] }>(view === "schedule" ? "/rounds" : null);
   const competition = useCompetitionSelection();
   const action = useWorkflowAction(refresh,data?.competitionId);
-  const [selectedWeek, setSelectedWeek] = useState<number>();
+  const [selectedWeek, setSelectedWeek] = useState<number | "final">();
   const [editing, setEditing] = useState(false);
   const [confirmFinal, setConfirmFinal] = useState(false);
   const [draft, setDraft] = useState<{ version: number; entries: string[] }>();
   const current = data?.publication;
   const version = current?.version ?? 0;
   const winnerLimit = data?.winnerCount ?? 3;
-  const slots = data?.scored ? Math.min(winnerLimit,data.ranking.length) : winnerLimit;
+  const ranking = data?.awardRanking ?? data?.ranking ?? [];
+  const slots = data?.scored ? Math.min(winnerLimit,ranking.length) : winnerLimit;
   const names = Array.from({ length:slots }, (_,index) => prizePosition(index+1));
   const assigned = (draft?.version === version ? draft.entries : current?.winners.map(({ submissionId }) => submissionId)) ?? [];
-  const activeWeek = data?.weeks.find(({ week }) => week === selectedWeek)?.week ?? data?.weeks[0]?.week;
+  const activeWeek = selectedWeek === "final" && data?.finalRound ? "final" : data?.weeks.find(({ week }) => week === selectedWeek)?.week ?? data?.weeks[0]?.week;
   const scheduleWeeks = data?.weeks.length ? data.weeks : (rounds.data?.rows ?? [])
     .map(({ number, opensAt, closesAt }) => ({ week: number, opensAt, closesAt, publishAfter: "", limit: undefined }));
   const scheduleFields = [
@@ -293,7 +301,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
         <dl className="detail-grid schedule-values">
           <div><dt>Competition start (IST)</dt><dd>{dateTime(data.event.startsAt)}</dd></div>
           <div><dt>Competition end (IST)</dt><dd>{dateTime(data.event.endsAt)}</dd></div>
-          <div><dt>Configured weeks</dt><dd>{data.weeks.length}</dd></div>
+          <div><dt>{data.revised ? "General rounds" : "Configured weeks"}</dt><dd>{data.weeks.length}</dd></div>
           <div><dt>Final prizes</dt><dd>{winnerLimit}</dd></div>
           <div><dt>Final announcement (IST)</dt><dd>{dateTime(data.event.resultsAt)}</dd></div>
           <div><dt>Competition status</dt><dd><Status value={competitionStatus
@@ -302,6 +310,17 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
         </dl>
         {data.competitionId && data.canEditOwnedSchedule===false &&
           <p className="muted small">This competition has ended or been archived. Its schedule is read-only.</p>}
+      </section>}
+      {["dashboard","schedule"].includes(view) && data.finalRound && <section className="panel inset">
+        <h2>Exclusive final round</h2>
+        <dl className="detail-grid">
+          <div><dt>Eligible participants</dt><dd>{data.eligibleFinalCount}</dd></div>
+          <div><dt>Submissions</dt><dd>{data.finalPool.length}</dd></div>
+          <div><dt>Completed reviews</dt><dd>{data.finalPool.length - data.pendingFinal}</dd></div>
+          <div><dt>Pending reviews</dt><dd>{data.pendingFinal}</dd></div>
+          <div><dt>Submissions (IST)</dt><dd>{dateTime(data.finalRound.opensAt)} to {dateTime(data.finalRound.closesAt)}</dd></div>
+          <div><dt>Final shortlist</dt><dd>{data.finalShortlistPublished ? "Published" : `Opens ${dateTime(data.finalRound.publishAfter)}`}</dd></div>
+        </dl>
       </section>}
       {["dashboard","schedule"].includes(view) && <div className="round-grid schedule-cards">
         {data.weeks.map((week) => {
@@ -327,8 +346,11 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
       {view === "ranking" && data.scored && activeWeek !== undefined && <>
         <div className="round-tabs" role="group" aria-label="Ranking week">{data.weeks.map(({ week }) =>
           <button type="button" key={week} className="button button--secondary" aria-pressed={activeWeek === week}
-            onClick={() => setSelectedWeek(week)}>Week {week}</button>)}</div>
-        <ScoredShortlist key={activeWeek} week={activeWeek} />
+            onClick={() => setSelectedWeek(week)}>{data.revised ? "Round" : "Week"} {week}</button>)}
+          {data.finalRound && <button type="button" className="button button--secondary" aria-pressed={activeWeek === "final"}
+            onClick={() => setSelectedWeek("final")}>Final round</button>}
+        </div>
+        <ScoredShortlist key={activeWeek} week={activeWeek} revised={data.revised} />
       </>}
       {view === "schedule" && data.canEditSchedule && (editing || !data.event) && <form className="panel inset form-stack schedule-editor" noValidate onSubmit={saveSchedule}>
         <h2>Configure competition schedule</h2>
@@ -366,17 +388,17 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
           <li key={entry.submissionId}><Link className="text-link" href={`/gallery/${entry.submissionId}?from=final`}>{entry.submissionId}</Link></li>)}</ul>}
         {view === "dashboard" && <p>{data.published?.length ?? 0} final winners published</p>}
       </section>}
-      {combined && <section className="panel table-panel"><div className="section-header"><h2>Combined ranking</h2></div>
-        {data.ranking.length ? <div className="table-scroll" role="region" aria-label="Combined final ranking" tabIndex={0}><table>
-          <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Entry</th><th>Week</th><th>Kolam photo</th><th>Score</th><th>Prize status</th>{showAssignment && <th>Assign prize</th>}</tr></thead>
-          <tbody>{data.ranking.map((row) => row.entryIds.map((id) => {
+      {combined && <section className="panel table-panel"><div className="section-header"><h2>{data.revised ? "Published final shortlist" : "Combined ranking"}</h2></div>
+        {ranking.length ? <div className="table-scroll" role="region" aria-label={data.revised ? "Published final shortlist" : "Combined final ranking"} tabIndex={0}><table>
+          <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Entry</th><th>Round</th><th>Kolam photo</th><th>Score</th><th>Prize status</th>{showAssignment && <th>Assign prize</th>}</tr></thead>
+          <tbody>{ranking.map((row) => row.entryIds.map((id) => {
             const published = data.published?.findIndex((entry) => entry.submissionId === id) ?? -1;
             const selected = assigned.indexOf(id);
             const savedPlace = current?.winners.findIndex((entry) => entry.submissionId === id) ?? -1;
-            const assignment = names.flatMap((label,index) => data.ranking[index]?.rank === row.rank ? [{ label,index }] : []);
+            const assignment = names.flatMap((label,index) => ranking[index]?.rank === row.rank ? [{ label,index }] : []);
             const sameParticipant = assigned.some((entry) => entry !== id && row.entryIds.includes(entry));
             return <tr key={id}><th scope="row">{row.rank}</th><td>{row.participantId}</td><td>{row.name}</td>
-              <td><Link className="text-link" href={`/gallery/${id}`}>{id}</Link></td><td>{data.entryWeeks?.[id] ?? id.match(/-W(\d+)-/)?.[1] ?? "—"}</td>
+              <td><Link className="text-link" href={`/gallery/${id}`}>{id}</Link></td><td>{data.revised ? "Final" : data.entryWeeks?.[id] ?? id.match(/-W(\d+)-/)?.[1] ?? "—"}</td>
               <td><div className="workflow-thumbnail"><PrivatePhoto id={id} kind="MAIN" /></div></td>
               <td>{formatJudgingScore(row.average)}</td><td><div className="winner-table-status">
                 <Status value={published >= 0 ? "Published" : savedPlace >= 0 ? "Assigned" : "Not Assigned"} />
@@ -389,7 +411,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
                     (_,slot) => slot === index ? (selected === index ? "" : id) : assigned[slot] ?? "") })}>
                   {selected === index ? `Remove ${label}` : `Assign ${label}`}</button>)}</td>}</tr>;
           }))}</tbody>
-        </table></div> : <p className="inset">Publish all weekly shortlists to see the combined ranking.</p>}
+        </table></div> : <p className="inset">{data.revised ? "Publish the final shortlist from Rankings to assign prizes." : "Publish all weekly shortlists to see the combined ranking."}</p>}
       </section>}
       {view === "ranking" && !data.scored && <section className="panel inset">
         <p>{data.pendingFinal} entries awaiting a finalized score</p>
@@ -399,9 +421,9 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
       {view === "winners" && Boolean(data.published?.length) && <PublishedWinnerCertificates
         key={data.competitionId ?? "legacy"} competitionId={data.competitionId} published={data.published ?? []} />}
       {view === "winners" && current?.state !== "PUBLISHED" && <section className="panel inset">
-        {!slots || data.ranking.length < slots || data.pendingFinal || data.scored && !data.canAssign ?
+        {!slots || ranking.length < slots || data.pendingFinal || data.scored && !data.canAssign ?
           <p>{data.weeks.some((week) => !week.publishedAt) ? `Awaiting shortlist publication for ${data.weeks.filter((week) => !week.publishedAt).map((week) => `Week ${week.week}`).join(", ")}.` :
-            !data.canAssign && data.scored ? "Winner assignment opens during the configured final review window." : "No eligible final ranking is available."}</p> :
+            !data.canAssign && data.scored ? data.revised ? "Publish the final shortlist before assigning winners." : "Winner assignment opens during the configured final review window." : "No eligible final ranking is available."}</p> :
           <form className="form-stack" onSubmit={selectWinners} key={current?.version ?? 0}>
             {data.scored ? <><h2>Prize preview</h2><ol>{names.map((label,index) =>
               <li key={label}>{label} · {assigned[index] || "Awaiting assignment"}</li>)}</ol></> :

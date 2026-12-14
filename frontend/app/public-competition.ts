@@ -5,9 +5,12 @@ import { useEffect, useState } from "react";
 export type Sponsor = { name:string;logo:string;link?:string | null };
 export type PublicCompetition = {
   active:boolean;demo?:boolean;reusable?:boolean;id?:string;name?:string;startsAt?:string;endsAt?:string;registrationOpen?:boolean;activeRound?:number;status?:string;
+  revised?: boolean; finalSubmissionOpen?: boolean; finalOpensAt?: string; finalClosesAt?: string;
+  finalShortlistAt?: string; finalShortlistSelectAt?: string; finalShortlistLimit?: number; resultsAt?: string;
+  finalShortlist?: { publishedAt: string; entries: { participantId: string; submissionId: string }[] };
   winnerCount?:number;giftHamper?:string | null; sponsors?:Sponsor[];prizes:string[];
   prizeSettings?: { position:number;title?:string | null;details?:string | null }[];
-  weeks:{ week:number;opensAt?:string;closesAt?:string;publishedAt:string|null;entries:{ participantId:string;submissionId:string }[] }[];
+  weeks:{ week:number;opensAt?:string;closesAt?:string;publishAfter?:string;limit?:number;publishedAt:string|null;entries:{ participantId:string;submissionId:string }[] }[];
   winners:{ participantId:string;name?:string;position?:number;prizeTitle?:string;prizeDetails?:string }[];
 };
 

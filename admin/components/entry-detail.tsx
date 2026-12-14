@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../lib/api";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -37,7 +38,7 @@ export function EntryDetail({ id }: { id: string }) {
   return <>
     <Link className="text-link back-link" href={returnLink}><ArrowLeft size={17} /> {historical ? "Back to records" : "Back to gallery"}</Link>
     <PageHeading title={entry?.submissionId ?? (entry || error ? "Entry details" : "Loading entry…")} action={entry && <Status value="Submitted" />}>
-      {entry && person ? `${person.name} · Week ${entry.round.number} · Slot ${entry.slot}` : "Entry details"}
+      {entry && person ? `${person.name} · ${roundLabel(entry.round)} · ${dateTime(entry.submittedAt)}` : "Entry details"}
     </PageHeading>
     {!entry || !person ? <DataState error={error} retry={refresh} /> : <div className="review-layout">
       <section className="panel inset">
@@ -63,7 +64,7 @@ export function EntryDetail({ id }: { id: string }) {
       <div className="stack">
         <section className="panel inset"><h2>Entry details</h2><dl className="detail-grid compact">
           <div><dt>Participant</dt><dd>{person.name}</dd></div><div><dt>Registration ID</dt><dd>{person.publicId}</dd></div>
-          <div><dt>Week and slot</dt><dd>Week {entry.round.number}, slot {entry.slot}</dd></div>
+          <div><dt>Round and entry number</dt><dd>{roundLabel(entry.round)}, entry {entry.slot}</dd></div>
           <div><dt>Submitted (IST)</dt><dd>{dateTime(entry.submittedAt)}</dd></div>
           {!judge && <><div><dt>Father’s or husband’s name</dt><dd>{person.relationName}</dd></div>
           <div><dt>Locality</dt><dd>{person.locality}</dd></div></>}

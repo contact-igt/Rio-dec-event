@@ -4,7 +4,7 @@ import type { AdminImageSigner } from "./admin-images.js";
 import { adminReadApi } from "./admin-read.js";
 import { competitionIdPattern } from "./competition-identity.js";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
-import { judgeReadScope } from "./judging.js";
+import { judgeReadScope, revisedScale, scale } from "./judging.js";
 import { shortSubmissionId } from "./submission-reference.js";
 import { shortlistState, weeklyReviewRows, type Candidate } from "./weekly-scoring.js";
 
@@ -22,8 +22,8 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
       return next();
     }
     if (typeof id !== "string" || !competitionIdPattern.test(id)) return response.status(404).json({ code: "NOT_FOUND" });
-    const [record] = await db.$queryRaw<{ id: string; name: string; status: string }[]>`
-      SELECT id,name,status FROM public.competitions WHERE id=${id}::uuid AND status<>'DRAFT' AND deleted_at IS NULL`;
+    const [record] = await db.$queryRaw<{ id: string; name: string; status: string; revised: boolean }[]>`
+      SELECT id,name,status,revised_workflow AS revised FROM public.competitions WHERE id=${id}::uuid AND status<>'DRAFT' AND deleted_at IS NULL`;
     if (!record || staff.role === "JUDGE" && !await judging.judgingAssignment.findFirst({
       where: { judgeId: staff.id, week: { round: { competitionId: id } } }, select: { roundId: true },
     })) return response.status(404).json({ code: "NOT_FOUND" });
@@ -71,7 +71,7 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
   });
   router.get("/rankings/:week", async (request,response) => {
     if (response.locals.staff.role !== "ADMIN") return response.status(403).json({ code: "FORBIDDEN" });
-    if (!/^(?:[1-9]|[1-4]\d|5[0-2])$/.test(request.params.week)) {
+    if (!/^(?:[1-9]|[1-4]\d|5[0-3])$/.test(request.params.week)) {
       return response.status(404).json({ code: "NOT_FOUND" });
     }
     const { view = "rankings", page = "1", limit = "12", q = "" } = request.query;
@@ -95,7 +95,7 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
       const names = new Map(people.map(({ publicId,name }) => [publicId,name]));
       const source = shortlist
         ? shortlist.map((item) => ({ ...item,name:names.get(item.participantId) ?? "",score:item.sum/1000 }))
-        : (await weeklyReviewRows(tx,round.id)).flatMap((entry,index) =>
+        : (await weeklyReviewRows(tx,round.id,response.locals.competition?.revised ? revisedScale : scale)).flatMap((entry,index) =>
           entry.value ? [{ ...entry,rank:index+1,score:entry.value.sum/1000 }] : []);
       const matches = source.filter((row) => [row.name,row.participantId,row.submissionId].some((value) => value.toLowerCase().includes(filters)));
       return { rows:matches.slice((Number(page)-1)*Number(limit),Number(page)*Number(limit)), total:matches.length,

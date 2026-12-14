@@ -231,3 +231,7 @@ The user approved compacting the public registration UI and pushing to rio/featu
 ## 2026-12-14 - Client revision phase 1 public landing page
 
 The user authorized a Phase 1 local checkpoint only. Do not push or deploy daily-entry copy, exclusive final round or four-way scoring until the approved, compatible backend and staff workflows are ready. No hosted updates or data changes were made.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+The client approved the revised daily policy, exclusive final workflow, four equal-weight criteria and 10 MB per-photo preparation for local implementation and a local checkpoint. Hosted migration, AWS changes, Git push and deployments remain pending separate approval. No competition was created or activated on the hosted system.

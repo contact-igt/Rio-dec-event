@@ -237,3 +237,7 @@ Implemented - Awaiting Review. Removed the repeated photo requirement from the r
 ## 2026-12-14 - Client revision phase 1 public landing page
 
 Implemented - Awaiting Review. The local public landing page has the bilingual title, Tamil Nadu eligibility, daily participation instructions, 2026 event calendar, revised bilingual rules and four equally weighted public criteria. Four supplied sponsor groups are visible by default while active competition sponsor settings take priority. Release remains local pending compatible Phase 2 enforcement, judging and publication. The official sharing creative and revised prize list are pending.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Implemented — Awaiting Review. Phase 2 adds an opt-in workflow with one daily IST entry, a distinct eligible-only final round, four equal-weight criteria, explicit final shortlist and winner publication, and verified winners-only certificates. Admin and Judge views distinguish general and final activity. Existing workflows retain their limits, scoring and history. The local checkpoint includes Phase 1 through its parent commit. No hosted changes. Backend: 51 passed on disposable PostgreSQL 17. The direct adapter accepted a 10,055,767-byte JPEG and a 10,278,393-byte PNG in one entry and rejected a photo over 10 MiB.

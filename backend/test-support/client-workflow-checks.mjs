@@ -37,6 +37,10 @@ export async function exerciseClientWorkflow(t, bootstrap, target) {
     const sql = await readFile(new URL("../deploy/" + name, import.meta.url), "utf8");
     await owner.query(sql.replace("CONNECT ON DATABASE rio_kolam TO", "CONNECT ON DATABASE rio_kolam_client_demo TO"));
   }
+  const revisedGrants = await readFile(new URL("../deploy/revised-competition-grants.sql", import.meta.url), "utf8");
+  await owner.query(revisedGrants.replaceAll("rio_official_admin_reader", "rio_admin_live_reader")
+    .replaceAll("rio_official_photo_writer", "rio_demo_photo_writer")
+    .replaceAll("rio_official_judging_writer", "rio_judging_writer"));
   const writer = new PrismaClient({ adapter: new PrismaPg({ ...target, database, user: "rio_judging_writer" }) });
   const reader = new PrismaClient({ adapter: new PrismaPg({ ...target, database, user: "rio_test_owner" }) });
   const photoWriter = new PrismaClient({ adapter: new PrismaPg({ ...target, database, user: "rio_demo_photo_writer" }) });

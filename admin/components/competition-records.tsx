@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../lib/api";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -90,7 +91,7 @@ export function CompetitionRecords({ id, name }: { id:string; name:string }) {
           {entries.data.rows.map((entry) => <article className="entry-card" key={entry.publicId}>
             <PrivatePhoto id={entry.publicId} kind="MAIN" root={root} available={entry.images.some(({ kind }) => kind==="MAIN")} />
             <div className="entry-body"><div className="entry-code"><span>{entryReference(entry)}</span><Status value={entry.reviewStatus ?? "Submitted"} /></div>
-              <h3>{entry.participant.name}</h3><p className="muted small">{entry.participant.publicId} · Week {entry.round.number}</p>
+              <h3>{entry.participant.name}</h3><p className="muted small">{entry.participant.publicId} · {roundLabel(entry.round)}</p>
               <p>Weighted score {score(entry.score)}</p>{openEntry(entryReference(entry))}</div></article>)}
         </div> : <EmptyState title={search ? "No matching submissions" : "No submissions this week"} />)}
         {(tab==="rankings" || tab==="shortlists") && rankings.data && (rankings.data.rows.length ?

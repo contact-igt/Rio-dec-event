@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { instagram, rules } from "./content";
+import { instagram, legacyParticipationRule, rules } from "./content";
 
 import { Bilingual } from "./registration-copy";
 
@@ -20,9 +20,13 @@ export function TermsAndConditionsLink() {
   }}>terms and conditions</a>;
 }
 
-const previewRules = rules.slice(0, 7);
 
-export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode }) {
+
+export function CompetitionRules({ headingIcon, revised = true }: { headingIcon: React.ReactNode; revised?: boolean }) {
+  const publicRules = revised ? rules : rules.map((rule, index) => index === 1 ? legacyParticipationRule : index === rules.length - 1
+    ? ["Published shortlisted entries qualify for final judging.", "வெளியிடப்பட்ட பட்டியலில் தேர்வான கோலங்கள் இறுதி மதிப்பீட்டுக்குத் தகுதி பெறும்."] as const
+    : rule);
+  const previewRules = publicRules.slice(0, 7);
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDivElement>(null);
   const previewList = useRef<HTMLUListElement>(null);
@@ -72,7 +76,7 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
         </div>
         <div className="rules-dialog-body" tabIndex={0} role="region" aria-labelledby="rules-dialog-heading">
           <ul className="rules-list" role="list">
-            {rules.map(([rule, tamil]) => <li key={rule}><span><Bilingual tamil={tamil}>{rule}</Bilingual></span></li>)}
+            {publicRules.map(([rule, tamil]) => <li key={rule}><span><Bilingual tamil={tamil}>{rule}</Bilingual></span></li>)}
             <li><span><Bilingual tamil="பங்கேற்பாளர்கள் ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனையின் அதிகாரப்பூர்வ இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர வேண்டும். பரிசு வழங்குவதற்கு முன், அவர்கள் பக்கத்தைப் பின்தொடர்கிறார்களா என்பது சரிபார்க்கப்படலாம். அதிகாரப்பூர்வ பக்கத்தைப் பின்தொடராதது பரிசு பெறும் தகுதியைப் பாதிக்கலாம்.">Participants must follow the <a className="text-button" href={instagram}>official RIO Hospital Instagram page</a>. Instagram follow status may be verified before prize distribution. Failure to follow the official page may affect prize eligibility.</Bilingual></span></li>
           </ul>
         </div>

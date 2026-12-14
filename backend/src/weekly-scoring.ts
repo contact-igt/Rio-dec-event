@@ -1,6 +1,6 @@
 import type { Prisma } from "./generated/prisma/client.js";
 import { compareFinalized, criterionUnits, rankFinalized } from "./event-results.js";
-import { rubric, scale } from "./judging.js";
+import { revisedRubric, revisedScale, rubric, scale } from "./judging.js";
 import { shortSubmissionId } from "./submission-reference.js";
 
 export type Candidate = { participantId: string; submissionId: string; sum: number; criteria: number[] };
@@ -8,12 +8,12 @@ export type WeeklyScore = { version: number; marks: Prisma.JsonValue; total: Pri
   comments: string; reason: string | null; recordedAt: Date };
 type Db = Prisma.TransactionClient;
 
-export function exactWeeklyScore(score: WeeklyScore) {
+export function exactWeeklyScore(score: WeeklyScore, expectedScale: string = scale) {
   const stored = score.marks as { scale?: string; criteria?: Record<string, number> } | null;
-  if (!score.finalized || stored?.scale !== scale || !stored.criteria) return;
+  if (!score.finalized || stored?.scale !== expectedScale || !stored.criteria) return;
   const criteria = criterionUnits(score.marks);
   if (!criteria) return;
-  const sum = rubric.reduce((value, { key, weight }) => value + stored.criteria![key] * weight, 0);
+  const sum = (expectedScale === revisedScale ? revisedRubric : rubric).reduce((value, { key, weight }) => value + stored.criteria![key] * weight, 0);
   if (score.total.mul(100).toNumber() !== sum) return;
   return { sum, criteria };
 }
@@ -26,7 +26,7 @@ export function recommendShortlist(candidates: Candidate[], limit: number) {
   return { rows, recommended };
 }
 
-export async function weeklyReviewRows(db: Db, roundId: string) {
+export async function weeklyReviewRows(db: Db, roundId: string, expectedScale: string = scale) {
   const rows = await db.$queryRaw<(Partial<WeeklyScore> & { participantId: string; legacyId: string; name: string; slot: number; week: number; judgeCount: number; revised: boolean })[]>`
     SELECT p.public_id AS "participantId",s.public_id AS "legacyId",p.name,s.slot,r.number AS week,roster.n AS "judgeCount",
       coalesce(w.version,0) AS version, CASE WHEN w.version IS NOT NULL THEN w.marks ELSE j.marks END AS marks,
@@ -42,7 +42,7 @@ export async function weeklyReviewRows(db: Db, roundId: string) {
       AND NOT EXISTS (SELECT 1 FROM public.published_score_amendments a WHERE a.score_id=j.id AND a.approved_at IS NOT NULL)
     WHERE s.round_id=${roundId}::uuid AND s.status='SUBMITTED'`;
   return rows.map((row) => {
-    const value = row.judgeCount === 1 && row.total ? exactWeeklyScore(row as WeeklyScore) : undefined;
+    const value = row.judgeCount === 1 && row.total ? exactWeeklyScore(row as WeeklyScore, expectedScale) : undefined;
     return { participantId: row.participantId, name: row.name, week: row.week,
       submissionId: shortSubmissionId(row.participantId,row.week,row.slot) ?? row.legacyId, value,
       status: value ? "Scored" : row.revised && !row.finalized ? "Draft Score" : "Pending Review" };

@@ -11,7 +11,7 @@ import { detectPerson } from "./person-photo.js";
 import { competitionIdPattern } from "./competition-identity.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const maximumFileBytes = 5 * 1024 * 1024;
+import { maximumPhotoBytes as maximumFileBytes, maximumMultipartBytes } from "./photo-upload-limits.js";
 const maximumPixels = 16_000_000;
 const grantLifetimeMs = 10 * 60_000;
 const names = { kolam: "MAIN", verification: "VERIFICATION" } as const;
@@ -135,7 +135,7 @@ export function privatePhotoRoutes(
   submissions: ReturnType<typeof createPrivatePhotoSubmissions> | undefined,
   { token, roundId, expiresAt, origin, now, openRound, indianMobiles = false, privateMemberLookup = false, personDetector = detectPerson, profileDb }: {
     token: string; roundId?: string; expiresAt: number; origin: string; now: () => number;
-    openRound?: () => Promise<{ id: string; number: number; closesAtMs?: number; competitionId?: string; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
+    openRound?: () => Promise<{ id: string; number: number; closesAtMs?: number; competitionId?: string; revised?: boolean; final?: boolean; finalEntryPolicy?: "DAILY" | "ONCE"; service: ReturnType<typeof createPrivatePhotoSubmissions> }>;
     indianMobiles?: boolean;
     privateMemberLookup?: boolean;
     personDetector?: typeof detectPerson;
@@ -147,7 +147,7 @@ export function privatePhotoRoutes(
   async function current() {
     if (openRound) return openRound();
     if (!roundId || !submissions) throw new PrivatePhotoError(409, "ROUND_CLOSED");
-    return { id: roundId, number: undefined, closesAtMs: undefined, competitionId:undefined, service: submissions };
+    return { id: roundId, number: undefined, closesAtMs: undefined, competitionId:undefined, revised:false, final:false, finalEntryPolicy:undefined, service: submissions };
   }
   router.use((request, _response, next) => {
     if (request.get("Origin") !== origin) throw new PrivatePhotoError(403, "ORIGIN_NOT_ALLOWED");
@@ -164,7 +164,9 @@ export function privatePhotoRoutes(
     const context = round.competitionId ? { competitionId:round.competitionId,roundId:round.id } : {};
     if (request.body?.profile !== undefined && round.competitionId &&
         (request.body.competitionId !== round.competitionId || request.body.roundId !== round.id)) throw new PrivatePhotoError(409,"ROUND_CLOSED");
-    if (privateMemberLookup && reference === undefined) return response.json({ ...context,week: round.number, registered: false, remaining: 2 });
+    const policy = round.revised ? { allowance: round.final && round.finalEntryPolicy === "ONCE" ? "FINAL_ONCE" : "DAILY", final: Boolean(round.final) } : {};
+    if (privateMemberLookup && reference === undefined) return response.json({ ...context, ...policy, week: round.number,
+      registered: false, remaining: round.final ? null : round.revised ? 1 : 2 });
     const status = await round.service.memberStatus(phone, reference);
     let missingProfile: { address: boolean; instagram: boolean; consent: boolean } | undefined;
     if (profileDb && reference && status.registered) {
@@ -196,7 +198,7 @@ export function privatePhotoRoutes(
         missingProfile = { address: false, instagram: false, consent: false };
       }
     }
-    return response.json({ ...status, ...context, week: round.number, ...(missingProfile ? { missingProfile } : {}) });
+    return response.json({ ...status, ...context, ...policy, week: round.number, ...(missingProfile ? { missingProfile } : {}) });
   });
   router.post("/grants", express.json({ limit: "1kb", inflate: false }), async (request, response) => {
     const publicId: unknown = request.body?.publicId;
@@ -222,7 +224,7 @@ export function privatePhotoRoutes(
   router.post("/check-person", (request, _response, next) => {
     if (!request.is(["image/jpeg", "image/png"])) throw new PrivatePhotoError(415, "PHOTO_TYPE_UNSUPPORTED");
     next();
-  }, boundedPhotoUpload("5mb", async (request, response) => {
+  }, boundedPhotoUpload(maximumFileBytes, async (request, response) => {
     if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(422, "PHOTO_INVALID");
     const photo = await decodePhoto({ kind: "VERIFICATION", mimeType: request.get("Content-Type")!, body: request.body });
     await requirePerson(photo.body, personDetector);
@@ -235,7 +237,7 @@ export function privatePhotoRoutes(
     }
     if (!request.is("multipart/form-data")) throw new PrivatePhotoError(415, "MULTIPART_REQUIRED");
     next();
-  }, boundedPhotoUpload("11mb", async (request, response) => {
+  }, boundedPhotoUpload(maximumMultipartBytes, async (request, response) => {
     grant.verify(request.get("X-RIO-Upload-Grant"));
     if (!Buffer.isBuffer(request.body)) throw new PrivatePhotoError(400, "TWO_PHOTOS_REQUIRED");
     const parts = await readPhotoParts(request.body, request.get("Content-Type") ?? "");
@@ -249,7 +251,7 @@ export function privatePhotoRoutes(
     const round = await current();
     if (round.id !== authorizedRound || round.competitionId !== competitionId) throw new PrivatePhotoError(409, "ROUND_CLOSED");
     const result = await round.service.submit(participantRef, request.get("Idempotency-Key")!, photos, grantEndsAt, round.number);
-    const status = openRound ? { week: round.number, remaining: await round.service.remainingAfterSubmission(participantRef) } : {};
+    const status = openRound ? { week: round.number, ...(round.revised ? { final: Boolean(round.final), allowance: round.final && round.finalEntryPolicy === "ONCE" ? "FINAL_ONCE" : "DAILY" } : {}), remaining: await round.service.remainingAfterSubmission(participantRef) } : {};
     response.status(result.created ? 201 : 200).json({ publicId: result.publicId, submissionId: result.submissionId, ...status });
   }));
   const reportError: ErrorRequestHandler = (error, _request, response, _next) => {

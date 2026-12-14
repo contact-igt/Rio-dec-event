@@ -328,3 +328,7 @@ List upload formats and the 5 MB limit once by the photo cards and associate it 
 ## 2026-12-14 - Client revision phase 1 public landing page
 
 Use the client-approved December 16, 2026 through January 16, 2027 event presentation, with winners announced January 17. Separate three general rounds from the exclusive final round. Each general round can shortlist ten unique eligible participants and overlaps across rounds are allowed. The final uses new entries and selects ten finalists before three prize winners. The landing calendar uses event-scoped fallback dates and the existing API supplies configured general rounds, competition period and availability. Do not infer an official opening or closing hour.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Use a server-side Asia/Kolkata date key per participant and competition. Reserve the key atomically with the entry and release it on failed upload. Final eligibility is derived from published general-round shortlists. The same participant qualifies once across rounds. The final allowance is configurable as daily or once for the entire round pending client choice. The four-criterion rubric is versioned as equal-tenths-v2. Scores are stored in the existing hundred-point format, with previous five-criterion scores untouched. Final shortlist selection, shortlist publication and winner publication have distinct gates. Corrections retain prior snapshots until explicit republication.

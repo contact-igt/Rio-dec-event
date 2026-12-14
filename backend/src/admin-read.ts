@@ -4,17 +4,18 @@ import type { AdminImageSigner } from "./admin-images.js";
 import { isParticipantId } from "./participant-id.js";
 import { shortSubmissionId, submissionLookup, withSubmissionId } from "./submission-reference.js";
 import { scheduledRound } from "./round-schedule.js";
+import { revisedScale, scale } from "./judging.js";
 import { weeklyReviewRows } from "./weekly-scoring.js";
 
 const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
 const competitionWeeks = { number: { gte: 1, lte: 3 } };
-const entrySelect = {
+const entrySelect = (exclusiveFinal: boolean) => ({
   publicId: true, slot: true, submittedAt: true, status: true,
   participant: { select: { publicId: true, name: true } },
-  round: { select: { number: true } },
+  round: { select: { number: true, exclusiveFinal } },
   images: { select: { kind: true }, take: 2 },
-} as const;
+} as const);
 const personSelect = {
   publicId: true, name: true, age: true, whatsapp: true, email: true, locality: true, createdAt: true,
   _count: { select: { submissions: { where: completed } } },
@@ -106,9 +107,9 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       const submissions = await transaction.submission.count({ where: access.submissions });
       const rounds = await transaction.round.findMany({
         where: access.competitionId !== undefined ? access.rounds : competitionWeeks, orderBy: { number: "asc" },
-        select: { ...roundSelect, _count: { select: { submissions: { where: access.submissions } } } },
+        select: { ...roundSelect, exclusiveFinal: Boolean(access.competitionId), _count: { select: { submissions: { where: access.submissions } } } },
       });
-      const recent = await transaction.submission.findMany({ where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }], take: 5, select: entrySelect });
+      const recent = await transaction.submission.findMany({ where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }], take: 5, select: entrySelect(Boolean(access.competitionId)) });
       return { participants, submissions, rounds, recent };
     }, { isolationLevel: "RepeatableRead" });
     const scheduled = timing(rounds);
@@ -154,7 +155,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
         photoUsageRecordedAt: clientWorkflow && !access.judge,
         submissions: {
           where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-          take: limit, skip: (page - 1) * limit, select: entrySelect,
+          take: limit, skip: (page - 1) * limit, select: entrySelect(Boolean(access.competitionId)),
         },
       },
     });
@@ -163,7 +164,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       where: access.rounds,
       orderBy: { number: "asc" },
       select: {
-        ...roundSelect,
+        ...roundSelect, exclusiveFinal: Boolean(access.competitionId),
         _count: { select: { submissions: { where: { ...access.submissions, participant: { publicId: id } } } } },
       },
     });
@@ -179,7 +180,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const access = scope(response, clientWorkflow);
     const rows = await db.round.findMany({
       where: access.rounds, orderBy: { number: "asc" },
-      select: { ...roundSelect, _count: { select: { submissions: { where: access.submissions } } } },
+      select: { ...roundSelect, exclusiveFinal: Boolean(access.competitionId), _count: { select: { submissions: { where: access.submissions } } } },
     });
     const scheduled = timing(rows);
     return response.json({ rows: scheduled, currentRound: activeWeek(scheduled) });
@@ -194,7 +195,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const where = submissionFilters(access, options);
     const { total, rows } = await db.$transaction(async (transaction) => {
       const total = await transaction.submission.count({ where });
-      const rows = await transaction.submission.findMany({ where, select: { ...entrySelect, id: true, roundId: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
+      const rows = await transaction.submission.findMany({ where, select: { ...entrySelect(Boolean(access.competitionId)), id: true, roundId: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
       return { total, rows };
     }, { isolationLevel: "RepeatableRead" });
     const finalized = new Set(access.judge?.finalized);
@@ -202,7 +203,11 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       SELECT submission_id AS id,shortlisted FROM public.shortlist_reviews WHERE submission_id=ANY(${rows.map(({ id }) => id)}::uuid[])` : [];
     const decisions = new Map(shortlist.map(({ id, shortlisted }) => [id, shortlisted]));
     const scores = weeklyScoring && judging ? new Map((await Promise.all([...new Set(rows.map(({ roundId }) => roundId))]
-      .map((id) => weeklyReviewRows(judging,id)))).flat().map((row) => [row.submissionId,row])) : undefined;
+      .map(async (id) => {
+        const [row] = await judging.$queryRaw<{ revised: boolean }[]>`SELECT c.revised_workflow AS revised
+          FROM public.rounds r JOIN public.competitions c ON c.id=r.competition_id WHERE r.id=${id}::uuid`;
+        return weeklyReviewRows(judging,id,row?.revised ? revisedScale : scale);
+      }))).flat().map((row) => [row.submissionId,row])) : undefined;
     return response.json({ total, rows: rows.map(({ id, roundId: _roundId, ...entry }) => ({ ...withSubmissionId(entry),
       ...(scores ? (() => {
         const score = scores.get(withSubmissionId(entry).submissionId ?? entry.publicId);
@@ -219,7 +224,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const access = scope(response, clientWorkflow);
     const entry = await db.submission.findFirst({
       where: { ...lookup, ...access.submissions },
-      select: { ...entrySelect, id: true, roundId: true, participant: { select: { ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge } } },
+      select: { ...entrySelect(Boolean(access.competitionId)), id: true, roundId: true, participant: { select: { ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge } } },
     });
     if (!entry || !entry.submittedAt) return missing(response);
     const { id: rowId, roundId, ...record } = entry;

@@ -137,7 +137,8 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
     const result = await db.$transaction(async (tx) => {
       const scope = response.locals.competitionId;
       const [match] = await tx.$queryRaw<{ participantId: string; publicId: string; phone:string }[]>`SELECT r.participant_id AS "participantId",
-        p.public_id AS "publicId",p.whatsapp AS phone FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
+        p.public_id AS "publicId",${official ? Prisma.sql`p.whatsapp` : Prisma.sql`''::text`} AS phone
+        FROM public.returning_code_requests r JOIN public.participants p ON p.id=r.participant_id
         WHERE r.id=${String(request.params.id)}::uuid AND r.resolved_at IS NULL
           ${official && !scope ? Prisma.sql`AND p.competition_id IS NOT NULL` :
             scoped ? Prisma.sql`AND p.competition_id IS NOT DISTINCT FROM ${scope ?? null}::uuid` : Prisma.empty}
@@ -156,7 +157,7 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
         }
       }
       const recipient = await reader.participant.findUnique({ where: { publicId: target.publicId }, select: { whatsapp: true } });
-      if (!recipient || recipient.whatsapp !== match.phone) return undefined;
+      if (!recipient || (official && recipient.whatsapp !== match.phone)) return undefined;
       const code = target.publicId + "." + randomBytes(32).toString("base64url");
       const digest = hash(code);
       await tx.$executeRaw`INSERT INTO public.returning_code_replacements (participant_id,code_hash) VALUES (${target.id}::uuid,${digest})

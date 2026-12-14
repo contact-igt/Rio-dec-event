@@ -33,6 +33,7 @@ function lifecycleMessage(code?:string, weeks?:number[]) {
 }
 type Week = { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number };
 type Draft = Summary & {
+  revised?: boolean; finalEntryPolicy?: "DAILY" | "ONCE"; finalShortlistLimit?: number; finalShortlistAt?: string; finalShortlistSelectAt?: string; finalReviewOpensAt?: string;
   finalOpensAt: string; finalClosesAt: string; resultsAt: string; winnerCount: number; weeks: Week[]; revision: number;
   giftHamper?: string | null; prizes?: { position: number; title: string | null; details: string | null; visible: boolean }[];
 };
@@ -48,6 +49,7 @@ const roundFields = [
 const ist = (value: string) => new Date(Date.parse(value) + 330 * 60_000).toISOString().slice(0,16);
 
 function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): void; onCancel(): void }) {
+  const [revised, setRevised] = useState(draft?.revised ?? !draft);
   const [count, setCount] = useState(draft?.weeks.length ?? 0);
   const [winnerCount, setWinnerCount] = useState(draft ? String(draft.winnerCount) : "");
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -80,7 +82,12 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
       await adminRequest(draft ? "/competitions/" + draft.id : "/competitions", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: form.get("name"), revision: draft?.revision, winnerCount: Number(winnerCount), giftHamper: form.get("giftHamper"),
+          name: form.get("name"), revision: draft?.revision, winnerCount: Number(winnerCount), giftHamper: form.get("giftHamper"), revised,
+          ...(revised ? { finalEntryPolicy: form.get("finalEntryPolicy") ?? draft?.finalEntryPolicy,
+            finalReviewOpensAt: stamp("finalReviewOpensAt",draft?.finalReviewOpensAt),
+            finalShortlistAt: stamp("finalShortlistAt",draft?.finalShortlistAt),
+            finalShortlistSelectAt: stamp("finalShortlistSelectAt",draft?.finalShortlistSelectAt),
+            finalShortlistLimit: Number(form.get("finalShortlistLimit")) } : {}),
           prizes: Array.from({ length: prizeCount }, (_, index) => {
             const position = index+1;
             return { position, title: form.get("prize-title-"+position), details: form.get("prize-details-"+position),
@@ -105,6 +112,7 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
         known?.status === 413 ? "The draft is too large to save. Shorten the prize or hamper details and try again." :
         known?.status === 429 ? "Too many requests. Wait a moment before saving again." :
         known?.code === "COMPETITION_CHANGED" ? "This draft was updated elsewhere. Reopen it to load the latest changes." :
+        known?.code === "SCHEDULE_LOCKED" ? "The current competition workflow or published schedule is locked." :
         known?.code === "COMPETITION_READ_ONLY" ? "This competition is no longer an editable draft." :
         known?.fields ? "Check the highlighted fields." : "Could not save the competition draft. Try again.");
     } finally {
@@ -115,7 +123,14 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
     <h2>{draft ? "Edit competition settings" : "New competition draft"}</h2>
     <fieldset><legend>Competition settings</legend>
       {input("name", "Competition name", "text", draft?.name)}
-      <label>Number of rounds
+      <label>Workflow
+        <select value={revised ? "revised" : "legacy"} disabled={Boolean(draft && draft.status !== "DRAFT")}
+          onChange={(event) => setRevised(event.currentTarget.value === "revised")}>
+          <option value="revised">Daily submissions and exclusive final</option>
+          <option value="legacy">Weekly submissions and legacy final review</option>
+        </select>
+      </label>
+      <label>Number of general rounds
         <select value={count} disabled={draft !== undefined && draft.status!=="DRAFT"} onChange={(event) => setCount(Number(event.currentTarget.value))}
           aria-invalid={Boolean(fields.weeks)} aria-describedby={fields.weeks ? "draft-error-weeks" : undefined}>
           <option value={0} disabled>Select the number of rounds</option>
@@ -127,13 +142,28 @@ function DraftForm({ draft, onSaved, onCancel }: { draft?: Draft; onSaved(): voi
     </fieldset>
     {Array.from({ length: count }, (_, index) => {
       const week = index+1;
-      return <fieldset key={week}><legend>Week {week}</legend>
+      return <fieldset key={week}><legend>{revised ? "General round" : "Week"} {week}</legend>
         {roundFields.map(([key,prefix,label]) => input(prefix+"-"+week,label,"datetime-local",draft?.weeks[index]?.[key]))}
         {input("limit-"+week,"Shortlist limit","number",draft?.weeks[index]?.limit)}
       </fieldset>;
     })}
-    <fieldset><legend>Final awards</legend>
-      {scheduleFields.slice(2).map(([key,label]) => input(key,label,"datetime-local",draft?.[key]))}
+    <fieldset><legend>{revised ? "Exclusive final round and results" : "Final awards"}</legend>
+      {scheduleFields.slice(2).map(([key,label]) => input(key,revised && key === "finalOpensAt" ? "Final submissions open" :
+        revised && key === "finalClosesAt" ? "Final submissions close" : label,"datetime-local",draft?.[key]))}
+      {revised && <>
+        <p>Only participants in a published general-round shortlist can submit in the final round.</p>
+        <label>Final-round submission allowance
+          <select name="finalEntryPolicy" defaultValue={draft?.finalEntryPolicy ?? "DAILY"}
+            disabled={Boolean(draft && draft.status !== "DRAFT")}>
+            <option value="DAILY">One entry per IST calendar day</option>
+            <option value="ONCE">One entry for the entire final round</option>
+          </select>
+        </label>
+        {input("finalReviewOpensAt","Final judging opens","datetime-local",draft?.finalReviewOpensAt)}
+        {input("finalShortlistSelectAt","Final shortlist selection opens","datetime-local",draft?.finalShortlistSelectAt)}
+        {input("finalShortlistAt","Final shortlist publication opens","datetime-local",draft?.finalShortlistAt)}
+        {input("finalShortlistLimit","Final shortlist count","number",draft?.finalShortlistLimit ?? 10)}
+      </>}
       <label>Number of final prizes
         <input name="winnerCount" type="number" min="1" max="20" value={winnerCount}
           onChange={(event) => setWinnerCount(event.currentTarget.value)} aria-invalid={Boolean(fields.winnerCount)}

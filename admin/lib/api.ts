@@ -1,7 +1,7 @@
 export type ImageKind = "MAIN" | "VERIFICATION";
 export type StaffProfile = { email: string; role: "ADMIN" | "JUDGE"; displayName?: string; judging?: boolean; clientWorkflow?: boolean; weeklyScoring?: boolean };
 export type Round = {
-  number: number; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
+  number: number; exclusiveFinal?: boolean; opensAt: string; closesAt: string; status: "PLANNED" | "OPEN" | "CLOSED";
   _count: { submissions: number };
 };
 export type Person = {
@@ -11,10 +11,12 @@ export type Person = {
 export type PersonDetail = Person & { relationName: string; address: string; consentAt: string; instagramConfirmedAt?: string | null;
   photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null };
 export type Entry = {
-  publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number }; slot: number;
+  publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number; exclusiveFinal?: boolean }; slot: number;
   submittedAt: string; score?: number | null; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
 };
+export const roundLabel = (round: Pick<Round, "number" | "exclusiveFinal">) => round.exclusiveFinal ? "Final round" : `Week ${round.number}`;
 export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
+export const submissionReferencePattern = /^RIO(?:-(?:DEMO-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|\d{3,19}-W[1-9]\d{0,3}-(?:0[1-9]|[1-9]\d{1,9}))$/i;
 export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDetail; previous: string | null; next: string | null;
   photoCheckStatus?: "PENDING" | "COMPLETE" | "FAILED" | "PARTIAL";
   photoMatches?: { entry: string; week: number; kind: ImageKind; sourceKind: ImageKind; exact: boolean; similar: boolean; filename: boolean; accessible: boolean }[] };

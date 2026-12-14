@@ -12,8 +12,8 @@ type Judging = { scale?: string; rubric: Criterion[]; mine?: Score | null; summa
   corrections?: { id: string; judgeId: string; reason: string; total: number; proposedBy: string; approvedBy: string | null;
     marks: Record<string, number> }[] };
 
-export function ScoreForm({ path, rubric, initial, allowRevision, final = false, onSaved }: {
-  path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean; final?: boolean; onSaved?(score: Score): void;
+export function ScoreForm({ path, rubric, initial, allowRevision, final = false, scale = judgingScale, onSaved }: {
+  path: string; rubric: Criterion[]; initial: Score | null; allowRevision?: boolean; final?: boolean; scale?: string; onSaved?(score: Score): void;
 }) {
   const [score, setScore] = useState(initial);
   const [marks, setMarks] = useState<Record<string, string>>(Object.fromEntries(Object.entries(initial?.marks ?? {}).map(([key, value]) => [
@@ -41,14 +41,14 @@ export function ScoreForm({ path, rubric, initial, allowRevision, final = false,
       return;
     }
     if (entries.some(({ tenths }) => tenths === undefined || (tenths === null && (finalize || initial?.legacy)))) {
-      setError(finalize ? "Enter all five marks from 0 to 10 in increments of 0.1 before finalizing."
+      setError(finalize ? "Enter every criterion mark from 0 to 10 in increments of 0.1 before finalizing."
         : "Use increments of 0.1 and re-enter any legacy mark that needs a new value.");
       return;
     }
     setProcessing(true); setMessage(""); setError("");
     try {
       const saved = await adminRequest<Score>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        scale: judgingScale, marks: Object.fromEntries(entries.map(({ key, tenths }) => [key, tenths])), comments, finalize, version: score?.version ?? 0,
+        scale, marks: Object.fromEntries(entries.map(({ key, tenths }) => [key, tenths])), comments, finalize, version: score?.version ?? 0,
         ...(final ? { action: "score" } : {}),
         ...(editing ? { reason } : {}),
       }) });

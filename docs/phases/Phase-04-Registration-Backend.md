@@ -71,3 +71,7 @@ The existing form and API show a single sequential registration ID across weeks.
 ## 2026-12-14 - Client revision phase 1 public landing page
 
 Phase 2 impact from frontend inspection. private-photo-submissions.ts computes remaining slots and reserves slots [1,2], private-photo-routes.ts exposes the participant allowance and performs grant and upload validation, and private-website-adapter.ts verifies returning identity and proxies uploads. Reuse or adapt registration.ts and private-registration-server.ts for the existing per-competition identity and returning-code path. competition-entry.ts resolves open round ownership. Review the Submission participant/round/slot uniqueness in backend/prisma/schema.prisma for a concurrency-safe IST daily cap. Preserve retry idempotency and existing records. No deity or sacred-figure enforcement was found in backend/src or backend/prisma. Preserve the 5 MiB per-photo and 11 MiB multipart path across private-photo-routes.ts, bounded-photo-upload.ts, private-website-adapter.ts, the documented Nginx body limit and private-photo-storage.ts.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Implemented — Awaiting Review. Revised competitions enforce a single IST date key per participant and reuse the existing private returning code. The optional registration ID verifies a match with the authenticated participant. The final uses a separate round and accepts entries from published general-shortlist participants only. Historical competitions retain weekly limits.

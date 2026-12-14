@@ -5,8 +5,9 @@ import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { prizes } from "./content";
 
 type Updates = { competitionId?: string; registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
-  entries?: { week: number; submissionId: string; underReview?: boolean; status: "PENDING" | "SHORTLISTED" | "NOT_SHORTLISTED" }[];
+  entries?: { week: number; submissionId: string; final?: boolean; submittedOn?: string; underReview?: boolean; status: "PENDING" | "SHORTLISTED" | "NOT_SHORTLISTED" }[];
   shortlisted?: { week: number; published: boolean; entries: string[] }[];
+  finalRound?: { eligible: boolean; submissionOpen: boolean; canSubmit: boolean; published: boolean; shortlisted: boolean };
   final?: { published: boolean; place: number; certificate: boolean; prizeTitle?: string | null } };
 
 type Credentials = { whatsapp: string; returningCode: string };
@@ -110,13 +111,21 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
       {error && <p className="form-status" role="alert">{error}</p>}
       {updates && <div className="form-status" role="status">
         <p>Registration confirmed. {updates.submissions} completed {updates.submissions === 1 ? "submission" : "submissions"}.</p>
-        {updates.entries && <ul>{updates.entries.map(({ week,submissionId,status,underReview }) => <li key={submissionId}>
-          Week {week} · {submissionId} · Submission received · {status === "PENDING" ? (underReview ? "Under review · results pending publication" : "Results pending publication") :
+        {updates.entries && <ul>{updates.entries.map(({ week,submissionId,status,underReview,final,submittedOn }) => <li key={submissionId}>
+          {final ? "Final round" : `Round ${week}`}{submittedOn ? ` · ${submittedOn} IST` : ""} · {submissionId} · Submission received · {status === "PENDING" ? (underReview ? "Under review · results pending publication" : "Results pending publication") :
             status === "SHORTLISTED" ? "Shortlisted" : "Not shortlisted"}
         </li>)}</ul>}
         {updates.shortlisted && <ul>{updates.shortlisted.map(({ week, published, entries }) => <li key={week}>Week {week}: {
           !published ? "Shortlist pending" : entries.length ? `Shortlisted: ${entries.join(", ")}` : "No shortlisted entries"
         }</li>)}</ul>}
+        {updates.finalRound && <div>
+          <p>{updates.finalRound.eligible ? "You qualified for the exclusive final round." : "You have not qualified for the exclusive final round."}</p>
+          {updates.finalRound.eligible && <p>{updates.finalRound.submissionOpen
+            ? updates.finalRound.canSubmit ? "You can submit a new final-round entry." : "Your final-round allowance has been used."
+            : "Final-round submissions are currently closed."}</p>}
+          <p>{updates.finalRound.published ? updates.finalRound.shortlisted ? "You are on the published final shortlist."
+            : "You are not on the published final shortlist." : "Final shortlist pending publication."}</p>
+        </div>}
         {updates.final && <p>{
           !updates.final.published ? "Final results pending." : updates.final.place ? `Congratulations! You won ${updates.final.prizeTitle ??
             prizes[updates.final.place - 1]?.label ?? `Prize ${updates.final.place}`}.` : "Final results published."

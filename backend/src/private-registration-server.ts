@@ -167,7 +167,7 @@ export function createPrivateRegistrationApp(
   if (recovery) app.use("/api/returning-codes", authenticate, requireActiveWindow, recovery);
   if (competitionDb) app.get("/api/competition-entry", authenticate, requireActiveWindow, async (_request,response) => {
     const current = await openCompetitionEntry(competitionDb,now());
-    return response.json(current ? { competitionId:current.competitionId,roundId:current.id,week:current.number,closesAtMs:current.closesAtMs } : null);
+    return response.json(current ? { competitionId:current.competitionId,roundId:current.id,week:current.number,closesAtMs:current.closesAtMs, ...(current.revised ? { revised:true,final:current.final,finalEntryPolicy:current.finalEntryPolicy } : {}) } : null);
   });
   if (official && competitionDb) app.get("/api/official-profile",authenticate,async (_request,response) => {
     await openCompetitionEntry(competitionDb,now());
@@ -225,7 +225,7 @@ function start() {
   const readDeadline = clientWorkflow && fallbackDeadline !== undefined
     ? async () => reusable && await hasManagedCompetition(prisma) ? fallbackDeadline : demoAccessDeadline(prisma,fallbackDeadline) : undefined;
   const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner, undefined, config.uploads.storage);
-  const serviceFor = (roundId: string, competitionId?: string) => createPrivatePhotoSubmissions({
+  const serviceFor = (roundId: string, competitionId?: string, policy?: { revised: boolean; final: boolean; finalEntryPolicy: "DAILY" | "ONCE" }) => createPrivatePhotoSubmissions({
     prisma,
     storage: storage!,
     roundId,
@@ -235,6 +235,7 @@ function start() {
     clientWorkflow,
     demoFallbackDeadline: clientWorkflow && !competitionId ? config.demoDeadline : undefined,
     competitionId,
+    ...policy,
     allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.official || config.flexibleSynthetic, config.indianMobiles, details),
   });
   const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
@@ -246,7 +247,7 @@ function start() {
     const deadline = readDeadline ? await readDeadline() : config.expiresAt;
     if (Date.now() >= deadline) throw new PrivatePhotoError(409, "ROUND_CLOSED");
     return { ...round, closesAtMs: Math.min(round.closesAtMs, deadline),
-      service:"competitionId" in round ? serviceFor(round.id,round.competitionId) : round.service };
+      service:"competitionId" in round ? serviceFor(round.id,round.competitionId,round) : round.service };
   } : undefined;
   const routes = config.uploads && privatePhotoRoutes(submissions, {
     token: config.token, roundId: config.uploads.roundId, expiresAt: readDeadline ? Infinity : config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,

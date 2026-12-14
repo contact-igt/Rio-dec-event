@@ -9,8 +9,8 @@ import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 
-const maximumPhotoBytes = 5 * 1024 * 1024;
-const maximumCombinedPhotoBytes = 10.5 * 1024 * 1024;
+const previousPhotoLimit = 5 * 1024 * 1024;
+const revisedPhotoLimit = 10 * 1024 * 1024;
 const participantIdPattern = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[0-9a-f-]{36})$/;
 type EntryContext = { competitionId: string; roundId: string };
 const entryIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -76,9 +76,11 @@ function normalizePhone(value: string | undefined) {
   return /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
 }
 
-function privatePhotoIssue(file: File) {
+function privatePhotoIssue(file: File, maximumPhotoBytes: number) {
   if (file.type !== "image/jpeg" && file.type !== "image/png") return "Choose a JPEG or PNG photograph.";
-  if (file.size === 0 || file.size > maximumPhotoBytes) return "Each photograph must be non-empty and 5 MB or smaller.";
+  if (file.size === 0 || file.size > maximumPhotoBytes) return maximumPhotoBytes === revisedPhotoLimit
+    ? "Each photograph must be non-empty and 10 MB or smaller."
+    : "Each photograph must be non-empty and 5 MB or smaller.";
 }
 
 function localRegistrationUrl() {
@@ -147,9 +149,9 @@ function RegistrationField({ field, prefix, indianMobiles = false, returning = f
 }
 
 function PhotoInput({
-  index, prefix, required, strictPhotos, limitsId, onPhotoChanged, error,
+  index, prefix, required, strictPhotos, limitsId, maximumPhotoBytes, onPhotoChanged, error,
 }: {
-  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; limitsId?: string; onPhotoChanged?: () => void; error?: string;
+  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; limitsId?: string; maximumPhotoBytes: number; onPhotoChanged?: () => void; error?: string;
 }) {
   const { draft, setDraft } = useRegistrationDraft();
   const guide = photoGuidelines[index];
@@ -178,7 +180,7 @@ function PhotoInput({
 
   function validateSelectedFile(file: File): PhotoSelection {
     if (strictPhotos) {
-      const error = privatePhotoIssue(file);
+      const error = privatePhotoIssue(file, maximumPhotoBytes);
       return error ? { error } : { file, url: URL.createObjectURL(file) };
     }
     return file.type.startsWith("image/")
@@ -282,15 +284,18 @@ function RegistrationLayout({ introduction, children, credentials, participantId
 
 const registrationClosedMessage = "Registrations are currently closed. Please check the competition schedule for updates.";
 
-export function Registration({ id, children, competitionOpen, official = false }: { id: "registration"; children: ReactNode; competitionOpen?:boolean; official?:boolean }) {
+export function Registration({ id, children, competitionOpen, finalOpen = false, revised = false, official = false }: { id: "registration"; children: ReactNode; competitionOpen?:boolean; finalOpen?:boolean; revised?:boolean; official?:boolean }) {
   const { returning, toggleMode, clearDrafts, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [indianMobiles, setIndianMobiles] = useState(false);
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
+  const [maximumPhotoBytes, setMaximumPhotoBytes] = useState(previousPhotoLimit);
+  const [registrationId, setRegistrationId] = useState("");
+  const [dayRefresh, refreshDay] = useState(0);
   const [returningCode, setReturningCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
-  const [member, setMember] = useState<{ mobile: string; code: string; week: number; remaining: number | null; registered: boolean; publicId?: string;
+  const [member, setMember] = useState<{ mobile: string; code: string; registrationId: string; finalEligible?: boolean; allowance?: "DAILY" | "FINAL_ONCE"; week: number; remaining: number | null; registered: boolean; publicId?: string;
     missingProfile?: MissingProfile; context?: EntryContext }>();
   const [clientWorkflow, setClientWorkflow] = useState(false);
   const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean }>();
@@ -323,9 +328,13 @@ export function Registration({ id, children, competitionOpen, official = false }
   const isReturning = returning;
   const code = returningCode.trim();
   const lookupCode = returning && completeReturningCode(code) ? code : "";
-  const verifiedMember = currentMember?.code === lookupCode ? currentMember : undefined;
+  const verifiedMember = currentMember?.code === lookupCode && currentMember.registrationId === registrationId ? currentMember : undefined;
+  const finalEligibilityMessage = "Only published shortlisted participants may enter the final round.";
+  const limitReachedMessage = verifiedMember?.allowance === "DAILY"
+    ? "You already submitted an entry today. Your allowance resets at midnight IST."
+    : verifiedMember?.allowance === "FINAL_ONCE" ? "You have already submitted your final-round entry." : weeklyLimitMessage;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.code === lookupCode ? lookupError : undefined;
-  const submissionWindowClosed = competitionOpen === false;
+  const submissionWindowClosed = competitionOpen === false && !(finalOpen && isReturning);
   const checkingMobile = !submissionWindowClosed && workflow && mobile && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
   const missing = !registeredParticipantId && isReturning ? verifiedMember?.missingProfile : undefined;
   const fields: FieldName[] = isReturning ? ["whatsapp", ...(missing?.address ? ["address" as const] : [])] : Object.keys(registrationFields) as FieldName[];
@@ -366,6 +375,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       .then((payload: unknown) => {
         if (payload && typeof payload === "object" && (payload as { enabled?: unknown }).enabled === true) {
           setPrivateTestActive(true);
+          if ((payload as { maxPhotoBytes?: unknown }).maxPhotoBytes === revisedPhotoLimit) setMaximumPhotoBytes(revisedPhotoLimit);
           setWorkflow((payload as { participantWorkflow?: unknown }).participantWorkflow === true);
           setIndianMobiles((payload as { indianMobiles?: unknown }).indianMobiles === true);
           setRecoveryEnabled((payload as { recoveryEnabled?: unknown }).recoveryEnabled === true);
@@ -406,6 +416,14 @@ export function Registration({ id, children, competitionOpen, official = false }
   }
 
   useEffect(() => {
+    if (!revised) return;
+    const day = 24 * 60 * 60_000;
+    const delay = day - (Date.now() + 330 * 60_000) % day;
+    const timeout = setTimeout(() => refreshDay((value) => value + 1), delay);
+    return () => clearTimeout(timeout);
+  }, [dayRefresh, revised]);
+
+  useEffect(() => {
     if (submissionWindowClosed || !workflow || !mobile || registeredParticipantId || publicId) return;
     const controller = new AbortController();
     const report = (message: string, reason?: string) => {
@@ -416,7 +434,7 @@ export function Registration({ id, children, competitionOpen, official = false }
         const response = await fetch("/api/private-test/member-status", {
           method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
-          body: JSON.stringify({ whatsapp: mobile, ...(lookupCode ? { returningCode: lookupCode } : {}) }),
+          body: JSON.stringify({ whatsapp: mobile, ...(lookupCode ? { returningCode: lookupCode, ...(registrationId.trim() ? { registrationId: registrationId.trim() } : {}) } : {}) }),
         });
         const result = await readJsonSafely(response);
         if (controller.signal.aborted) return;
@@ -433,19 +451,21 @@ export function Registration({ id, children, competitionOpen, official = false }
           consent: requirements.consent === true } : undefined;
         const context = typeof result.competitionId === "string" && entryIdPattern.test(result.competitionId) &&
           typeof result.roundId === "string" && entryIdPattern.test(result.roundId) ? { competitionId:result.competitionId,roundId:result.roundId } : undefined;
-        setMember({ mobile, code:lookupCode,week:result.week,remaining:result.remaining,registered:result.registered,publicId,missingProfile,context });
+        setMember({ mobile, code:lookupCode, registrationId, finalEligible: typeof result.finalEligible === "boolean" ? result.finalEligible : undefined,
+          allowance: result.allowance === "DAILY" || result.allowance === "FINAL_ONCE" ? result.allowance : undefined, week:result.week,remaining:result.remaining,registered:result.registered,publicId,missingProfile,context });
       } catch {
         report("The private registration service is unavailable. Try again shortly.");
       }
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [submissionWindowClosed, workflow, mobile, lookupCode, registeredParticipantId, publicId]);
+  }, [submissionWindowClosed, workflow, mobile, lookupCode, registrationId, registeredParticipantId, publicId, dayRefresh]);
 
   function changeMode() {
     toggleMode();
     setMember(undefined);
     setLookupError(undefined);
     setReturningCode("");
+    setRegistrationId("");
     setFormIssues({});
     setError("");
     heading.current?.focus();
@@ -613,7 +633,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       if (uploadResult?.code === "UPLOAD_KEY_CONFLICT") {
         uploadIdempotencyKeyRef.current = crypto.randomUUID();
       }
-      if (workflow && uploadResult?.code === "WEEKLY_LIMIT_REACHED") {
+      if (workflow && ["WEEKLY_LIMIT_REACHED", "DAILY_LIMIT_REACHED", "FINAL_LIMIT_REACHED"].includes(String(uploadResult?.code))) {
         setMember((current) => current && { ...current, remaining: 0 });
         setRegisteredParticipantId(undefined);
         registeredParticipantRef.current = undefined;
@@ -640,7 +660,7 @@ export function Registration({ id, children, competitionOpen, official = false }
     setError("");
     if (submissionWindowClosed) {
       setFormIssues({});
-      setError(registrationClosedMessage);
+      setError(finalOpen ? finalEligibilityMessage : registrationClosedMessage);
       return;
     }
     if (!submissionActive) {
@@ -649,7 +669,7 @@ export function Registration({ id, children, competitionOpen, official = false }
     }
     if (activeLookupError?.reason === "ROUND_CLOSED" || exhausted) {
       setFormIssues({});
-      setError(exhausted ? weeklyLimitMessage : registrationClosedMessage);
+      setError(exhausted ? verifiedMember?.finalEligible === false ? finalEligibilityMessage : limitReachedMessage : registrationClosedMessage);
       return;
     }
     const form = event.currentTarget;
@@ -679,14 +699,11 @@ export function Registration({ id, children, competitionOpen, official = false }
       }
     }
     if (privateSubmission) {
-      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file) : kolam?.error ?? "Choose a Kolam Photo.";
-      const verificationIssue = verification?.file ? privatePhotoIssue(verification.file)
+      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file, maximumPhotoBytes) : kolam?.error ?? "Choose a Kolam Photo.";
+      const verificationIssue = verification?.file ? privatePhotoIssue(verification.file, maximumPhotoBytes)
         : verification?.error ?? "Choose a Person with Kolam photo.";
       if (mainIssue) issues["photo-1"] = mainIssue;
       if (verificationIssue) issues["photo-2"] = verificationIssue;
-      if (kolam?.file && verification?.file && kolam.file.size + verification.file.size > maximumCombinedPhotoBytes) {
-        issues["photo-2"] = "Keep both photographs under 10.5 MB total.";
-      }
     }
     showIssues(issues);
     if (Object.keys(issues).length) return;
@@ -783,6 +800,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       credentials={isReturning && lookupCode && verifiedMember?.registered ? { whatsapp: mobile, returningCode: lookupCode } : undefined}>
     <section className="registration registration-entry" id={id} aria-labelledby={headingId}>
       <h2 ref={heading} id={headingId} tabIndex={-1}><RegistrationText text={isReturning ? "Submit Another Kolam" : "Register for the Competition"} /></h2>
+      {finalOpen && <p className="form-status"><RegistrationText text={finalEligibilityMessage} /></p>}
       {previewNote && <p className="preview-note" id={previewId}>{previewNote}</p>}
       <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
@@ -792,6 +810,11 @@ export function Registration({ id, children, competitionOpen, official = false }
         {!awaitingPhotoRetry && <div className="form-grid">
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
             indianMobiles={official || indianMobiles} returning={isReturning} error={formIssues[field]} />)}
+          {revised && isReturning && <div className="field full">
+            <label htmlFor={`${id}-returning-registration-id`}><Bilingual tamil="பதிவு எண் (விருப்பம்)">Registration ID (optional)</Bilingual></label>
+            <input id={`${id}-returning-registration-id`} type="text" value={registrationId} autoComplete="off" maxLength={22}
+              onChange={(event) => { setRegistrationId(event.target.value); setLookupError(undefined); setError(""); }} />
+          </div>}
           {(official || workflow) && isReturning && <div className="field full">
             <label htmlFor={`${id}-returning-code`}><Bilingual tamil="தனிப்பட்ட மறுபதிவுக் குறியீடு">Private returning code <RequiredMark /></Bilingual></label>
             <input id={`${id}-returning-code`} name="returning-code" type="password" value={returningCode} required
@@ -806,7 +829,7 @@ export function Registration({ id, children, competitionOpen, official = false }
           <p className="form-status" role="status"><RegistrationText text="Enter your private returning code to check entry availability." /></p>
         )}
         {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
-          <RegistrationText text={verifiedMember.remaining === 0 ? weeklyLimitMessage : "Entries are open."} />
+          <RegistrationText text={verifiedMember.finalEligible === false ? finalEligibilityMessage : verifiedMember.remaining === 0 ? limitReachedMessage : "Entries are open."} />
         </p>}
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
@@ -839,10 +862,10 @@ export function Registration({ id, children, competitionOpen, official = false }
           <span><RegistrationText text="I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages. (optional)" /></span>
         </label>}
         <div className="registration-photos">
-          {uploadLimitsId && <p className="photo-limits" id={uploadLimitsId}>JPEG / PNG · Max 5 MB per photo</p>}
+          {uploadLimitsId && <p className="photo-limits" id={uploadLimitsId}>JPEG / PNG · Max {maximumPhotoBytes / 1024 / 1024} MB per photo</p>}
           <div className="upload-list">
-            <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
-            <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
+            <PhotoInput index={0} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} maximumPhotoBytes={maximumPhotoBytes} onPhotoChanged={handlePhotoChanged} error={formIssues["photo-1"]} />
+            <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} maximumPhotoBytes={maximumPhotoBytes} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
           </div>
         </div>
         {checkingPhoto && <p role="status" className="form-status">Checking photo…</p>}

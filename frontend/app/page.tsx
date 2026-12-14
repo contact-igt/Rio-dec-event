@@ -11,7 +11,7 @@ import { PreviousGallery, SponsorSection } from "./optional-sections";
 import { FloatingContact } from "./floating-contact";
 import { CompetitionRules } from "./competition-rules";
 import {
-  branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
+  branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legacyJudgingCriteria, legalLinks, photoExamples, photoGuidelines,
   previousGallery, prizePosition, rio2026, socials, steps, type CampaignPhoto,
 } from "./content";
 
@@ -162,18 +162,26 @@ export default function Home() {
   const official = process.env.NEXT_PUBLIC_RIO_OFFICIAL_SITE === "true" || state?.reusable===true && state.demo===false;
   const owned = official || state?.reusable === true || hosted && (loading || failed);
   const active = state?.reusable && state.active;
-  const currentEvent = !active || !state.demo && Boolean(state.startsAt && calendarDay.format(new Date(state.startsAt)) === rio2026.startsOn);
-  const generalRounds = active ? state.weeks.map(({ week, opensAt, closesAt }) => {
+  const revised = !active || state.revised === true;
+  const currentEvent = !active || revised && !state.demo && Boolean(state.startsAt && calendarDay.format(new Date(state.startsAt)) === rio2026.startsOn);
+  const generalRounds = active ? state.weeks.map(({ week, opensAt, closesAt, publishAfter }) => {
     const approvedRound = currentEvent ? rio2026.rounds[week - 1] : undefined;
     return { week, opens: opensAt ?? approvedRound?.opensOn, closes: closesAt ?? approvedRound?.closesOn,
-      shortlist: approvedRound?.shortlistOn };
+      shortlist: publishAfter ?? approvedRound?.shortlistOn };
   }) : rio2026.rounds.map((round, index) => ({
     week: index + 1, opens: round.opensOn, closes: round.closesOn, shortlist: round.shortlistOn,
   }));
   const period = active && state.startsAt && state.endsAt ? dateRange(state.startsAt, state.endsAt)
     : currentEvent ? dateRange(rio2026.startsOn, rio2026.endsOn) : "Check the competition schedule";
   const generalLabel = `${generalRounds.length} General ${generalRounds.length === 1 ? "Round" : "Rounds"}`;
-  const roundSummary = currentEvent ? `${generalLabel} + 1 Final Round` : generalLabel;
+  const roundSummary = revised ? `${generalLabel} + 1 Final Round` : generalLabel;
+  const finalOpens = state?.finalOpensAt ?? (currentEvent ? rio2026.finalOpensOn : undefined);
+  const finalCloses = state?.finalClosesAt ?? (currentEvent ? rio2026.finalClosesOn : undefined);
+  const shortlistDate = (state?.finalShortlistSelectAt ?? state?.finalShortlistAt) ?? (currentEvent ? rio2026.finalistsOn : undefined);
+  const announcementDate = state?.resultsAt ?? (currentEvent ? rio2026.winnersOn : undefined);
+  const finalLimit = state?.finalShortlistLimit ?? (currentEvent ? 10 : undefined);
+  const generalLimits = active ? new Set(state.weeks.flatMap(({ limit }) => limit === undefined ? [] : [limit])) : new Set([rio2026.shortlistLimit]);
+  const generalLimit = generalLimits.size === 1 ? [...generalLimits][0] : undefined;
   const displayedPrizes = !state?.active ? [] : state.prizeSettings ?? (state.prizes ?? []).map((details, index) => ({
     position: index + 1, title: undefined, details,
   }));
@@ -194,14 +202,14 @@ export default function Home() {
                 <h1 id="hero-heading"><Bilingual tamil={rio2026.tamilTitle}>{competition.title} {competition.titleAccent}</Bilingual></h1>
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
-                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter for a chance to qualify for the exclusive final round.</p>
+                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. {revised ? "Enter for a chance to qualify for the exclusive final round." : "Enter for a chance to be shortlisted for final judging."}</p>
                 <div className="hero-art" aria-hidden="true">
                   <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
                 </div>
                 <dl className="highlights">
                   <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
                   <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
-                  <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{currentEvent ? `${rio2026.shortlistLimit} Participants` : "By general round"}</dd></div>
+                  <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{generalLimit ? `${generalLimit} Participants` : "By general round"}</dd></div>
                 </dl>
                 <RegisterLink />
               </div>
@@ -239,7 +247,8 @@ export default function Home() {
                 {steps.map(([title, body], index) => (
                   <li key={title}>
                     <Image unoptimized className="step-artwork" src={`/images/step-${stepArtwork[index]}.webp`} alt="" width={240} height={240} />
-                    <div><h3>{title}</h3><p>{body}</p></div>
+                    <div><h3>{title}</h3><p>{!revised && index === 2 ? "Use your registered identity to enter up to twice per week. Include your Kolam alone and a photo of you with it."
+                      : !revised && index === 3 ? "Judges shortlist eligible weekly entries for final judging." : body}</p></div>
                   </li>
                 ))}
               </ol>
@@ -276,7 +285,7 @@ export default function Home() {
                 <div className="schedule-heading">
                   <div className="schedule-ornament"><Lotus /></div>
                   <h2 id="schedule-heading">Competition Schedule</h2>
-                  <p>Take part in the general rounds. Published shortlisted participants can enter the final round.</p>
+                  <p>{revised ? "Take part in the general rounds. Published shortlisted participants can enter the final round." : "Take part in the configured rounds and check published results."}</p>
                 </div>
                 <div className="schedule-grid">
                   <ol className="schedule event-rounds">
@@ -286,31 +295,33 @@ export default function Home() {
                       {opens && closes && <small>{dateRange(opens, closes)}</small>}
                       {shortlist && <small>Shortlist: {publicDate.format(new Date(shortlist))}</small>}
                     </li>)}
-                    {currentEvent && <li className="event-final">
+                    {finalOpens && finalCloses && <li className="event-final">
                       <LandingIcon name="calendar" />
                       <span>Final Round — Shortlisted Participants Only</span>
-                      <small>{dateRange(rio2026.finalOpensOn, rio2026.finalClosesOn)}</small>
+                      <small>{dateRange(finalOpens, finalCloses)}</small>
                     </li>}
                   </ol>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
                   <div className="schedule-information">
                     <div className="schedule-date">
                       <LandingIcon name="calendar" />
-                      {currentEvent ? <>
-                        <strong>Final Top 10 Selection</strong>
-                        <span>{publicDate.format(new Date(rio2026.finalistsOn))}</span>
+                      {shortlistDate && announcementDate ? <>
+                        <strong>{finalLimit ? `Final Top ${finalLimit} Selection` : "Final Shortlist"}</strong>
+                        <span>{publicDate.format(new Date(shortlistDate))}</span>
                         <strong>Final Winners Announcement</strong>
-                        <span>{publicDate.format(new Date(rio2026.winnersOn))}</span>
+                        <span>{publicDate.format(new Date(announcementDate))}</span>
                       </> : <strong>{period}</strong>}
                     </div>
                     <ul className="rules-list schedule-points" role="list">
-                      {currentEvent && <li>Ten unique participants are shortlisted per general round, subject to eligible entries. A participant may qualify in more than one round.</li>}
-                      <li>Published shortlisted participants qualify for the final round.</li>
-                      <li>Finalists must submit new Kolams. Final judging uses these new entries.</li>
-                      {currentEvent && <li>Ten finalists are selected, followed by three final prize winners.</li>}
+                      {revised && generalLimit && <li>Up to {generalLimit} unique participants are shortlisted per general round, subject to eligible entries. A participant may qualify in more than one round.</li>}
+                      {revised ? <>
+                        <li>Published shortlisted participants qualify for the final round.</li>
+                        <li>Finalists must submit new Kolams. Final judging uses these new entries.</li>
+                        {finalLimit && <li>Up to {finalLimit} finalists are selected, followed by up to {state?.winnerCount ?? 3} final prize winners.</li>}
+                      </> : <li>Published shortlisted entries advance to final judging.</li>}
                       {active && state.giftHamper && <li>{state.giftHamper}</li>}
                     </ul>
-                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state?.registrationOpen ? "Submissions are open." :
+                    <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state?.registrationOpen ? "Submissions are open." : state?.finalSubmissionOpen ? "Final submissions are open to published shortlisted participants." :
                       state?.status==="PAUSED" ? "Submissions are temporarily paused." : state?.status==="ENDED" ? "Submissions have ended." :
                         "Submissions are currently closed." : "See the official competition schedule above."}</p>
                   </div>
@@ -321,7 +332,7 @@ export default function Home() {
 
           <div className="band rules-and-judging">
             <div className="shell competition-panels">
-              <CompetitionRules headingIcon={<LandingIcon name="checklist" />} />
+              <CompetitionRules key={String(revised)} revised={revised} headingIcon={<LandingIcon name="checklist" />} />
               <section className="competition-panel judging-section" aria-labelledby="judging-heading">
                 <div className="competition-panel-heading"><LandingIcon name="prize" />
                   <div>
@@ -330,7 +341,7 @@ export default function Home() {
                   </div>
                 </div>
                 <ul className="criterion-list" role="list">
-                  {judgingCriteria.map(({ label, tamilLabel, description, tamilDescription, weight, icon }) => <li key={label}>
+                  {(revised ? judgingCriteria : legacyJudgingCriteria).map(({ label, tamilLabel, description, tamilDescription, weight, icon }) => <li key={label}>
                     <span className="criterion-icon"><LandingIcon name={icon} /></span>
                     <div>
                       <h3><Bilingual tamil={tamilLabel}>{label}</Bilingual></h3>
@@ -374,20 +385,24 @@ export default function Home() {
               <h2 id="faq-heading">Frequently Asked Questions</h2>
               <figure className="faq-photo"><CampaignImage photo={images.faqArtwork} /></figure>
               <div className="faq-list">
-                {faqs.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+                {faqs.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>
+                  {!revised && question === "How many Kolams can I submit?"
+                    ? "You may submit up to two Kolams per week. Use your registered WhatsApp number and private returning code to enter again."
+                    : answer}
+                </p></details>)}
               </div>
             </div>
           </section>
 
           <section className="band closing-band" aria-labelledby="cta-heading">
             <div className="shell">
-              <Registration id="registration" official={official} competitionOpen={owned ? Boolean(active && state?.registrationOpen) : undefined}>
+              <Registration id="registration" official={official} revised={state?.revised} finalOpen={state?.finalSubmissionOpen} competitionOpen={owned ? Boolean(active && state?.registrationOpen) : undefined}>
                 <div className="prose">
                   <h2 id="cta-heading">Let Your Creativity Shine This Margazhi</h2>
                   <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
                   <ul className="closing-highlights" role="list">
                     <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
-                    <li><LandingIcon name="photo" />One Kolam entry per day</li>
+                    <li><LandingIcon name="photo" />{revised ? "One Kolam entry per day" : "Up to two entries per week"}</li>
                     <li><LandingIcon name="calendar" />{roundSummary}</li>
                     <li><LandingIcon name="prize" />General-round shortlists qualify for the final</li>
                   </ul>

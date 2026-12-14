@@ -1,5 +1,6 @@
 "use client";
 
+import { roundLabel } from "../../../lib/api";
 import { ArrowRight, CalendarDays, CheckCircle2, Clock3, Images, Users } from "lucide-react";
 import Link from "next/link";
 import { useCompetitionSelection, useWorkspaceProfile } from "../../../components/shell";
@@ -11,11 +12,22 @@ import { dateTime, type Dashboard } from "../../../lib/api";
 export default function DashboardPage() {
   const clientWorkflow = useWorkspaceProfile()?.clientWorkflow;
   const { data, error, refresh } = useAdminData<Dashboard>("/dashboard");
-  const progress = useAdminData<{ weeks: { week: number; total: number; completed?: number; pending: number }[] }>(clientWorkflow ? "/workflow" : null);
+  const progress = useAdminData<{
+    weeks: { week: number; total: number; completed?: number; pending: number; publicationState?: string }[];
+    finalRound?: { week: number };
+    finalPool: { submissionId: string }[];
+    eligibleFinalCount?: number;
+    pendingFinal: number;
+    finalShortlistPublished?: boolean;
+    published?: unknown[];
+  }>(clientWorkflow ? "/workflow" : null);
   const competition = useCompetitionSelection();
-  const weeks = new Map(progress.data?.weeks.map((week) => [week.week,week]));
-  const completed = progress.data?.weeks.reduce((sum,week) => sum+(week.completed ?? week.total-week.pending),0);
-  const pending = progress.data?.weeks.reduce((sum,week) => sum+week.pending,0);
+  const workflow = progress.data;
+  const weeks = new Map(workflow?.weeks.map((week) => [week.week,week]));
+  const final = workflow?.finalRound ? { total: workflow.finalPool.length, pending: workflow.pendingFinal,
+    completed: workflow.finalPool.length-workflow.pendingFinal } : undefined;
+  const completed = workflow?.weeks.reduce((sum,week) => sum+(week.completed ?? week.total-week.pending),final?.completed ?? 0);
+  const pending = workflow?.weeks.reduce((sum,week) => sum+week.pending,final?.pending ?? 0);
   const totals = [
     { label: "Registered participants", count: data?.participants, icon: Users, tone: "pink" },
     { label: "Completed submissions", count: data?.submissions, icon: Images, tone: "lavender" },
@@ -37,20 +49,26 @@ export default function DashboardPage() {
           {data.rounds.length ? <div className="table-scroll" role="region" aria-label="Weekly progress" tabIndex={0}>
             <table className="compact-table"><thead><tr><th scope="col">Week</th><th scope="col">Submitted</th><th scope="col">Reviewed</th><th scope="col">Pending</th></tr></thead>
               <tbody>{data.rounds.map((round) => {
-                const status = weeks.get(round.number);
-                return <tr key={round.number}><th scope="row">Week {round.number}</th><td>{round._count.submissions}</td>
+                const status = round.exclusiveFinal ? final : weeks.get(round.number);
+                return <tr key={round.number}><th scope="row">{roundLabel(round)}</th><td>{round._count.submissions}</td>
                   <td>{status ? status.completed ?? status.total-status.pending : "—"}</td><td>{status?.pending ?? "—"}</td></tr>;
               })}</tbody></table>
           </div> : <EmptyState title="No rounds recorded" />}
+          {final && <p className="muted small">{workflow?.eligibleFinalCount ?? 0} eligible for the final round</p>}
         </section>
         <section className="panel inset dashboard-week-card">
           <div className="section-title"><CalendarDays size={20} aria-hidden /><h2>Competition timeline</h2></div>
           {data.rounds.length ? <div className="table-scroll" role="region" aria-label="Competition timeline" tabIndex={0}>
             <table className="compact-table"><thead><tr><th scope="col">Week</th><th scope="col">Opens (IST)</th><th scope="col">Closes (IST)</th><th scope="col">Status</th></tr></thead>
-              <tbody>{data.rounds.map((round) => <tr key={round.number}><th scope="row">Week {round.number}</th>
+              <tbody>{data.rounds.map((round) => <tr key={round.number}><th scope="row">{roundLabel(round)}</th>
                 <td>{dateTime(round.opensAt)}</td><td>{dateTime(round.closesAt)}</td>
                 <td><Status value={round.status==="CLOSED" ? "Closed" : round.status!=="OPEN" ? "Upcoming" : competition?.status==="PAUSED" ? "Paused" : "Open"} /></td></tr>)}</tbody></table>
           </div> : <EmptyState title="No schedule configured" />}
+          {final && <p className="muted small">
+            {workflow?.weeks.filter((week) => week.publicationState === "PUBLISHED").length ?? 0} general shortlists published
+            {" · "}{workflow?.finalShortlistPublished ? "Final shortlist published" : "Final shortlist pending"}
+            {" · "}{workflow?.published?.length ?? 0} final winners published
+          </p>}
           <Link href="/rounds" className="text-link dashboard-view-schedule">View schedule <ArrowRight size={15} /></Link>
         </section>
       </div>
@@ -59,7 +77,7 @@ export default function DashboardPage() {
         {data.recent.length ? <div className="table-scroll" role="region" aria-label="Recent submissions" tabIndex={0}>
           <table><thead><tr><th>Registration ID</th><th>Participant Name</th><th>Submission ID</th><th>Week</th><th>Submitted (IST)</th><th>Entry</th></tr></thead>
             <tbody>{data.recent.map((entry) => <tr key={entry.publicId}>
-              <th scope="row">{entry.participant.publicId}</th><td>{entry.participant.name}</td><td>{entry.submissionId ?? entry.publicId}</td><td>Week {entry.round.number}</td>
+              <th scope="row">{entry.participant.publicId}</th><td>{entry.participant.name}</td><td>{entry.submissionId ?? entry.publicId}</td><td>{roundLabel(entry.round)}</td>
               <td>{dateTime(entry.submittedAt)}</td><td><Link className="text-link" href={`/gallery/${entry.submissionId ?? entry.publicId}`}>View <span className="sr-only">{entry.submissionId ?? entry.publicId}</span></Link></td>
             </tr>)}</tbody>
           </table>

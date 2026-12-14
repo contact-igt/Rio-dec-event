@@ -2,7 +2,7 @@ import { Router, json } from "express";
 import type { StaffIdentity } from "./admin-auth.js";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { shortSubmissionId } from "./submission-reference.js";
-import { rubric, scale } from "./judging.js";
+import { revisedRubric, revisedScale, rubric, scale } from "./judging.js";
 import { winnerCertificate } from "./winner-certificate.js";
 import { approvedScores, latestAmendment, writeAmendment } from "./result-amendments.js";
 
@@ -33,11 +33,11 @@ export function compareFinalized(a: Pick<Ranked, "sum" | "criteria">, b: Pick<Ra
 
 export function criterionUnits(marks: Prisma.JsonValue) {
   if (!marks || typeof marks !== "object" || Array.isArray(marks)) return;
-  const weighted = marks.scale === scale;
+  const weighted = marks.scale === scale || marks.scale === revisedScale;
   const criteria = weighted ? marks.criteria : marks;
   if (!criteria || typeof criteria !== "object" || Array.isArray(criteria)) return;
   const values = [];
-  for (const { key, weight } of rubric) {
+  for (const { key, weight } of marks.scale === revisedScale ? revisedRubric : rubric) {
     const value = criteria[key];
     if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > (weighted ? 100 : weight)) return;
     // Express both historical and raw marks in units of 1/(100 * weight) on the ten-point scale.

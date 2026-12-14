@@ -50,6 +50,7 @@ model Participant {
 }
 
 model Round {
+  exclusiveFinal Boolean        @default(false) @map("exclusive_final")
   id          String       @id @default(uuid()) @db.Uuid
   competitionId String?    @map("competition_id") @db.Uuid
   number      Int
@@ -89,6 +90,7 @@ model Submission {
   participantId        String           @map("participant_id") @db.Uuid
   roundId              String           @map("round_id") @db.Uuid
   slot                 Int
+  entryKey             String?          @map("entry_key")
   status               SubmissionStatus @default(RESERVED)
   reservationExpiresAt DateTime?        @map("reservation_expires_at") @db.Timestamptz(3)
   submittedAt          DateTime?        @map("submitted_at") @db.Timestamptz(3)
