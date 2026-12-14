@@ -732,3 +732,9 @@ Added the Admin schedule preset and backend/DB pending-policy activation guard. 
 ## 2026-12-14 - Final-round allowance and sponsor marquee
 
 Added the ONCE preset and final form gating, improved final-round gallery labels, dashboard submission counts and Select Top N. The 51 backend tests on disposable PostgreSQL 17 include three general round Top 10 publications, cross-round deduplication, unpublished selection exclusion, distinct final submissions, final failure recovery and concurrent/same-day/next-day rejection, independent four-way scores, a published final Top 10, three awards and winner-only PDFs. Five Admin and three frontend tests, Prisma validation, both frontend lint/type checks and production builds passed. Isolated Chromium at 390, 768 and 1440 px exercised sponsor movement, hold on hover, reduced motion, fallback/override, final eligibility, 5 MB guidance, final confirmation, shortlist controls and Judge scoring. Local screenshot files are in output/playwright/rio-final-policy.
+
+## 2026-12-14 — Participant Updates and certificate hotfix
+- Reused the verified text cast in backend/src/participant-results.ts. Weekly snapshots, final eligibility and award lookup stay scoped and authenticated.
+- Updated backend/src/winner-certificate.ts to embed a TrueType subset. Checked English and Tamil in Poppler and MuPDF and preserved certificate IDs.
+- Ran the PostgreSQL 17 competition fixture and event-results tests covering published weekly shortlists, private final eligibility and Top 10, published winner results, and certificate access. Registration and Admin lint, type checks and production builds and backend TypeScript and build passed.
+- Built the verified source candidate on Sydney. Existing official TLS and protected-data fingerprints checked; production remains recovery-gated. The isolated registration and staff demo pages returned HTTP 200.

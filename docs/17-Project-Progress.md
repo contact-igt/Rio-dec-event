@@ -249,3 +249,6 @@ Implemented — Awaiting Review locally. Production rollout is Blocked. The Admi
 ## 2026-12-14 - Final-round allowance and sponsor marquee
 
 Implemented — Awaiting Review. The RIO 2026 Admin preset uses one successful entry per shortlisted participant for the entire final, January 11 at 00:00 IST through January 16 at 00:00 IST exclusive. General rounds keep the daily IST allowance. Returning participants see bilingual eligibility and completion messages, and upload controls appear only while a verified finalist can submit. The default sponsor carousel now moves even at desktop widths. The 5 MiB per-photo limit and existing production infrastructure are retained.
+
+## 2026-12-14 — Participant Updates and certificate compatibility
+Status: Implemented — Awaiting Review. The owned participant-results final-shortlist query now passes the registration ID as PostgreSQL text. Certificates embed subset TrueType font programs. Scoped PostgreSQL regression passed for revised and historical results. Backend TypeScript and build, registration/Admin lint, TypeScript and builds, and Poppler/MuPDF English and Tamil render checks passed. Production activation is recovery-gated. The isolated lifecycle demo remains running.

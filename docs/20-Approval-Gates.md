@@ -243,3 +243,6 @@ The user approved the confirmed schedule preset, focused security/regression ver
 ## 2026-12-14 - Final-round allowance and sponsor marquee
 
 The user approved the focused final-round policy, sponsor animation, shortlist usability, synthetic workflow verification and both frontend deployments. Official activation and production test writes remain outside scope.
+
+## 2026-12-14 — Participant Updates and certificate hotfix
+User authorized scoped testing and deployment, subject to the existing recovery and protected-data gates. Implementation is awaiting review. Official activation, data deletion, infrastructure/DNS changes and demo teardown are excluded.

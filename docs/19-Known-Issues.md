@@ -89,3 +89,6 @@ Sydney SSH at 13.239.85.156:22 timed out twice before authentication, including 
 ## 2026-12-14 - Final-round allowance and sponsor marquee
 
 The final submission allowance is resolved. The official competition remains inactive, and the prize list and sharing thumbnail remain pending. Production judging, entry and publication mutations are restricted to isolated fixtures.
+
+## 2026-12-14 — Participant Updates and certificate fixes
+PostgreSQL could not infer the registration ID type inside jsonb_build_object (42P18), causing the revised Participant Updates endpoint to return 503. Poppler omitted certificate title and participant name because the embedded font program was WOFF. Both fixes passed local verification. Pending the guarded production rollout, the live release may still exhibit these issues.

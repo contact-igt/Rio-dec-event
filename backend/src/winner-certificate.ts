@@ -21,7 +21,8 @@ export async function winnerCertificate(name: string, participantId: string, wee
     pdf.embedFont(StandardFonts.HelveticaBold),
     pdf.embedFont(StandardFonts.Helvetica),
     ...fonts.map((part) => readFile(require.resolve(`@fontsource/noto-sans-tamil/files/noto-sans-tamil-${part}-400-normal.woff`))
-      .then((bytes) => pdf.embedFont(bytes))),
+      // Fontkit subsets the webfont into an SFNT program that PDF readers can load.
+      .then((bytes) => pdf.embedFont(bytes, { subset: true }))),
   ] as const);
   const available = nameFonts.map((font) => ({ font, points: new Set(font.getCharacterSet()) }));
   const page = pdf.addPage([720, 510]);

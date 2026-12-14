@@ -72,7 +72,7 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
           where: { competitionId,participantId:id,entryKey:finalEntryKey,status:"SUBMITTED" },
         }));
         const [finalShortlist] = registration.revised ? await tx.$queryRaw<{ shortlisted: boolean }[]>`
-          SELECT (v.entries @> jsonb_build_array(jsonb_build_object('participantId',${publicId}))) AS shortlisted
+          SELECT (v.entries @> jsonb_build_array(jsonb_build_object('participantId',${publicId}::text))) AS shortlisted
           FROM public.rounds r JOIN public.scored_shortlist_versions v ON v.round_id=r.id
           WHERE r.competition_id=${competitionId}::uuid AND r.exclusive_final AND v.state='PUBLISHED'
           ORDER BY v.version DESC LIMIT 1` : [];

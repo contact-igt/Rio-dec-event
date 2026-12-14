@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { rankFinalized, compareFinalized, eventPolicy, checkedSelection, prizeSlots } from "../src/event-results.ts";
 import { winnerCertificate } from "../src/winner-certificate.ts";
 import { scheduledRound } from "../src/round-schedule.ts";
@@ -32,6 +33,15 @@ test("winner certificate preserves a stable ID and accepts English and Tamil nam
   const winner = await winnerCertificate("மீனா R.", "RIO001", 2, 3);
   assert.equal(winner.certificateId, "RIO-2026-W2-P3-RIO001");
   assert.equal(Buffer.from(winner.bytes).subarray(0, 5).toString(), "%PDF-");
+  const pdf = await PDFDocument.load(winner.bytes);
+  const programs = pdf.context.enumerateIndirectObjects()
+    .flatMap(([, object]) => object instanceof PDFDict && object.has(PDFName.of("FontFile2"))
+      ? [object.lookup(PDFName.of("FontFile2"), PDFRawStream)] : []);
+  assert.ok(programs.length >= 2, "The Latin and Tamil font programs are embedded.");
+  for (const stream of programs) {
+    const signature = Buffer.from(decodePDFRawStream(stream).decode()).subarray(0, 4).toString("hex");
+    assert.ok(["00010000", "74727565"].includes(signature), `Expected a TrueType SFNT program, got ${signature}`);
+  }
   assert.equal((await winnerCertificate("Meena R.", "RIO001", 2, 3)).certificateId, winner.certificateId);
   assert.equal((await winnerCertificate("Demo Participant", "RIO001", 2, 3, true)).certificateId, "RIO-DEMO-2026-W2-P3-RIO001");
 });

@@ -340,3 +340,6 @@ The user confirmed midnight IST, inclusive at opening and exclusive at closing. 
 ## 2026-12-14 - Final-round allowance and sponsor marquee
 
 The client confirmed one final-round entry per shortlisted participant for January 11–15. Set ONCE in the current event preset. Future competitions retain the configurable final policy. Keep default sponsors moving under normal motion preferences, even when four cards fit. Visual repeats carry no accessible actions. Competition-specific sponsors retain priority.
+
+## 2026-12-14 — Participant Updates and PDF hotfix
+The approved hotfix preserves participant authentication, competition ownership, existing publication snapshots and certificate identifiers. Cast only the revised final shortlist membership query parameter and subset the existing certificate fonts. No migrations, grants or official competition changes are required.

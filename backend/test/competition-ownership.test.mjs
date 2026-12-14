@@ -206,7 +206,8 @@ test("competition ownership enforces same-competition references and protects hi
   const scopedUploads = privatePhotoRoutes(undefined,{ token,expiresAt:entryExpiry,origin:"http://127.0.0.1:4401",now:entryNow,openRound:open,
     privateMemberLookup:true,personDetector:async () => "present",profileDb:photoDb });
   app.use("/owned",createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt:entryExpiry,
-    demoDeadline:entryExpiry,clientWorkflow:true,flexibleSynthetic:true,competitionDb:photoDb },entryNow,scopedUploads,undefined,undefined,open));
+    demoDeadline:entryExpiry,clientWorkflow:true,flexibleSynthetic:true,competitionDb:photoDb },entryNow,scopedUploads,
+    participantResults(officialPhoto,false,{ certificates:"winners" },true,true,true,true),undefined,open));
   app.use((request,response,next) => {
     const fixture = request.get("X-Fixture-Staff");
     if (fixture === "admin") response.locals.staff = { role:"ADMIN",email:"fixture@example.invalid" };
@@ -327,7 +328,7 @@ test("competition ownership enforces same-competition references and protects hi
   assert.deepEqual(archived.entries.map(({ submissionId }) => submissionId),["RIO001-W1-01"]);
 
   const upstreamBase = `http://127.0.0.1:${server.address().port}/owned`;
-  const expiredClock = Date.now()+60_000;
+  const expiredClock = Date.now()+300_000;
   const { app:entryAdapter } = createPrivateWebsiteAdapterApp({
     adapterOrigin:publicOrigin,upstreamBaseUrl:upstreamBase,upstreamOrigin:"http://127.0.0.1:4401",operatorToken:token,
     staticDir:".",participantWorkflow:true,clientWorkflow:true,largePhotos:true,
@@ -756,7 +757,7 @@ test("competition ownership enforces same-competition references and protects hi
       assert.deepEqual(empty,{ reusable:true,demo:false,active:false });
     }
   }
-  await t.test("revised policy isolates IST limits and the published final shortlist", async () => {
+  await t.test("revised policy isolates IST limits and the published final shortlist", async (revisedTest) => {
     const date = (time) => new Date(time).toISOString();
     const setTime = (time) => { clock = Date.parse(time); };
     setTime("2026-12-15T12:00:00+05:30");
@@ -917,6 +918,32 @@ test("competition ownership enforces same-competition references and protects hi
     const published = await command("/active");
     assert.equal(published.winners.length,3);
     assert.equal(published.finalShortlist.entries.length,10);
+    await revisedTest.test("participant updates and certificates use published revised snapshots", async () => {
+      const proof = ({ phone, registration }) => ({ whatsapp:phone,returningCode:registration.returningCode });
+      assert.equal((await post("/updates",{ ...proof(members[9]),returningCode:"invalid" })).status,401);
+      const results = await post("/updates",proof(members[9]));
+      assert.equal(results.status,200,await results.clone().text());
+      const data = await results.json();
+      assert.equal(data.competitionId,competition.id);
+      assert.deepEqual(data.entries.filter((entry) => !entry.final).map(({week,status}) => [week,status]),
+        [[1,"SHORTLISTED"],[2,"SHORTLISTED"],[3,"SHORTLISTED"]]);
+      assert.equal(data.entries.find((entry) => entry.final)?.status,"SHORTLISTED");
+      assert.deepEqual(data.finalRound,{ eligible:true,submissionOpen:false,canSubmit:false,published:true,shortlisted:true });
+      assert.deepEqual(data.final,{ published:true,place:1,prizeTitle:null,certificate:true });
+      assert.ok(!("whatsapp" in data) && !("returningCode" in data));
+      const file = (member) => post("/certificate",{ ...proof(member),competitionId:data.competitionId,week:"FINAL" });
+      const pdf = await file(members[9]);
+      assert.equal(pdf.status,200);
+      assert.match(pdf.headers.get("content-disposition"),new RegExp(`RIO-DEMO-${competition.id}-FINAL-P1-${members[9].registration.publicId}\\.pdf`));
+      assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
+      assert.equal((await file(members[0])).status,404);
+      const outsider = await post("/updates",proof(members[11]));
+      assert.equal(outsider.status,200);
+      const outsiderData = await outsider.json();
+      assert.equal(outsiderData.finalRound.eligible,false);
+      assert.equal(outsiderData.finalRound.shortlisted,false);
+      assert.equal(outsiderData.final.certificate,false);
+    });
     assert.equal((await certificate(members[9].registration.publicId,members[9].phone,competition.id)).status,200);
     assert.equal((await certificate(members[0].registration.publicId,members[0].phone,competition.id)).status,404);
     await score(finals[0],{ ...marks,skill:75 },1,"Synthetic correction after publication");
