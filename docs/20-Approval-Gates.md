@@ -246,3 +246,6 @@ The user approved the focused final-round policy, sponsor animation, shortlist u
 
 ## 2026-12-14 — Participant Updates and certificate hotfix
 User authorized scoped testing and deployment, subject to the existing recovery and protected-data gates. Implementation is awaiting review. Official activation, data deletion, infrastructure/DNS changes and demo teardown are excluded.
+
+## 2026-12-14 — Season 2 prizes and sharing
+User approved the prize preset, public prize cards, supplied social image and Vercel rollout. Existing databases, published results, official activation and infrastructure are outside the approved scope.

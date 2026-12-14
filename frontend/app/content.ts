@@ -42,6 +42,11 @@ export type CampaignPhoto = CampaignAsset & { width: number; height: number };
 export const prizes = [{ label: "First Prize" }, { label: "Second Prize" }, { label: "Third Prize" }] as const;
 
 export const prizePosition = (position: number) => prizes[position - 1]?.label ?? `Prize ${position}`;
+export const seasonTwoPrizes = [
+  { position: 1, title: "Refrigerator", details: "பிரிட்ஜ்", artwork: "refrigerator" },
+  { position: 2, title: "32-inch LED TV", details: "32″ LED டிவி", artwork: "led-tv" },
+  { position: 3, title: "Silk Saree", details: "பட்டுச் சேலை", artwork: "silk-saree" },
+] as const;
 
 export const navigation = [
   ["About", "#about"],

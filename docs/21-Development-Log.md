@@ -738,3 +738,6 @@ Added the ONCE preset and final form gating, improved final-round gallery labels
 - Updated backend/src/winner-certificate.ts to embed a TrueType subset. Checked English and Tamil in Poppler and MuPDF and preserved certificate IDs.
 - Ran the PostgreSQL 17 competition fixture and event-results tests covering published weekly shortlists, private final eligibility and Top 10, published winner results, and certificate access. Registration and Admin lint, type checks and production builds and backend TypeScript and build passed.
 - Built the verified source candidate on Sydney. Existing official TLS and protected-data fingerprints checked; production remains recovery-gated. The isolated registration and staff demo pages returned HTTP 200.
+
+## 2026-12-14 — Season 2 prizes and sharing preview
+Updated the landing cards and the Admin season preset. Extracted the product crops from the supplied mobile creative and placed the supplied social creative on a landscape JPEG without cropping. Frontend and Admin lint, type checks and production builds passed. A focused preset comparison confirmed that all three positions, English names and Tamil details match the public page, and the final-round ONCE setting remains in place.

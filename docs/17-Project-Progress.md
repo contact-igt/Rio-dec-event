@@ -252,3 +252,6 @@ Implemented — Awaiting Review. The RIO 2026 Admin preset uses one successful e
 
 ## 2026-12-14 — Participant Updates and certificate compatibility
 Status: Implemented — Awaiting Review. The owned participant-results final-shortlist query now passes the registration ID as PostgreSQL text. Certificates embed subset TrueType font programs. Scoped PostgreSQL regression passed for revised and historical results. Backend TypeScript and build, registration/Admin lint, TypeScript and builds, and Poppler/MuPDF English and Tamil render checks passed. Production activation is recovery-gated. The isolated lifecycle demo remains running.
+
+## 2026-12-14 — Season 2 official product prizes and social thumbnail
+Implemented — Awaiting Review. The landing page shows the three approved bilingual prizes before launch. The RIO Admin preset prefills the same visible prize rows; managed values and visibility take precedence after activation. The public JPEG preserves the supplied creative on a 1200 × 630 canvas and is referenced by Open Graph and Twitter. No changes to saved competitions, past awards or registration eligibility.

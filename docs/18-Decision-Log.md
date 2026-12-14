@@ -343,3 +343,6 @@ The client confirmed one final-round entry per shortlisted participant for Janua
 
 ## 2026-12-14 — Participant Updates and PDF hotfix
 The approved hotfix preserves participant authentication, competition ownership, existing publication snapshots and certificate identifiers. Cast only the revised final shortlist membership query parameter and subset the existing certificate fonts. No migrations, grants or official competition changes are required.
+
+## 2026-12-14 — Approved prize and sharing assets
+The client supplied the product artwork and approved Refrigerator (பிரிட்ஜ்), 32-inch LED TV (32″ LED டிவி) and Silk Saree (பட்டுச் சேலை). Use the existing prize settings for the current preset. Preserve the supplied Coming Soon wording in the sharing image and review it before opening registration.

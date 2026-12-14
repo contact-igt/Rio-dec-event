@@ -184,7 +184,7 @@ function DraftForm({ draft, useEventSchedule, onSaved, onCancel }: { draft?: Dra
     </fieldset>
     {Array.from({ length: prizeCount }, (_, index) => {
       const position = index+1;
-      const existing = draft?.prizes?.find((prize) => prize.position === position);
+      const existing = (draft ? draft.prizes : defaults?.prizes)?.find((prize) => prize.position === position);
       const visibleName = "prize-visible-"+position;
       return <fieldset key={position}><legend>Prize {position} (optional)</legend>
         <p className="muted">Use Cash: 5000 for an INR cash award, Voucher: for a voucher, or describe the reward in words.</p>

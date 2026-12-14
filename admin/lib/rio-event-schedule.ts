@@ -21,4 +21,9 @@ export const rioEventSchedule = {
   finalShortlistLimit: 10,
   finalEntryPolicy: "ONCE",
   winnerCount: 3,
+  prizes: [
+    { position: 1, title: "Refrigerator", details: "பிரிட்ஜ்", visible: true },
+    { position: 2, title: "32-inch LED TV", details: "32″ LED டிவி", visible: true },
+    { position: 3, title: "Silk Saree", details: "பட்டுச் சேலை", visible: true },
+  ],
 } as const;

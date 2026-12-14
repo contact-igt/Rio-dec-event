@@ -12,7 +12,7 @@ import { FloatingContact } from "./floating-contact";
 import { CompetitionRules } from "./competition-rules";
 import {
   branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legacyJudgingCriteria, legalLinks, photoExamples, photoGuidelines,
-  previousGallery, prizePosition, rio2026, socials, steps, type CampaignPhoto,
+  previousGallery, prizePosition, rio2026, seasonTwoPrizes, socials, steps, type CampaignPhoto,
 } from "./content";
 
 function CampaignImage({ photo, variant = "" }: { photo: CampaignPhoto; variant?: string }) {
@@ -185,7 +185,8 @@ export default function Home() {
   const finalLimit = state?.finalShortlistLimit ?? (currentEvent ? 10 : undefined);
   const generalLimits = active ? new Set(state.weeks.flatMap(({ limit }) => limit === undefined ? [] : [limit])) : new Set([rio2026.shortlistLimit]);
   const generalLimit = generalLimits.size === 1 ? [...generalLimits][0] : undefined;
-  const displayedPrizes = !state?.active ? [] : state.prizeSettings ?? (state.prizes ?? []).map((details, index) => ({
+  const officialPrizes = currentEvent && !state?.demo;
+  const displayedPrizes = !state?.active ? (officialPrizes ? seasonTwoPrizes : []) : state.prizeSettings ?? (state.prizes ?? []).map((details, index) => ({
     position: index + 1, title: undefined, details,
   }));
   return (
@@ -364,11 +365,16 @@ export default function Home() {
                 <p>Celebrate your talent and win exciting prizes.</p>
                 {displayedPrizes.length > 0 && <ol className="prizes">
                   {displayedPrizes.map(({ position, title, details }) => {
-                    const reward = prizeReward(title,details);
+                    const artwork = officialPrizes && seasonTwoPrizes.find((prize) => prize.position === position && prize.title === title);
+                    const tamil = artwork && details === artwork.details ? details : undefined;
+                    const reward = tamil ? undefined : prizeReward(title,details);
                     return <li key={position} value={position}>
                       <span className="prize-medal" aria-hidden="true">{position}</span>
                       <h3>{prizePosition(position)}</h3>
+                      {artwork && <Image unoptimized className="prize-artwork" src={`/images/prizes/${artwork.artwork}.webp`}
+                        alt="" width={168} height={112} />}
                       {title && title !== prizePosition(position) && <p><strong>{title}</strong></p>}
+                      {tamil && <p lang="ta">{tamil}</p>}
                       {reward && <p><strong>{reward.label}</strong><br />{reward.value}</p>}
                     </li>;
                   })}
