@@ -36,3 +36,7 @@ Use First Prize, Second Prize and Third Prize by default. Repeat winners across 
 ## 2026-12-12 - Public landing page registration and Tamil copy
 
 The public Terms & Conditions dialog shows every rule in English and Tamil, including exact client-approved wording for religious deities and sacred figures and the official Instagram follow requirement. Staff may verify Instagram follow status before prize distribution. Weekly shortlisted entries qualify for combined final judging and final winners are announced at the end of the competition.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+The approved successor workflow is one entry per day and registration once per competition. Subsequent entries use the registered WhatsApp number and private returning code. The two-photo requirement and originality and Instagram rules remain. The public rule excluding deities and sacred figures was removed. The judges' decision is final. Winners must collect prizes in person at an approved RIO hospital unit within one week of results. Courier delivery and late claims are unavailable. Phase 2 enforcement and coordinated release are pending.

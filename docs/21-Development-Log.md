@@ -716,3 +716,7 @@ Edited frontend/app/content.ts, page.tsx and globals.css for bilingual judging c
 ## 2026-12-12 - Compact public registration form
 
 Changed frontend/app/registration.tsx, registration-copy.tsx and globals.css. Frontend lint, TypeScript, three access regression tests and the production build passed. Reviewed full registration screenshots at 320, 390, 768, 1024 and 1440 px. Compared initial form heights at 390, 768 and 1440 px against 66424c6: 2081 to 1804, 1805 to 1549 and 1339 to 1079 px. Isolated Chromium checks verified closed-registration feedback, returning fields, required flags, upload alignment, recovery validation and a mocked recovery response.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Updated public content, page, rules, registration copy, sponsor rendering and metadata in frontend/app and added approved artwork to frontend/public/images/sponsors. The Toyota PDF was rendered to WebP with all marks intact. Only surplus outer whitespace was trimmed from the Theni variants to improve legibility. Verified 8b9f43d on the remote deployment branch with a successful public Vercel status. Lint, TypeScript, three access regression tests and production build passed. Chromium checked 320, 390, 768, 1024 and 1440 px, sponsor fallback and configured precedence, a full four-group rotation and reduced motion, rules, schedule, four weights, metadata and mobile registration. No production writes were performed.

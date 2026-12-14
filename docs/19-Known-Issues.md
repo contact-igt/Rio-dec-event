@@ -73,3 +73,7 @@ The current hosted website is demo-only and retains the existing deadline. The f
 ## 2026-12-12 — Official activation remains a client decision
 
 The isolated demo gate expired as scheduled. The official profile must verify the empty public snapshot and private service readiness before Vercel release. Preserve the three existing official legacy round rows without exposing them as the active schedule. The operator creates and activates the actual competition when dates and details are approved.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+The supplied assets cover four sponsor groups. The final 1200 x 630 share creative and revised prize list were absent. The custom domain returned HTTP 404 on December 14. Local canonical and Open Graph URL use the verified Vercel origin. Image tags and public asset verification are pending the official creative. The proposed January 23 prize event is unapproved.

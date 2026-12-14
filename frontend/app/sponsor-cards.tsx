@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
-import type { Sponsor } from "./public-competition";
+type SponsorCard = { name: string; logos: readonly string[]; link?: string | null };
 
-export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
+export function SponsorCards({ sponsors }: { sponsors: SponsorCard[] }) {
   const strip = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const website = useRef<HTMLAnchorElement>(null);
-  const previous = useRef<Map<Element, number>>(new Map());
+  const distance = useRef(0);
+  const revealIndex = useRef<number>(null);
   const popover = useId();
-  const [rotation, setRotation] = useState(0);
   const [visible, setVisible] = useState(1);
   const [hovered, setHovered] = useState(false);
   const [focus, setFocus] = useState<{ index: number; left: number; top: number; pinned: boolean; button: HTMLButtonElement }>();
-  const first = rotation % sponsors.length;
   const focused = focus;
-  const count = Math.min(sponsors.length,visible);
+  const count = Math.min(sponsors.length, visible);
+  const scrolling = count < sponsors.length;
 
   useEffect(() => {
     const element = strip.current;
@@ -31,30 +31,49 @@ export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
   }, []);
 
   useEffect(() => {
-    if (focused || hovered || sponsors.length < 2) return;
+    const element = track.current;
+    if (!element) return;
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const timer = window.setInterval(() => {
-      if (preference.matches || document.hidden || !track.current) return;
-      previous.current = new Map(Array.from(track.current.children, child => [child,child.getBoundingClientRect().left]));
-      setRotation((value) => value + 1);
-    }, 3200);
-    return () => window.clearInterval(timer);
-  }, [focused, hovered, sponsors.length]);
-
-  useLayoutEffect(() => {
-    if (!track.current || !previous.current.size) return;
-    const children = Array.from(track.current.children);
-    children.forEach((child,index) => {
-      const before = previous.current.get(child);
-      if (before === undefined) return;
-      const delta = before - child.getBoundingClientRect().left;
-      // The wrapped logo has a single DOM element. Fade it in only when its new slot is visible.
-      if (index === children.length-1) {
-        if (index < count) child.animate([{ opacity: 0 },{ opacity: 1 }],{ duration: 280,delay: 220,fill: "backwards" });
-      } else if (delta) child.animate([{ transform: `translateX(${delta}px)` },{ transform: "translateX(0)" }],{ duration: 430,easing: "ease-in-out" });
-    });
-    previous.current.clear();
-  }, [rotation,count]);
+    const cards = Array.from(element.children) as HTMLElement[];
+    let frame = 0;
+    let lastTime: number | undefined;
+    function reset() {
+      cancelAnimationFrame(frame);
+      lastTime = undefined;
+      if (!scrolling || preference.matches) {
+        distance.current = 0;
+        for (const card of cards) card.style.transform = "";
+      } else {
+        frame = requestAnimationFrame(move);
+      }
+    }
+    function move(time: number) {
+      const stride = cards[1].offsetLeft - cards[0].offsetLeft;
+      if (stride > 0) {
+        if (revealIndex.current !== null) {
+          distance.current = revealIndex.current * stride;
+          revealIndex.current = null;
+        }
+        const loop = stride * cards.length;
+        if (!focused && !hovered && lastTime !== undefined && !document.hidden) {
+          distance.current = (distance.current + Math.min(50, time - lastTime) * .034) % loop;
+        }
+        cards.forEach((card, index) => {
+          const left = index * stride;
+          const position = ((left - distance.current + stride) % loop + loop) % loop - stride;
+          card.style.transform = `translateX(${position - left}px)`;
+        });
+      }
+      lastTime = time;
+      if (!focused && !hovered) frame = requestAnimationFrame(move);
+    }
+    reset();
+    preference.addEventListener("change", reset);
+    return () => {
+      cancelAnimationFrame(frame);
+      preference.removeEventListener("change", reset);
+    };
+  }, [focused, hovered, scrolling]);
 
   useEffect(() => {
     if (!focused) return;
@@ -76,10 +95,14 @@ export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
 
   function reveal(button: HTMLButtonElement, index: number, pinned: boolean) {
     if (!strip.current) return;
+    const viewport = strip.current.querySelector(".sponsor-viewport")?.getBoundingClientRect();
+    const position = button.getBoundingClientRect();
+    const outside = viewport && (position.left < viewport.left || position.right > viewport.right);
+    if (outside && button.matches(":focus-visible") && scrolling) revealIndex.current = index;
     const box = strip.current.getBoundingClientRect();
     const card = button.getBoundingClientRect();
     const inset = Math.min(104,box.width / 2);
-    setFocus({ index,button,pinned,left:Math.max(inset,Math.min(card.left-box.left+card.width/2,box.width-inset)),
+    setFocus({ index,button,pinned,left:Math.max(inset,Math.min(revealIndex.current === index && viewport ? viewport.left-box.left+card.width/2 : card.left-box.left+card.width/2,box.width-inset)),
       top:card.bottom-box.top-3 });
   }
 
@@ -93,10 +116,8 @@ export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
   }}>
     <div className="sponsor-viewport" data-single={count===1 && sponsors.length===1 || undefined}>
       <div ref={track} className="sponsor-track" style={{ "--sponsor-visible": count } as CSSProperties}>
-        {Array.from({ length: sponsors.length }, (_, offset) => {
-          const index = (first+offset)%sponsors.length;
-          const sponsor = sponsors[index];
-          return <button key={index} type="button" className="sponsor-logo" aria-label={sponsor.name}
+        {sponsors.map((sponsor, index) => (
+          <button key={sponsor.logos[0]} type="button" className="sponsor-logo" aria-label={sponsor.name}
             aria-expanded={focused?.index===index} aria-controls={focused?.index===index ? popover : undefined}
             onPointerEnter={(event) => {
               if (event.pointerType === "mouse" && !focused?.pinned) reveal(event.currentTarget,index,false);
@@ -109,9 +130,11 @@ export function SponsorCards({ sponsors }: { sponsors: Sponsor[] }) {
                 if (event.detail===0 && sponsor.link) requestAnimationFrame(() => website.current?.focus());
               }
             }}>
-            <Image src={sponsor.logo} width={240} height={112} alt="" unoptimized referrerPolicy="no-referrer" />
-          </button>;
-        })}
+            <span className="sponsor-artwork" data-count={sponsor.logos.length}>
+              {sponsor.logos.map((logo) => <Image key={logo} src={logo} width={240} height={112} alt="" unoptimized referrerPolicy="no-referrer" />)}
+            </span>
+          </button>
+        ))}
       </div>
     </div>
     {focused && <div id={popover} className="sponsor-popover" style={{ left:focused.left,top:focused.top }}>

@@ -75,3 +75,7 @@ Dashboard recovery lists official requests across competitions. For ambiguous hi
 ## 2026-12-12 — Admin winner contacts and layout
 
 Open Final Winners for the selected competition to view Published Winner Certificates. Copy Number and WhatsApp use the winner’s registered phone. View Details opens the existing competition-scoped participant record. A stale certificate link is blocked if the publication changes.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Phase 2 impact from frontend inspection. competition-drafts.ts, client-workflow.ts workflowSchedule and round-schedule.ts manage configured windows. competition-entry.ts and client-workflow.ts must distinguish a fresh final submission from a published general-round shortlist reference. judging.ts scoreInput/rubric, weekly-scoring.ts and client-workflow.ts finalRanking and entry scoring are the current score paths. Keep historical score scale intact. client-workflow.ts shortlist and final endpoints own current publication, with legacy compatibility in event-results.ts. participant-results.ts and winner-certificate.ts consume publication entitlements. Update the staff views in admin/components/client-workflow.tsx, admin/lib/judging-scale.ts and the competitions page as part of Phase 2.

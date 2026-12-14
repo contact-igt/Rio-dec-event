@@ -233,3 +233,7 @@ Implemented - Awaiting Review. The five public judging criteria and 10-point exp
 ## 2026-12-12 - Compact public registration form
 
 Implemented - Awaiting Review. Removed the repeated photo requirement from the registration heading, moved the shared file limits to the upload section and tightened registration spacing. Essential bilingual copy and required fields remain available, and code recovery stays collapsed by default.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Implemented - Awaiting Review. The local public landing page has the bilingual title, Tamil Nadu eligibility, daily participation instructions, 2026 event calendar, revised bilingual rules and four equally weighted public criteria. Four supplied sponsor groups are visible by default while active competition sponsor settings take priority. Release remains local pending compatible Phase 2 enforcement, judging and publication. The official sharing creative and revised prize list are pending.

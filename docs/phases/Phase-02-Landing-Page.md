@@ -63,3 +63,7 @@ Public judging criteria show each English title and description with the corresp
 ## 2026-12-12 - Compact public registration form
 
 The registration heading leads directly into the form. The upload section displays one shared format and size note. The compact form keeps the two-column desktop layout and stacked tablet and mobile layout.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+The Phase 1 local public checkpoint captures the updated calendar, bilingual title and rules, local approved sponsor assets and four-criterion presentation. General rounds run Dec 16-26, Dec 27-Jan 2 and Jan 3-9. Shortlists are Dec 27, Jan 3 and Jan 10. The exclusive final is Jan 11-15, the final top ten are selected Jan 16 and winners are announced Jan 17. Existing publication payloads and registration gates are preserved. The backend must expose configured shortlist caps and final milestones for reusable competitions in Phase 2.

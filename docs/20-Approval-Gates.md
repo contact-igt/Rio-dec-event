@@ -227,3 +227,7 @@ The user approved public judging copy, verification of the two registration refi
 ## 2026-12-12 - Compact public registration form
 
 The user approved compacting the public registration UI and pushing to rio/feature/admin-panel. Registration rules, data and backend behavior were outside scope.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+The user authorized a Phase 1 local checkpoint only. Do not push or deploy daily-entry copy, exclusive final round or four-way scoring until the approved, compatible backend and staff workflows are ready. No hosted updates or data changes were made.

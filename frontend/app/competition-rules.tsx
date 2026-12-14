@@ -73,7 +73,7 @@ export function CompetitionRules({ headingIcon }: { headingIcon: React.ReactNode
         <div className="rules-dialog-body" tabIndex={0} role="region" aria-labelledby="rules-dialog-heading">
           <ul className="rules-list" role="list">
             {rules.map(([rule, tamil]) => <li key={rule}><span><Bilingual tamil={tamil}>{rule}</Bilingual></span></li>)}
-            <li><span><Bilingual tamil="பங்கேற்பாளர்கள் ரியோ மருத்துவமனையின் அதிகாரப்பூர்வ இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர வேண்டும். பரிசு வழங்குவதற்கு முன், அவர்கள் பக்கத்தைப் பின்தொடர்கிறார்களா என்பது சரிபார்க்கப்படலாம். அதிகாரப்பூர்வ பக்கத்தைப் பின்தொடராதது பரிசு பெறும் தகுதியைப் பாதிக்கலாம்.">Participants must follow the <a className="text-button" href={instagram}>official RIO Hospital Instagram page</a>. Instagram follow status may be verified before prize distribution. Failure to follow the official page may affect prize eligibility.</Bilingual></span></li>
+            <li><span><Bilingual tamil="பங்கேற்பாளர்கள் ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனையின் அதிகாரப்பூர்வ இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர வேண்டும். பரிசு வழங்குவதற்கு முன், அவர்கள் பக்கத்தைப் பின்தொடர்கிறார்களா என்பது சரிபார்க்கப்படலாம். அதிகாரப்பூர்வ பக்கத்தைப் பின்தொடராதது பரிசு பெறும் தகுதியைப் பாதிக்கலாம்.">Participants must follow the <a className="text-button" href={instagram}>official RIO Hospital Instagram page</a>. Instagram follow status may be verified before prize distribution. Failure to follow the official page may affect prize eligibility.</Bilingual></span></li>
           </ul>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import Image from "next/image";
-import type { CampaignAsset } from "./content";
+import { defaultSponsors, type CampaignAsset } from "./content";
 import { SponsorCards } from "./sponsor-cards";
 import type { Sponsor } from "./public-competition";
 
@@ -20,12 +20,14 @@ export function PreviousGallery({ photos }: { photos: readonly CampaignAsset[] }
 }
 
 export function SponsorSection({ sponsors }: { sponsors: Sponsor[] }) {
-  if (!sponsors.length) return null;
+  const cards = sponsors.length
+    ? sponsors.map(({ name, logo, link }) => ({ name, logos: [logo], link }))
+    : defaultSponsors;
   return (
     <section className="band sponsors-section" aria-labelledby="sponsor-heading">
       <div className="shell">
         <h2 id="sponsor-heading">Our Proud Sponsors</h2>
-        <SponsorCards key={JSON.stringify(sponsors)} sponsors={sponsors} />
+        <SponsorCards key={JSON.stringify(cards)} sponsors={cards} />
       </div>
     </section>
   );

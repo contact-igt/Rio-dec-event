@@ -324,3 +324,7 @@ Use the supplied Tamil wording for the public judging criteria and display each 
 ## 2026-12-12 - Compact public registration form
 
 List upload formats and the 5 MB limit once by the photo cards and associate it with both file controls. Keep the English and Tamil instructions, consent and validation where they affect participant decisions.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Use the client-approved December 16, 2026 through January 16, 2027 event presentation, with winners announced January 17. Separate three general rounds from the exclusive final round. Each general round can shortlist ten unique eligible participants and overlaps across rounds are allowed. The final uses new entries and selects ten finalists before three prize winners. The landing calendar uses event-scoped fallback dates and the existing API supplies configured general rounds, competition period and availability. Do not infer an official opening or closing hour.

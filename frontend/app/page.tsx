@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { dateInIndia,usePublicCompetition } from "./public-competition";
+import { usePublicCompetition } from "./public-competition";
 import { Header } from "./header";
 import { Registration } from "./registration";
 import { Bilingual } from "./registration-copy";
@@ -12,7 +12,7 @@ import { FloatingContact } from "./floating-contact";
 import { CompetitionRules } from "./competition-rules";
 import {
   branches, campaignName, competition, faqs, hospitalContact, images, judgingCriteria, legalLinks, photoExamples, photoGuidelines,
-  previousGallery, prizePosition, socials, steps, weeks, type CampaignPhoto,
+  previousGallery, prizePosition, rio2026, socials, steps, type CampaignPhoto,
 } from "./content";
 
 function CampaignImage({ photo, variant = "" }: { photo: CampaignPhoto; variant?: string }) {
@@ -149,16 +149,31 @@ function Footer({ name }: { name:string }) {
   );
 }
 
+const calendarDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
+const publicDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
+
+function dateRange(opens: string, closes: string) {
+  return publicDate.formatRange(new Date(opens), new Date(closes)).replace(/\s*–\s*/g, " – ");
+}
+
 export default function Home() {
   const { state,loading,failed,retry } = usePublicCompetition();
   const hosted = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
   const official = process.env.NEXT_PUBLIC_RIO_OFFICIAL_SITE === "true" || state?.reusable===true && state.demo===false;
   const owned = official || state?.reusable === true || hosted && (loading || failed);
   const active = state?.reusable && state.active;
-  const weekCount = active ? state.weeks.length : owned ? 0 : competition.rounds;
-  const scheduleWeeks = active ? state.weeks.map((week) => ({ label:"Week "+week.week,opens:week.opensAt,closes:week.closesAt })) :
-    owned ? [] : weeks.map((label) => ({ label,opens:undefined,closes:undefined }));
-  const startDate = active && state.startsAt ? dateInIndia(state.startsAt) : owned ? "Dates to be announced" : competition.startDate;
+  const currentEvent = !active || !state.demo && Boolean(state.startsAt && calendarDay.format(new Date(state.startsAt)) === rio2026.startsOn);
+  const generalRounds = active ? state.weeks.map(({ week, opensAt, closesAt }) => {
+    const approvedRound = currentEvent ? rio2026.rounds[week - 1] : undefined;
+    return { week, opens: opensAt ?? approvedRound?.opensOn, closes: closesAt ?? approvedRound?.closesOn,
+      shortlist: approvedRound?.shortlistOn };
+  }) : rio2026.rounds.map((round, index) => ({
+    week: index + 1, opens: round.opensOn, closes: round.closesOn, shortlist: round.shortlistOn,
+  }));
+  const period = active && state.startsAt && state.endsAt ? dateRange(state.startsAt, state.endsAt)
+    : currentEvent ? dateRange(rio2026.startsOn, rio2026.endsOn) : "Check the competition schedule";
+  const generalLabel = `${generalRounds.length} General ${generalRounds.length === 1 ? "Round" : "Rounds"}`;
+  const roundSummary = currentEvent ? `${generalLabel} + 1 Final Round` : generalLabel;
   const displayedPrizes = !state?.active ? [] : state.prizeSettings ?? (state.prizes ?? []).map((details, index) => ({
     position: index + 1, title: undefined, details,
   }));
@@ -176,18 +191,17 @@ export default function Home() {
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
-                <h1 id="hero-heading">{competition.title} <span>{competition.titleAccent}</span></h1>
+                <h1 id="hero-heading"><Bilingual tamil={rio2026.tamilTitle}>{competition.title} {competition.titleAccent}</Bilingual></h1>
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
-                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter the competition for a chance to be shortlisted for combined final judging.</p>
+                <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. Enter for a chance to qualify for the exclusive final round.</p>
                 <div className="hero-art" aria-hidden="true">
                   <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" preload />
                 </div>
                 <dl className="highlights">
-                  <div><dt><LandingIcon name="calendar" />Competition starts</dt><dd>{startDate}</dd></div>
-                  <div><dt><LandingIcon name="duration" />Competition rounds</dt><dd>{weekCount ? `${weekCount} ${weekCount===1 ? "week" : "weeks"}` : "To be announced"}</dd></div>
-                  <div><dt><LandingIcon name="photo" />Weekly entry limit</dt><dd>{competition.weeklyEntries} Kolams</dd></div>
-                  <div><dt><LandingIcon name="prize" />Weekly shortlist</dt><dd>Qualify for final judging</dd></div>
+                  <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
+                  <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
+                  <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{currentEvent ? `${rio2026.shortlistLimit} Participants` : "By general round"}</dd></div>
                 </dl>
                 <RegisterLink />
               </div>
@@ -210,10 +224,9 @@ export default function Home() {
               <section className="eligibility" aria-labelledby="eligibility-heading">
                 <h2 id="eligibility-heading">Who Can Participate?</h2>
                 <ul className="eligibility-cards" role="list">
-                  <li><EligibilityIcon name="person" /><p>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</p></li>
-                  <li><EligibilityIcon name="week" /><p>Enter up to {competition.weeklyEntries} Kolams per participant each week.</p></li>
-                  <li><EligibilityIcon name="kolam" /><p>Make each Kolam by hand using your own original design.</p></li>
-                  <li><EligibilityIcon name="photos" /><p>Include two clear photographs with each entry.</p></li>
+                  <li><EligibilityIcon name="person" /><p><Bilingual tamil={`${competition.minimumAge} முதல் ${competition.maximumAge} வயது வரையிலான பெண்கள் பங்கேற்கலாம்.`}>Open to women aged {competition.minimumAge} to {competition.maximumAge}, inclusive.</Bilingual></p></li>
+                  <li><EligibilityIcon name="week" /><p><Bilingual tamil="தமிழ்நாடு முழுவதும் தகுதியுள்ள பெண்கள் இப்போட்டியில் பங்கேற்கலாம்.">Eligible women from anywhere in Tamil Nadu can participate.</Bilingual></p></li>
+                  <li><EligibilityIcon name="kolam" /><p><Bilingual tamil="உங்கள் சொந்த வடிவமைப்பில் கோலத்தைக் கையால் வரையுங்கள்.">Make each Kolam by hand using your own original design.</Bilingual></p></li>
                 </ul>
               </section>
             </div>
@@ -262,27 +275,44 @@ export default function Home() {
               <div className="schedule-section">
                 <div className="schedule-heading">
                   <div className="schedule-ornament"><Lotus /></div>
-                  <h2 id="schedule-heading">{owned && active ? `${weekCount} ${weekCount===1 ? "Week" : "Weeks"} of Creativity` : owned ? "Competition Schedule" : "Three Weeks of Creativity"}</h2>
-                  <p>Participate every week and stand a chance to be recognized for your creativity.</p>
+                  <h2 id="schedule-heading">Competition Schedule</h2>
+                  <p>Take part in the general rounds. Published shortlisted participants can enter the final round.</p>
                 </div>
                 <div className="schedule-grid">
-                  <ol className="schedule">{scheduleWeeks.map(({ label,opens,closes }) => <li key={label}><LandingIcon name="calendar" /><span>{label}</span><Lotus />
-                    {opens && closes && <small>{dateInIndia(opens)} – {dateInIndia(closes)}</small>}</li>)}</ol>
+                  <ol className="schedule event-rounds">
+                    {generalRounds.map(({ week, opens, closes, shortlist }) => <li key={week}>
+                      <LandingIcon name="calendar" />
+                      <span>Round {week} — General Competition</span>
+                      {opens && closes && <small>{dateRange(opens, closes)}</small>}
+                      {shortlist && <small>Shortlist: {publicDate.format(new Date(shortlist))}</small>}
+                    </li>)}
+                    {currentEvent && <li className="event-final">
+                      <LandingIcon name="calendar" />
+                      <span>Final Round — Shortlisted Participants Only</span>
+                      <small>{dateRange(rio2026.finalOpensOn, rio2026.finalClosesOn)}</small>
+                    </li>}
+                  </ol>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
                   <div className="schedule-information">
                     <div className="schedule-date">
                       <LandingIcon name="calendar" />
-                      <strong>{owned && !active ? "Competition dates will be announced soon." : <>Starts <span>{startDate}.</span></>}</strong>
-                      {active && state.endsAt && <span>Ends {dateInIndia(state.endsAt)}.</span>}
+                      {currentEvent ? <>
+                        <strong>Final Top 10 Selection</strong>
+                        <span>{publicDate.format(new Date(rio2026.finalistsOn))}</span>
+                        <strong>Final Winners Announcement</strong>
+                        <span>{publicDate.format(new Date(rio2026.winnersOn))}</span>
+                      </> : <strong>{period}</strong>}
                     </div>
                     <ul className="rules-list schedule-points" role="list">
-                      <li>Top-scoring entries will be shortlisted each week.</li>
-                      <li>Final winners will be announced at the end of the competition.</li>
+                      {currentEvent && <li>Ten unique participants are shortlisted per general round, subject to eligible entries. A participant may qualify in more than one round.</li>}
+                      <li>Published shortlisted participants qualify for the final round.</li>
+                      <li>Finalists must submit new Kolams. Final judging uses these new entries.</li>
+                      {currentEvent && <li>Ten finalists are selected, followed by three final prize winners.</li>}
                       {active && state.giftHamper && <li>{state.giftHamper}</li>}
                     </ul>
                     <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state?.registrationOpen ? "Submissions are open." :
                       state?.status==="PAUSED" ? "Submissions are temporarily paused." : state?.status==="ENDED" ? "Submissions have ended." :
-                        "Submissions are currently closed." : competition.scheduleNote}</p>
+                        "Submissions are currently closed." : "See the official competition schedule above."}</p>
                   </div>
                 </div>
               </div>
@@ -357,9 +387,9 @@ export default function Home() {
                   <p>Celebrate tradition, share your talent and take part in {campaignName}.</p>
                   <ul className="closing-highlights" role="list">
                     <li><LandingIcon name="person" />Women aged {competition.minimumAge} to {competition.maximumAge}, inclusive</li>
-                    <li><LandingIcon name="photo" />Up to {competition.weeklyEntries} Kolams per participant each week</li>
-                    <li><LandingIcon name="calendar" />{weekCount ? `${weekCount} ${weekCount===1 ? "week" : "weeks"} of competition` : "Registrations will open soon"}</li>
-                    <li><LandingIcon name="prize" />Weekly shortlisting for final judging</li>
+                    <li><LandingIcon name="photo" />One Kolam entry per day</li>
+                    <li><LandingIcon name="calendar" />{roundSummary}</li>
+                    <li><LandingIcon name="prize" />General-round shortlists qualify for the final</li>
                   </ul>
                 </div>
               </Registration>

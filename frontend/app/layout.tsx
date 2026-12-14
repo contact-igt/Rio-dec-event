@@ -5,9 +5,16 @@ import "@fontsource-variable/mulish/wght.css";
 import "./globals.css";
 import { campaignName, competition, images } from "./content";
 
+const title = `${campaignName} | ${competition.organizer}`;
+const description = `Celebrate the tradition of Margazhi with ${campaignName}, a Kolam competition presented by ${competition.organizer}.`;
+
 export const metadata: Metadata = {
-  title: `${campaignName} | ${competition.organizer}`,
-  description: `Celebrate the tradition of Margazhi with the three-week handmade Kolam competition presented by ${competition.organizer}.`,
+  metadataBase: new URL("https://rio-dec-event.vercel.app"),
+  title,
+  description,
+  alternates: { canonical: "/" },
+  openGraph: { title, description, url: "/", type: "website" },
+  twitter: { card: "summary", title, description },
   icons: { icon: images.logo },
   robots: { index: false, follow: false },
 };

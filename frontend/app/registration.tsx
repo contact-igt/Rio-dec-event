@@ -22,7 +22,7 @@ function completeReturningCode(value: string) {
 
 const profileFields = ["fullName", "relation", "locality", "address"] as const;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const weeklyLimitMessage = "Weekly limit reached. You can submit again when the next week opens.";
+const weeklyLimitMessage = "Submission limit reached. Check the competition schedule.";
 type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "instagramConfirmed" | "returning-code" | "photo-1" | "photo-2", string>>;
 type MissingProfile = { address: boolean; instagram: boolean; consent: boolean };
 
@@ -621,6 +621,7 @@ export function Registration({ id, children, competitionOpen, official = false }
       setError(
         uploadResult?.code === "ROUND_CLOSED"
           ? registrationClosedMessage
+          : uploadResult?.code === "WEEKLY_LIMIT_REACHED" ? weeklyLimitMessage
           : typeof uploadResult?.message === "string"
             ? uploadResult.message
             : "Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.",
@@ -727,7 +728,6 @@ export function Registration({ id, children, competitionOpen, official = false }
           <dt><RegistrationText text="Submission ID" /></dt>
           <dd>{submissionId}</dd>
         </dl>
-        {receipt && <p><Bilingual tamil={`இந்த வாரம் மீதமுள்ள சமர்ப்பிப்பு வாய்ப்புகள்: ${receipt.remaining}`}>Remaining entries this week: {receipt.remaining}</Bilingual></p>}
         {workflow && issuedCode && <div className="registration-reference">
           <strong><RegistrationText text="Private Returning Code" /></strong>
           <p><code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code></p>
@@ -801,13 +801,12 @@ export function Registration({ id, children, competitionOpen, official = false }
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
           </div>}
         </div>}
-        {checkingMobile && <p className="form-status" role="status">Checking the competition week and submission chances…</p>}
+        {checkingMobile && <p className="form-status" role="status">Checking entry availability…</p>}
         {!submissionWindowClosed && workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
-          <p className="form-status" role="status"><RegistrationText text="Enter your code to see remaining entries." /></p>
+          <p className="form-status" role="status"><RegistrationText text="Enter your private returning code to check entry availability." /></p>
         )}
         {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
-          <Bilingual tamil={verifiedMember.remaining === 0 ? `வாரம் ${verifiedMember.week}: சமர்ப்பிப்பு வரம்பை அடைந்துவிட்டீர்கள்.` : `வாரம் ${verifiedMember.week}: மீதமுள்ள வாய்ப்புகள் ${verifiedMember.remaining}.`}>{verifiedMember.remaining === 0 ? `Week ${verifiedMember.week}: Weekly submission limit reached.`
-            : `Week ${verifiedMember.week}: ${verifiedMember.remaining} remaining ${verifiedMember.remaining === 1 ? "chance" : "chances"}.`}</Bilingual>
+          <RegistrationText text={verifiedMember.remaining === 0 ? weeklyLimitMessage : "Entries are open."} />
         </p>}
         {awaitingPhotoRetry && (
           <div className="registration-reference" role="status">
@@ -830,7 +829,7 @@ export function Registration({ id, children, competitionOpen, official = false }
               checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
               aria-describedby={formIssues.instagramConfirmed ? `${id}-instagramConfirmed-error` : undefined}
               onChange={(event) => setDraft((current) => ({ ...current, instagramConfirmed: event.target.checked }))} />
-            <span><Bilingual tamil="ரியோ மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர்வதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
+            <span><Bilingual tamil="ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர்வதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
           </label>
           <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
         </div>}
