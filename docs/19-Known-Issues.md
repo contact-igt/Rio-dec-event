@@ -96,3 +96,7 @@ PostgreSQL could not infer the registration ID type inside jsonb_build_object (4
 ## 2026-12-14 — Production performance and controlled demo
 
 Actual Sydney upload capacity is unverified. The isolated PostgreSQL/model/disk test hit upload backpressure at five simultaneous users. Production uses direct HTTPS uploads to Sydney, and the 5 MiB limit remains. EC2 cannot describe the RDS instance or recovery point under its existing role. The official profile cannot simultaneously open a private test competition for guest submissions and keep the event out of the public competition feed.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+The shared registration limit remains 30 requests/minute and the existing direct-upload Nginx rule remains 6 requests/minute per source IP with burst 6. Sydney registration capacity and CPU credit balance are still unverified. An incomplete official-profile event cannot be hidden by Pause or ordinary archival. The existing US fixture phone range is rejected by the official Indian-number validation. No official demo activation was attempted.

@@ -303,7 +303,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [eligible, setEligible] = useState(false);
   const [formIssues, setFormIssues] = useState<FormIssues>({});
   const [submitting, setSubmitting] = useState(false);
-  const [submitPhase, setSubmitPhase] = useState<"idle" | "registering" | "uploading">("idle");
+  const [submitPhase, setSubmitPhase] = useState<"idle" | "registering" | "uploading" | "retrying">("idle");
   const [publicId, setPublicId] = useState<string>();
   const [registeredParticipantId, setRegisteredParticipantId] = useState<string>();
   const [submissionId, setSubmissionId] = useState<string>();
@@ -590,32 +590,46 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       body.append("verification", verificationPhoto);
 
       let uploadResponse: Response;
+      let uploadResult: Awaited<ReturnType<typeof readJsonSafely>>;
+      const proof = participantProof.current;
       try {
-        const target = await uploadTarget();
-        uploadResponse = await fetch(target.url, {
-          method: "POST",
-          credentials: target.credentials,
-          redirect: "error",
-          headers: {
-            ...target.headers,
-            "Idempotency-Key": idempotencyKey,
-            ...(participantProof.current ? {
-              "X-RIO-Participant-Code": participantProof.current.code,
-              "X-RIO-Participant-Mobile": participantProof.current.mobile,
-              ...(participantProof.current.context ? { "X-RIO-Competition":participantProof.current.context.competitionId,
-                "X-RIO-Round":participantProof.current.context.roundId } : {}),
-            } : {}),
-          },
-          body,
-          signal: AbortSignal.timeout(30_000),
-        });
+        async function send() {
+          const target = await uploadTarget();
+          return fetch(target.url, {
+            method: "POST",
+            credentials: target.credentials,
+            redirect: "error",
+            headers: {
+              ...target.headers,
+              "Idempotency-Key": idempotencyKey,
+              ...(proof ? {
+                "X-RIO-Participant-Code": proof.code,
+                "X-RIO-Participant-Mobile": proof.mobile,
+                ...(proof.context ? { "X-RIO-Competition":proof.context.competitionId,
+                  "X-RIO-Round":proof.context.roundId } : {}),
+              } : {}),
+            },
+            body,
+            signal: AbortSignal.timeout(30_000),
+          });
+        }
+        uploadResponse = await send();
+        uploadResult = await readJsonSafely(uploadResponse);
+        const retryAfter = Number(uploadResponse.headers.get("Retry-After"));
+        if (uploadResponse.status === 429 && uploadResult?.code === "PHOTO_UPLOAD_BUSY" &&
+            Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 4) {
+          setSubmitPhase("retrying");
+          await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000 + Math.random() * 350));
+          setSubmitPhase("uploading");
+          uploadResponse = await send();
+          uploadResult = await readJsonSafely(uploadResponse);
+        }
       } catch {
         setError("Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.");
         partialConfirmation.current?.focus();
         return;
       }
 
-      const uploadResult = await readJsonSafely(uploadResponse);
       if ((uploadResponse.status === 201 || uploadResponse.status === 200) &&
           typeof uploadResult?.publicId === "string" && uploadResult.publicId.startsWith("RIO-")) {
         submissionLock.current = "saved";
@@ -784,7 +798,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   if (submitting) return (
     <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
       <h2 id={headingId}>Submitting…</h2>
-      <p role="status">{submitPhase === "registering" || local ? "Saving registration…" : "Uploading photos…"}</p>
+      <p role="status">{submitPhase === "registering" || local ? "Saving registration…"
+        : submitPhase === "retrying" ? "Photo uploads are busy. Retrying your photos…" : "Uploading photos…"}</p>
     </section></RegistrationLayout>
   );
 

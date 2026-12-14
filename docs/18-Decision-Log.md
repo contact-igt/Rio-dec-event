@@ -354,3 +354,7 @@ The client approved Associate Partners as the exact public sponsor heading.
 ## 2026-12-14 — Production performance and controlled demo
 
 Authorized targeted performance changes, bounded isolated load tests and guarded rollout. The official workflow uses the same active competition for public browsing and guest entry. It has no separate authenticated audience for a test competition. Do not activate a hosted test event under this profile or change the official schedule. Use the retained completed event for authorized review. Cleanup requires separate approval.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+The new request allows a brief public test event, with a mandatory non-destructive way to remove it from the official feed if interrupted. Pause closes entry but still displays the event. Completion requires the end and pending publications to be resolved; archive requires completion. Preserve the prior event and retain the official closed presentation. Keep the global registration rate guard and per-IP Nginx limits; absorb short bursts before multipart parsing.

@@ -514,6 +514,7 @@ export function createPrivateWebsiteAdapterApp(
       return;
     }
     response.set("Access-Control-Allow-Origin", expectedOrigin!);
+    response.set("Access-Control-Expose-Headers", "Retry-After");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
       response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket, X-RIO-Competition, X-RIO-Round");
@@ -644,7 +645,8 @@ export function createPrivateWebsiteAdapterApp(
       }
       let upstream: Response;
       try {
-        if (normalizedPhone) {
+        // The official writer rechecks an explicitly scoped round inside the registration transaction.
+        if (normalizedPhone && !(hosted?.official && competitionId && roundId)) {
           const status = await memberStatus(normalizedPhone);
           if (!status.ok) {
             const failure = await readJsonSafe(status);
@@ -870,7 +872,7 @@ export function createPrivateWebsiteAdapterApp(
       const mapped = submissionError(uploadResponse.status, uploadPayload?.code);
       if (mapped.status === 429) response.set("Retry-After", "2");
       response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
-    }),
+    }, "multipart/form-data", { capacity: 3, timeoutMs: 4000 }),
   );
 
   const handleApiError: ErrorRequestHandler = (error, request, response, next) => {

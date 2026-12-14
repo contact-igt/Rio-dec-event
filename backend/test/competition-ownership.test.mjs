@@ -193,6 +193,7 @@ test("competition ownership enforces same-competition references and protects hi
   const objects = new Map();
   let failNextWrite = false;
   let measuring = false;
+  const detectorTimes = [];
   const storage = { async put(key, photo) {
     if (failNextWrite) { failNextWrite = false; throw new Error("Synthetic storage failure"); }
     if (measuring) await writeFile(join(directory,key.replaceAll("/","-")),photo.body);
@@ -210,10 +211,17 @@ test("competition ownership enforces same-competition references and protects hi
   };
   const entryExpiry = Date.parse("2032-01-01T00:00:00Z");
   const scopedUploads = privatePhotoRoutes(undefined,{ token,expiresAt:entryExpiry,origin:"http://127.0.0.1:4401",now:entryNow,openRound:open,
-    privateMemberLookup:true,personDetector:async (body) => measuring ? detectPerson(body) : "present",profileDb:photoDb });
-  app.use("/owned",createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt:entryExpiry,
+    privateMemberLookup:true,personDetector:async (body) => {
+      if (!measuring) return "present";
+      const start = performance.now();
+      try { return await detectPerson(body); }
+      finally { detectorTimes.push(performance.now()-start); }
+    },profileDb:photoDb });
+  const ownedApp = () => createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt:entryExpiry,
     demoDeadline:entryExpiry,clientWorkflow:true,flexibleSynthetic:true,competitionDb:photoDb },entryNow,scopedUploads,
-    participantResults(officialPhoto,false,{ certificates:"winners" },true,true,true,true),undefined,open));
+    participantResults(officialPhoto,false,{ certificates:"winners" },true,true,true,true),undefined,open);
+  app.use("/owned",ownedApp());
+  if (process.env.RIO_PROFILE_LOCAL_UPLOADS === "true") app.use("/load",ownedApp());
   app.use((request,response,next) => {
     const fixture = request.get("X-Fixture-Staff");
     if (fixture === "admin") response.locals.staff = { role:"ADMIN",email:"fixture@example.invalid" };
@@ -349,7 +357,8 @@ test("competition ownership enforces same-competition references and protects hi
     staticDir:".",participantWorkflow:true,clientWorkflow:true,largePhotos:true,
     hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiredClock },
   },(url,options) => url.endsWith("/api/client-demo")
-    ? Promise.resolve(Response.json({ expiresAt:expiredClock,clientWorkflow:true })) : fetch(url,options));
+    ? Promise.resolve(Response.json({ expiresAt:expiredClock,clientWorkflow:true }))
+    : fetch(measuring && url.endsWith("/api/registrations") ? url.replace("/owned/","/load/") : url,options));
   entryAdapterServer = entryAdapter.listen(0,"127.0.0.1");
   await once(entryAdapterServer,"listening");
   const entryBase = `http://127.0.0.1:${entryAdapterServer.address().port}/api/private-test`;
@@ -982,17 +991,25 @@ test("competition ownership enforces same-competition references and protects hi
         const cpu = process.cpuUsage();
         const objectsBefore = objects.size;
         const profiles = Array.from({ length:count },() => "+120255501"+suffix++);
-        const results = await Promise.all(profiles.map(async (phone,i) => {
+        const firstCheck = detectorTimes.length;
+        const batch = Promise.all(profiles.map(async (phone,i) => {
           const start = performance.now();
           const response = await post("/registrations",{ ...form,whatsapp:phone,competitionId:competition.id,roundId:firstRound.id });
           const registration = response.status;
-          if (registration!==201) return { registration,status:registration,total:performance.now()-start,upload:0 };
+          if (registration!==201) return { registration,status:registration,code:(await response.json()).code,total:performance.now()-start,upload:0 };
           const member = { phone,registration:await response.json() };
           const uploadStart = performance.now();
           const upload = await send(firstRound,member,sizes[i%sizes.length]);
           const payload = await upload.json();
           return { registration,status:upload.status,code:payload.code,total:performance.now()-start,upload:performance.now()-uploadStart };
         }));
+        const galleryStart = performance.now();
+        const [galleryMs, judgePreviewMs, connections, results] = await Promise.all([
+          get(first.id,"/submissions?limit=12","admin",200).then(async (res) => { await res.arrayBuffer(); return Math.round(performance.now()-galleryStart); }),
+          get(first.id,previewPath,"assigned",200).then(async (res) => { await res.arrayBuffer(); return Math.round(performance.now()-galleryStart); }),
+          owner.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database()").then(({rows})=>rows[0].n),
+          batch,
+        ]);
         const wall = performance.now()-start;
         const elapsedCpu = process.cpuUsage(cpu);
         const ok = results.filter(({ status }) => status===201).length;
@@ -1000,7 +1017,8 @@ test("competition ownership enforces same-competition references and protects hi
         t.diagnostic(JSON.stringify({ concurrency:count,successful:ok,rate:ok*1000/wall,p50:percentile("total",.5),
           p95:percentile("total",.95),p99:percentile("total",.99),uploadP95:percentile("upload",.95),
           failureCodes:results.filter(({ status })=>status!==201).map(({ status,code })=>({ status,code })),
-          maxRssKiB:process.resourceUsage().maxRSS,cpuMs:(elapsedCpu.user+elapsedCpu.system)/1000,
+          maxRssKiB:process.resourceUsage().maxRSS,cpuMs:(elapsedCpu.user+elapsedCpu.system)/1000,galleryMs,judgePreviewMs,connections,
+          detectorMs:detectorTimes.slice(firstCheck).map(Math.round),
           photoBytes:sizes.map(({main,verification})=>[main.length,verification.length]) }));
         assert.equal(objects.size-objectsBefore,ok*2);
         const stored = await owner.query(`SELECT count(DISTINCT p.id)::int AS people, count(DISTINCT s.id)::int AS submissions,

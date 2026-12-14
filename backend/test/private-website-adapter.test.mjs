@@ -77,6 +77,69 @@ test("upload capacity survives a client disconnect and leaves lookups available"
   assert.equal((await send()).status, 200);
 });
 
+test("photo bursts queue without increasing the number of active bodies", { timeout: 8000 }, async (t) => {
+  const app = express();
+  const busy = Promise.withResolvers();
+  const drained = Promise.withResolvers();
+  const starts = [];
+  let active = 0;
+  let peak = 0;
+  app.post("/:id", boundedPhotoUpload("1kb", async (request, response) => {
+    starts.push(request.params.id);
+    peak = Math.max(peak, ++active);
+    if (starts.length === 2) busy.resolve();
+    await drained.promise;
+    active--;
+    response.sendStatus(201);
+  }, "multipart/form-data", { capacity: 3, timeoutMs: 4000 }));
+  const { origin } = await listen(t, app);
+  const post = (id, signal) => fetch(origin+"/"+id,{ method:"POST",body:new FormData(),signal });
+  const first = post(1);
+  const second = post(2);
+  try {
+    await busy.promise;
+    const overflow = await Promise.race([3,4,5,6].map((id) => post(id)));
+    assert.equal(overflow.status,429);
+    assert.equal(overflow.headers.get("retry-after"),"2");
+    assert.deepEqual(starts.slice().sort(),["1","2"]);
+  } finally {
+    drained.resolve();
+    await Promise.all([first,second]);
+  }
+  while (starts.length < 5) await new Promise((resolve) => setTimeout(resolve,10));
+  assert.equal(peak,2);
+});
+
+test("queued uploads release their place on disconnect or timeout", { timeout: 8000 }, async (t) => {
+  const app = express();
+  const full = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let entered = 0;
+  app.post("/", boundedPhotoUpload("1kb", async (_request, response) => {
+    if (++entered===2) full.resolve();
+    await release.promise;
+    response.sendStatus(201);
+  }, "multipart/form-data", { capacity: 1, timeoutMs: 120 }));
+  const { origin } = await listen(t, app);
+  const post = (signal) => fetch(origin,{ method:"POST",body:new FormData(),signal });
+  const active = [post(),post()];
+  try {
+    await full.promise;
+    const aborter = new AbortController();
+    const waiting = post(aborter.signal);
+    setTimeout(() => aborter.abort(),40);
+    await assert.rejects(waiting,{ name:"AbortError" });
+    assert.equal((await post()).status,429);
+    assert.equal(entered,2);
+    const retry = post();
+    release.resolve();
+    assert.equal((await retry).status,201);
+  } finally {
+    release.resolve();
+    assert.deepEqual((await Promise.all(active)).map((result)=>result.status),[201,201]);
+  }
+});
+
 test("hosted demo requires its proxy bearer and an origin-bound unexpired upload request", async (t) => {
   const site = "https://registration.example.invalid";
   const gateway = "https://gateway.example.invalid";
@@ -1049,12 +1112,21 @@ test("official adapter requires the authenticated official photo profile and nev
   const proxyToken = randomBytes(32).toString("hex");
   const returningKey = randomBytes(32).toString("base64url");
   let verified = false;
+  const competitionId = randomUUID();
+  const roundId = randomUUID();
+  let registrationChecks = 0;
   const { app } = createPrivateWebsiteAdapterApp({
     host:"127.0.0.1",port:4300,adapterOrigin:"https://registration.example.test",
     upstreamBaseUrl:"http://127.0.0.1:4001",upstreamOrigin:"http://127.0.0.1:4401",
     operatorToken:token,staticDir:tmpdir(),participantWorkflow:true,indianMobiles:true,clientWorkflow:true,
     hosted:{ gatewayOrigin:"https://13.239.85.156",token:proxyToken,returningKey,recovery:true,official:true },
   },async (url,options) => {
+    if (url === "http://127.0.0.1:4001/api/registrations") {
+      assert.equal(options.headers["X-RIO-Competition"],competitionId);
+      assert.equal(options.headers["X-RIO-Round"],roundId);
+      registrationChecks++;
+      return Response.json({code:"ROUND_CLOSED"},{status:409});
+    }
     assert.equal(url,"http://127.0.0.1:4001/api/official-profile");
     assert.equal(options.headers.Authorization,"Bearer "+token);
     return Response.json(verified ? { official:true } : { clientWorkflow:true,expiresAt:Date.now()+60_000 });
@@ -1072,6 +1144,13 @@ test("official adapter requires the authenticated official photo profile and nev
   assert.equal(status.demoDeadline,undefined);
   assert.equal(status.maxPhotoBytes,undefined);
   assert.match(status.uploadTicket,/^\d{13}\.[A-Za-z0-9_-]{43}$/);
+  const closed = await fetch(origin+"/api/private-test/registrations",{
+    method:"POST",headers:{...headers,Origin:"https://registration.example.test","Content-Type":"application/json"},
+    body:JSON.stringify({...fixture,whatsapp:"+916000000160",competitionId,roundId}),
+  });
+  assert.equal(closed.status,409);
+  assert.equal((await closed.json()).code,"ROUND_CLOSED");
+  assert.equal(registrationChecks,1);
   const oversized = await fetch(origin+"/api/private-test/submissions?check=person",{
     method:"POST",headers:{ Origin:"https://registration.example.test","X-RIO-Demo-Ticket":status.uploadTicket,
       "Content-Type":"image/jpeg" },body:Buffer.alloc(5*1024*1024+1),

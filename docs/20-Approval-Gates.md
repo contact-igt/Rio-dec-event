@@ -257,3 +257,7 @@ User approved the public heading copy change and its GitHub/Vercel release.
 ## 2026-12-14 — Production performance and controlled demo
 
 User approved scope-limited performance testing and deployment subject to RDS recovery and protected-data validation. Fictional hosted data were authorized only if the test competition can stay isolated from public visitors. That gate did not pass. No external tunnel, hosted demo activation or cleanup is authorized under the existing public-profile limitations.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+User approved the application-level queue and guarded rollout. The new production test may be briefly visible only if the preflight demonstrates timely restoration without deletion or authorization bypass and uses safe fixture contacts. Cleanup and AWS changes remain unapproved.
