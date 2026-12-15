@@ -7,15 +7,16 @@ import { campaignName, competition, images } from "./content";
 
 const title = `${campaignName} | ${competition.organizer}`;
 const description = `Celebrate the tradition of Margazhi with ${campaignName}, a Kolam competition presented by ${competition.organizer}.`;
+const publicOrigin = new URL("https://event.riochildrenshospital.com");
 const sharingImage = {
-  url: "/images/rio-season-2-social-v1.jpg",
+  url: new URL("/images/rio-season-2-social-v2.jpg", publicOrigin),
   width: 1200,
   height: 630,
-  alt: "Mangaiyarum Margaliyum Season 2 digital Kolam competition by RIO Hospital",
+  alt: "மங்கையரும் மார்கழியும் Season 2 by RIO Hospital, with a floral Kolam and a lamp motif",
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://rio-dec-event.vercel.app"),
+  metadataBase: publicOrigin,
   title,
   description,
   alternates: { canonical: "/" },
