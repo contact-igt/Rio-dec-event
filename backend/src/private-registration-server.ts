@@ -21,7 +21,7 @@ const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 function approvedSyntheticParticipant(fixtures: ReadonlySet<string>, details: DemoParticipant) {
   return fixtures.has(details.whatsapp) && details.name === "RIO Synthetic Participant" &&
-    details.relationName === "RIO Synthetic Relation" && details.age === 30 &&
+    (details.relationName === "" || details.relationName === "RIO Synthetic Relation") && details.age === 30 &&
     details.locality === "RIO Test Locality" && details.address === "RIO Test Address" &&
     (details.email === null || details.email === "" || details.email === "rio-test@example.com");
 }
@@ -29,7 +29,6 @@ function approvedSyntheticParticipant(fixtures: ReadonlySet<string>, details: De
 function approvedFlexibleDemoParticipant(details: DemoParticipant, indianMobiles: boolean) {
   return normalizePrivateDemoMobile(details.whatsapp, indianMobiles) !== null &&
     details.name.trim().length > 0 &&
-    details.relationName.trim().length > 0 &&
     Number.isInteger(details.age) && details.age >= 18 && details.age <= 60 &&
     details.locality.trim().length > 0 &&
     details.address.trim().length > 0;

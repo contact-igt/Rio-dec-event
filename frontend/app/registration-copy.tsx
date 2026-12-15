@@ -7,10 +7,8 @@ export function Bilingual({ children, tamil }: { children: ReactNode; tamil: Rea
 
 export const tamilFields: Record<keyof typeof registrationFields, string> = {
   fullName: "முழுப் பெயர்",
-  relation: "தந்தை / கணவர் பெயர்",
   age: "வயது",
   whatsapp: "வாட்ஸ்அப் எண்",
-  email: "மின்னஞ்சல் முகவரி",
   locality: "பகுதி / ஊர்",
   address: "முழு முகவரி",
 };
@@ -47,7 +45,6 @@ const tamilCopy: Record<string, string> = {
   "Save your Registration ID and Submission ID.": "உங்கள் பதிவு எண்ணையும் சமர்ப்பிப்பு எண்ணையும் பத்திரமாக வைத்துக்கொள்ளுங்கள்.",
   "Registrations are currently closed. Please check the competition schedule for updates.": "தற்போது பதிவுகள் மூடப்பட்டுள்ளன. புதுப்பிப்புகளுக்குப் போட்டி அட்டவணையைப் பாருங்கள்.",
   "Submission limit reached. Check the competition schedule.": "சமர்ப்பிப்பு வரம்பை அடைந்துவிட்டீர்கள். போட்டி அட்டவணையைப் பாருங்கள்.",
-  "Enter a valid email address or leave it blank.": "சரியான மின்னஞ்சல் முகவரியை உள்ளிடுங்கள் அல்லது இந்தப் புலத்தைக் காலியாக விடுங்கள்.",
   "Accept the competition rules and consent to saving these details.": "போட்டி விதிமுறைகளை ஏற்று, இந்த விவரங்களைச் சேமிக்க ஒப்புதல் அளியுங்கள்.",
   "Confirm you meet the women-only eligibility requirement.": "பெண்களுக்கு மட்டுமே இப்போட்டி என்ற தகுதி நிபந்தனையைப் பூர்த்திசெய்வதை உறுதிசெய்யுங்கள்.",
   "Confirm that you follow RIO Hospital on Instagram.": "ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனையின் இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடர்வதை உறுதிசெய்யுங்கள்.",

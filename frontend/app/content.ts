@@ -57,10 +57,8 @@ export const navigation = [
 
 export const registrationFields = {
   fullName: { label: "Full Name", type: "text", required: true },
-  relation: { label: "Father's / Husband's Name", type: "text", required: true },
   age: { label: "Age", type: "number", required: true },
   whatsapp: { label: "WhatsApp Number", type: "tel", required: true },
-  email: { label: "Email Address", type: "email", required: false },
   locality: { label: "Area / Locality", type: "text", required: true },
   address: { label: "Full Address", type: "text", required: true },
 } as const;

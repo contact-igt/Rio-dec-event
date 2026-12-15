@@ -669,14 +669,17 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
   const local = await listen(t, adapter.app);
   adapter.setListeningPort(local.port);
 
+  const { relation: _legacyRelation, email: _legacyEmail, ...currentForm } = fixture;
   const regRes = await fetch(`${local.origin}/api/private-test/registrations`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: local.origin },
-    body: JSON.stringify(fixture),
+    body: JSON.stringify(currentForm),
   });
   assert.equal(regRes.status, 201);
   const { publicId } = await regRes.json();
   assert.equal(publicId, "RIO002");
+  const participant = await prisma.participant.findUniqueOrThrow({ where: {publicId}, select: {relationName:true,email:true} });
+  assert.deepEqual(participant,{relationName:"",email:null});
 
   const png = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#303573" } }).png().toBuffer();
   const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#94522d" } }).jpeg().toBuffer();

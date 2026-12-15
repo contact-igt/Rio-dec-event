@@ -29,7 +29,7 @@ export function Header() {
           {navigation.map(([label, href]) => <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>)}
         </nav>
         <div className="header-actions">
-          <a className="button header-cta" href="#registration" onClick={() => setOpen(false)}>Register Now</a>
+          <a className="button header-cta registration-cta" href="#registration" onClick={() => setOpen(false)}>Register Now</a>
           <button type="button" className="menu-toggle" ref={toggle} aria-controls="main-navigation" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? "Close" : "Menu"}
           </button>

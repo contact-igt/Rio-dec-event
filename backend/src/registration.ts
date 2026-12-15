@@ -97,7 +97,11 @@ export function registrationRouter(
     }
 
     const name = requiredText("fullName");
-    const relationName = requiredText("relation");
+    // The retained historical column is NOT NULL. Older clients may still send a value.
+    const relationName = typeof input.relation === "string" ? input.relation.trim().normalize("NFC") : "";
+    if ((input.relation != null && typeof input.relation !== "string") || relationName.length > 120 || relationName.includes("\0")) {
+      fields.relation = "Enter a valid father's or husband's name or leave it blank (up to 120 characters).";
+    }
     const locality = requiredText("locality");
     const address = requiredText("address");
     const age = input.age;

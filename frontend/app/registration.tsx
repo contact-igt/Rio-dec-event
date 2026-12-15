@@ -21,8 +21,7 @@ function completeReturningCode(value: string) {
   return extra === undefined && participantIdPattern.test(reference) && /^[a-zA-Z0-9_-]{43}$/.test(proof ?? "");
 }
 
-const profileFields = ["fullName", "relation", "locality", "address"] as const;
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const profileFields = ["fullName", "locality", "address"] as const;
 const weeklyLimitMessage = "Submission limit reached. Check the competition schedule.";
 type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "instagramConfirmed" | "instagramProfileUrl" | "returning-code" | "photo-1" | "photo-2", string>>;
 type MissingProfile = { address: boolean; instagram: boolean; consent: boolean };
@@ -34,13 +33,11 @@ type RegistrationProfile = {
   instagramConfirmed: boolean;
   instagramProfileUrl: string;
   photoUsageConsent: boolean;
-  invalidEmail?: boolean;
 };
 
 function readRegistrationProfile(form: HTMLFormElement): RegistrationProfile {
   const data = new FormData(form);
   const values = Object.fromEntries(Object.keys(registrationFields).map((field) => [field, String(data.get(field) ?? "")]));
-  const email = form.elements.namedItem("email");
   return {
     values,
     accepted: data.has("accepted"),
@@ -48,11 +45,10 @@ function readRegistrationProfile(form: HTMLFormElement): RegistrationProfile {
     instagramConfirmed: data.has("instagramConfirmed"),
     instagramProfileUrl: String(data.get("instagramProfileUrl") ?? "").trim(),
     photoUsageConsent: data.has("photoUsageConsent"),
-    invalidEmail: email instanceof HTMLInputElement && email.validity.typeMismatch,
   };
 }
 
-function profileIssues({ values, accepted, eligible, invalidEmail }: RegistrationProfile) {
+function profileIssues({ values, accepted, eligible }: RegistrationProfile) {
   const issues: FormIssues = {};
   for (const field of profileFields) {
     const value = values[field]?.trim().normalize("NFC") ?? "";
@@ -64,10 +60,6 @@ function profileIssues({ values, accepted, eligible, invalidEmail }: Registratio
   const age = Number(values.age);
   if (!Number.isInteger(age) || age < competition.minimumAge || age > competition.maximumAge) {
     issues.age = `Enter a whole-number age from ${competition.minimumAge} to ${competition.maximumAge}.`;
-  }
-  const email = values.email?.trim() ?? "";
-  if (invalidEmail || (email && (email.length > 254 || !emailPattern.test(email) || email.includes("\0")))) {
-    issues.email = "Enter a valid email address or leave it blank.";
   }
   if (!accepted) issues.accepted = "Accept the competition rules and consent to saving these details.";
   if (!eligible) issues.eligible = "Confirm you meet the women-only eligibility requirement.";

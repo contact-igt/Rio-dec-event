@@ -42,7 +42,7 @@ function prizeReward(title?: string | null, details?: string | null) {
 }
 
 function RegisterLink() {
-  return <a className="button" href="#registration">Register Now</a>;
+  return <a className="button registration-cta" href="#registration">Register Now</a>;
 }
 
 const iconPaths = {
@@ -220,7 +220,7 @@ export default function Home() {
                   <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
                   <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
                   {currentEvent ? <div className="hero-daily"><dt><LandingIcon name="calendar" />Daily Participation</dt>
-                    <dd><Bilingual tamil="ஒருமுறை பதிவு செய்யுங்கள். பதிவு எண்ணைப் பயன்படுத்தி தினமும் கோலத்தைச் சமர்ப்பிக்கலாம்.">Register once. Submit daily using your Registration ID.</Bilingual></dd></div>
+                    <dd><Bilingual tamil="ஒருமுறை பதிவு செய்து, தினமும் கோலம் சமர்ப்பிக்கலாம்.">Register once. Submit daily with your Registration ID.</Bilingual></dd></div>
                     : <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{generalLimit ? `${generalLimit} Participants` : "By general round"}</dd></div>}
                 </dl>
                 <RegisterLink />

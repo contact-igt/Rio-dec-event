@@ -61,7 +61,7 @@ test("private registration authenticates before parsing and rejects non-fixture 
   assert.equal((await register(base, "{malformed")).status, 400);
   assert.equal((await register(base, { ...fixture, address: "x".repeat(9000) })).status, 413);
   assert.equal((await register(base, fixture, { "content-type": "text/plain" })).status, 415);
-  for (const field of Object.keys(fixture)) {
+  for (const field of Object.keys(fixture).filter(field => field !== "relation")) {
     const response = await register(base, { ...fixture, [field]: undefined });
     assert.equal(response.status, 422);
     assert.ok((await response.json()).fields[field]);
