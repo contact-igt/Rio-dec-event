@@ -17,7 +17,7 @@ import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./ph
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
-  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible", "instagramConfirmed", "photoUsageConsent",
+  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl", "photoUsageConsent",
 ]);
 
 class AdapterError extends Error {

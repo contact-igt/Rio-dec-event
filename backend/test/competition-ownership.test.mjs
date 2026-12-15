@@ -127,6 +127,10 @@ test("competition ownership enforces same-competition references and protects hi
   await owner.query(revisedGrants);
   await owner.query(revisedGrants.replaceAll("rio_official_admin_reader","rio_admin_live_reader")
     .replaceAll("rio_official_photo_writer","rio_demo_photo_writer").replaceAll("rio_official_judging_writer","rio_judging_writer"));
+  const instagramGrants = (await readFile(new URL("../deploy/official-instagram-grants.sql",import.meta.url),"utf8")).replaceAll("rio_kolam","postgres");
+  await owner.query(instagramGrants);
+  await owner.query(instagramGrants.replaceAll("rio_official_admin_reader","rio_admin_live_reader")
+    .replaceAll("rio_official_photo_writer","rio_demo_photo_writer").replaceAll("rio_official_judging_writer","rio_judging_writer"));
   const [access] = (await owner.query(`SELECT
     has_column_privilege('rio_official_admin_reader','competitions','deleted_at','SELECT') AS read,
     has_table_privilege('rio_official_admin_reader','participants','INSERT') AS can_write,
@@ -221,6 +225,7 @@ test("competition ownership enforces same-competition references and protects hi
     demoDeadline:entryExpiry,clientWorkflow:true,flexibleSynthetic:true,competitionDb:photoDb },entryNow,scopedUploads,
     participantResults(officialPhoto,false,{ certificates:"winners" },true,true,true,true),undefined,open);
   app.use("/owned",ownedApp());
+  app.use("/calendar",ownedApp());
   if (process.env.RIO_PROFILE_LOCAL_UPLOADS === "true") app.use("/load",ownedApp());
   app.use((request,response,next) => {
     const fixture = request.get("X-Fixture-Staff");
@@ -358,7 +363,8 @@ test("competition ownership enforces same-competition references and protects hi
     hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiredClock },
   },(url,options) => url.endsWith("/api/client-demo")
     ? Promise.resolve(Response.json({ expiresAt:expiredClock,clientWorkflow:true }))
-    : fetch(measuring && url.endsWith("/api/registrations") ? url.replace("/owned/","/load/") : url,options));
+    : fetch(clock < Date.parse("2028-01-01") ? url.replace("/owned/","/calendar/")
+      : measuring && url.endsWith("/api/registrations") ? url.replace("/owned/","/load/") : url,options));
   entryAdapterServer = entryAdapter.listen(0,"127.0.0.1");
   await once(entryAdapterServer,"listening");
   const entryBase = `http://127.0.0.1:${entryAdapterServer.address().port}/api/private-test`;
@@ -812,6 +818,8 @@ test("competition ownership enforces same-competition references and protects hi
       ] };
     setTime("2031-07-01T23:59:00+05:30");
     const competition = await command("/official/competitions",setup,201);
+    // This fixture models completed competitions that predate Instagram verification.
+    await owner.query("UPDATE competitions SET instagram_verification_required=false WHERE id=$1",[competition.id]);
     await command("/official/competitions/"+competition.id+"/lifecycle",{ action:"activate",judgeId,revision:1 });
     const workflow = "/manage-scope/"+competition.id+"/workflow";
     const firstRound = await openCompetitionEntry(photoDb,clock);
@@ -1060,6 +1068,133 @@ test("competition ownership enforces same-competition references and protects hi
     await get(competition.id,"/awards","admin",200);
     assert.equal((await command(lifecyclePath,{ action:"complete",revision:5 })).status,"COMPLETED");
     assert.equal((await command(lifecyclePath,{ action:"archive",revision:6 })).status,"ARCHIVED");
+  });
+  await t.test("25 IST dates and verified-only publication in the official schedule", async (daily) => {
+    clock = Date.parse("2026-12-15T23:59:59+05:30");
+    const competition = await command("/official/competitions",{...rioEventSchedule, revised:true, name:"25-day isolated fixture",
+      winnerCount:1,prizes:rioEventSchedule.prizes.slice(0,1)},201);
+    const lifecycle = "/official/competitions/"+competition.id+"/lifecycle";
+    await command(lifecycle,{action:"activate",judgeId,revision:1});
+    const workflow = "/manage-scope/"+competition.id+"/workflow";
+    assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
+    clock+=1000;
+    const first = await openCompetitionEntry(photoDb,clock);
+    const phone = "+12025550169";
+    const profile = {...form,whatsapp:phone,competitionId:competition.id,roundId:first.id};
+    for (const bad of [undefined,"https://example.org/test","https://instagram.com.evil.invalid/test","https://www.instagram.com/reel/42/","https://www.instagram.com/stories/","http://www.instagram.com/test/"]) {
+      const rejected=await post("/registrations",{...profile,instagramProfileUrl:bad});
+      assert.equal(rejected.status,422);
+      assert.ok((await rejected.json()).fields.instagramProfileUrl);
+    }
+    const response = await post("/registrations",{...profile,instagramProfileUrl:"https://Instagram.com/Fixture.Name/?igsh=test"});
+    assert.equal(response.status,201,await response.clone().text());
+    const registration = await response.json();
+    const auth = {whatsapp:phone,returningCode:registration.returningCode,registrationId:registration.publicId};
+    const path = workflow+"/instagram/"+registration.publicId;
+    const original = (await command(path)).profile;
+    assert.equal(original.instagramUsername,"fixture.name");
+    assert.equal(original.instagramProfileUrl,"https://www.instagram.com/fixture.name/");
+    assert.equal(original.instagramStatus,"PENDING");
+    assert.ok(original.instagramConfirmedAt);
+    await command(path,{status:"VERIFIED",notes:"Isolated test",expectedReviewedAt:null},403,"assigned");
+    const review = (status,expectedReviewedAt,profileUrl) => command(path,{status,notes:"Isolated manual review fixture",expectedReviewedAt,profileUrl});
+    await review("VERIFIED",null);
+    const verified = (await command(path)).profile;
+    assert.equal(verified.instagramStatus,"VERIFIED");
+    clock+=1000;
+    await review("VERIFIED",verified.instagramReviewedAt,"https://instagram.com/new.fixture/");
+    const changed = (await command(path)).profile;
+    assert.equal(changed.instagramStatus,"PENDING");
+    assert.equal(changed.instagramUsername,"new.fixture");
+    clock+=1000;
+    await review("VERIFIED",changed.instagramReviewedAt);
+    const ids = new Set();
+    const marks = { creativity:92,precision:82,appeal:72,skill:82 };
+    for (const [index,window] of rioEventSchedule.weeks.entries()) {
+      const opens=Date.parse(window.opensAt),closes=Date.parse(window.closesAt);
+      for(let time=opens;time<closes;time+=86400000) {
+        clock=time+1000;
+        const round=await openCompetitionEntry(photoDb,clock);
+        assert.equal(round.number,index+1);
+        const before=await post("/member-status",auth);
+        assert.equal(before.status,200);
+        const context=await before.json();
+        assert.equal(context.publicId,registration.publicId);
+        assert.equal(context.remaining,1);
+        if (time===opens) {
+          const failed=await submit(round.id,competition.id,registration,phone,{main:Buffer.from("invalid")});
+          assert.equal(failed.status,415);
+          assert.equal((await (await post("/member-status",auth)).json()).remaining,1);
+        }
+        const send=()=>submit(round.id,competition.id,registration,phone);
+        const attempts=time===opens ? await Promise.all([send(),send()]) : [await send()];
+        const successful=attempts.find(attempt=>attempt.status===201);
+        assert.ok(successful,await attempts[0].clone().text());
+        assert.equal(attempts.filter(attempt=>attempt.status===201).length,1);
+        assert.ok(attempts.filter(attempt=>attempt!==successful).every(attempt=>[409,429].includes(attempt.status)));
+        const {submissionId,remaining}=await successful.json();
+        assert.ok(!ids.has(submissionId));
+        ids.add(submissionId);
+        assert.equal(remaining,0);
+        assert.equal((await (await send()).json()).code,"DAILY_LIMIT_REACHED");
+        await command(workflow+"/entry/"+submissionId,{action:"score",scale:"equal-tenths-v2",marks:{...marks,skill:80+ids.size%10},
+          comments:"Calendar fixture",finalize:true,version:0},200,"assigned");
+        daily.diagnostic(`${new Date(time+330*60000).toISOString().slice(0,10)} PASS round ${index+1} ${submissionId}`);
+      }
+      clock=closes;
+      assert.notEqual((await openCompetitionEntry(photoDb,clock))?.number,index+1);
+      clock=Date.parse(window.publishAfter)+1;
+      const rankingPath=workflow+"/shortlist/"+(index+1);
+      const ranking=await command(rankingPath);
+      assert.equal(ranking.recommended.length,1);
+      assert.equal(ranking.profiles[0].instagramStatus,"VERIFIED");
+      await command(rankingPath+"/select",{version:ranking.version,entryIds:ranking.recommended,automatic:true});
+      await command(rankingPath+"/publish",{version:ranking.version+1},422);
+      await command(rankingPath+"/publish",{version:ranking.version+1,confirmShortfall:true});
+      assert.deepEqual((await command(rankingPath)).published,ranking.recommended);
+    }
+    assert.equal(ids.size,25);
+    const {rows}=await owner.query(`SELECT r.number,count(DISTINCT p.id)::int AS people,count(DISTINCT s.id)::int AS submissions,
+      count(i.id)::int AS photos,count(DISTINCT s.entry_key)::int AS dates FROM rounds r JOIN submissions s ON s.round_id=r.id
+      JOIN participants p ON p.id=s.participant_id JOIN submission_images i ON i.submission_id=s.id
+      WHERE r.competition_id=$1 AND s.status='SUBMITTED' GROUP BY r.number ORDER BY r.number`,[competition.id]);
+    assert.deepEqual(rows,[{number:1,people:1,submissions:11,photos:22,dates:11},
+      {number:2,people:1,submissions:7,photos:14,dates:7},{number:3,people:1,submissions:7,photos:14,dates:7}]);
+    assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[competition.id])).rows[0].n,1);
+    const active = await command("/active");
+    assert.ok(!JSON.stringify(active).includes("new.fixture"));
+    clock=Date.parse(rioEventSchedule.finalOpensAt);
+    const final=await openCompetitionEntry(photoDb,clock);
+    assert.equal(final.final,true);
+    const entry=await submit(final.id,competition.id,registration,phone);
+    assert.equal(entry.status,201,await entry.clone().text());
+    const {submissionId}=await entry.json();
+    assert.equal((await (await submit(final.id,competition.id,registration,phone)).json()).code,"FINAL_LIMIT_REACHED");
+    clock=Date.parse(rioEventSchedule.finalReviewOpensAt)+1;
+    await command(workflow+"/entry/"+submissionId,{action:"score",scale:"equal-tenths-v2",marks,comments:"Final fixture",finalize:true,version:0},200,"assigned");
+    clock=Date.parse(rioEventSchedule.finalShortlistAt)+1;
+    const finalPath=workflow+"/shortlist/final";
+    const ranking=await command(finalPath);
+    assert.deepEqual(ranking.recommended,[submissionId]);
+    await command(finalPath+"/select",{version:ranking.version,entryIds:[submissionId],automatic:true});
+    await command(finalPath+"/publish",{version:ranking.version+1,confirmShortfall:true});
+    const resultPath=workflow+"/final";
+    await command(resultPath,{action:"save",version:0,entryIds:[submissionId],resolution:""});
+    const beforeReview=(await command(path)).profile;
+    await review("NOT_FOLLOWING",beforeReview.instagramReviewedAt);
+    await command(resultPath,{action:"approve",version:1},409);
+    assert.deepEqual((await command(finalPath)).published,[submissionId]);
+    await review("VERIFIED",(await command(path)).profile.instagramReviewedAt);
+    await command(resultPath,{action:"approve",version:1});
+    clock=Date.parse(rioEventSchedule.resultsAt)+1;
+    await command(resultPath,{action:"publish",version:2});
+    const updates=await post("/updates",auth);
+    assert.equal(updates.status,200,await updates.clone().text());
+    assert.equal((await updates.json()).final.certificate,true);
+    const pdf=await post("/certificate",{...auth,competitionId:competition.id,week:"FINAL"});
+    assert.equal(pdf.status,200);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
+    await command(lifecycle,{action:"deactivate",revision:2,confirmName:"25-day isolated fixture"});
   });
   const purge = (await readFile(new URL("../deploy/demo-competition-cleanup.sql",import.meta.url),"utf8"))
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'");

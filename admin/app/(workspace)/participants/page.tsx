@@ -4,11 +4,12 @@ import { ParticipantDetails } from "../../../components/participant-details";
 import { useState } from "react";
 import { DataState, useAdminData } from "../../../components/live";
 import { EmptyState, PageHeading, Pagination, SearchField } from "../../../components/ui";
-import { shortDate, type Page, type Person, type Round } from "../../../lib/api";
-import { useWorkspaceProfile } from "../../../components/shell";
+import { adminAsset, shortDate, type Page, type Person, type Round } from "../../../lib/api";
+import { useCompetitionSelection, useWorkspaceProfile } from "../../../components/shell";
 
 export default function Participants() {
   const judge = useWorkspaceProfile()?.role === "JUDGE";
+  const competition = useCompetitionSelection();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Person | null>(null);
@@ -17,7 +18,9 @@ export default function Participants() {
   const currentWeek = rounds.data?.rows.some((row) => row.number===week) ? week : undefined;
   const { data, error, refresh } = useAdminData<Page<Person>>(`/participants?page=${page}&limit=8&q=${encodeURIComponent(search)}${currentWeek ? "&round="+currentWeek : ""}`);
   return <>
-    <PageHeading title="Participants" action={<button className="button button--secondary" onClick={refresh}>Refresh participants</button>}>
+    <PageHeading title="Participants" action={<><button className="button button--secondary" onClick={refresh}>Refresh participants</button>
+      {!judge && competition && competition.id !== "legacy" && <a className="button button--secondary"
+        href={adminAsset("/participants/export.csv",competition.id)} download>Export participants</a>}</>}>
       Search registration details and completed submission history.
     </PageHeading>
     <section className="panel table-panel">

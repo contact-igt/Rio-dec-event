@@ -148,6 +148,13 @@ h2 + p { margin-top: 12px; }
 .hero h1 .tamil-copy { font-size: .49em; line-height: 1.4; }
 .highlights dt { color: var(--muted); font-size: .78rem; font-weight: 600; }
 .highlights dd { color: var(--blue-deep); font-size: .94rem; font-weight: 800; line-height: 1.3; }
+.highlights:has(.hero-daily) { grid-template-columns: 1fr 1fr 1.65fr; }
+.highlights:has(.hero-daily) > div {
+  grid-row: auto; grid-template-rows: auto auto; align-content: start;
+}
+.highlights .hero-daily { padding-inline: 12px; }
+.hero-daily dt { color: var(--blue-deep); font-weight: 800; }
+.hero-daily dd { font-weight: 600; }
 
 .registration {
   min-width: 0; width: 100%; background: var(--white); border: 1px solid var(--line);
@@ -527,6 +534,10 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
   .highlights div { grid-row: auto; grid-template-rows: auto auto; align-content: start; }
   .highlights div:nth-child(odd) { border-left: 0; }
   .highlights div:nth-child(n+3) { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+  .highlights:has(.hero-daily) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto;
+  }
+  .highlights .hero-daily dt { min-height: 0; }
   .eligibility-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 780px) {

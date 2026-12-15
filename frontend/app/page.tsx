@@ -206,7 +206,7 @@ export default function Home() {
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
-                <h1 id="hero-heading"><Bilingual tamil={rio2026.tamilTitle}>{competition.title} {competition.titleAccent}</Bilingual></h1>
+                <h1 id="hero-heading" lang={currentEvent ? "ta" : undefined}>{currentEvent ? rio2026.tamilTitle : state?.name ?? rio2026.tamilTitle}</h1>
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. {revised ? "Enter for a chance to qualify for the exclusive final round." : "Enter for a chance to be shortlisted for final judging."}</p>
@@ -219,7 +219,9 @@ export default function Home() {
                 <dl className="highlights">
                   <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
                   <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
-                  <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{generalLimit ? `${generalLimit} Participants` : "By general round"}</dd></div>
+                  {currentEvent ? <div className="hero-daily"><dt><Bilingual tamil="ஒருமுறை பதிவு செய்யுங்கள். தினமும் பங்கேற்கலாம்!">Register Once. Participate Every Day.</Bilingual></dt>
+                    <dd><Bilingual tamil="உங்கள் பதிவு எண்ணைப் பயன்படுத்தி மூன்று பொதுச் சுற்றுகளிலும் தினமும் புதிய கோலத்தைச் சமர்ப்பிக்கலாம்.">Submit a new Kolam every day across all three general rounds using your existing Registration ID.</Bilingual></dd></div>
+                    : <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{generalLimit ? `${generalLimit} Participants` : "By general round"}</dd></div>}
                 </dl>
                 <RegisterLink />
               </div>

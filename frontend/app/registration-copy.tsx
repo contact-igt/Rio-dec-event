@@ -19,6 +19,7 @@ const tamilCopy: Record<string, string> = {
   "Register for the Competition": "போட்டிப் பதிவு",
   "Submit Another Kolam": "மற்றொரு கோலத்தை அனுப்புங்கள்",
   "Private Returning Code": "தனிப்பட்ட மறுபதிவுக் குறியீடு",
+  "Enter a valid Instagram profile link.": "சரியான இன்ஸ்டாகிராம் சுயவிவர இணைப்பை உள்ளிடுங்கள்.",
   "Enter your private returning code to check entry availability.": "கோலம் அனுப்ப முடியுமா என அறிய உங்கள் தனிப்பட்ட குறியீட்டை உள்ளிடுங்கள்.",
   "Only published shortlisted participants may enter the final round.": "வெளியிடப்பட்ட தேர்வுப் பட்டியலில் உள்ளவர்கள் மட்டுமே இறுதிச் சுற்றில் பங்கேற்கலாம்.",
   "Each shortlisted participant can submit only one Kolam entry during the entire final round.": "இறுதிச் சுற்றுக்குத் தேர்வு செய்யப்பட்ட ஒவ்வொரு போட்டியாளரும் இறுதிச் சுற்று முழுவதிலும் ஒரு கோலப் பதிவை மட்டுமே சமர்ப்பிக்கலாம்.",

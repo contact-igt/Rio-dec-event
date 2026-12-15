@@ -23,7 +23,7 @@ function completeReturningCode(value: string) {
 const profileFields = ["fullName", "relation", "locality", "address"] as const;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const weeklyLimitMessage = "Submission limit reached. Check the competition schedule.";
-type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "instagramConfirmed" | "returning-code" | "photo-1" | "photo-2", string>>;
+type FormIssues = Partial<Record<FieldName | "accepted" | "eligible" | "instagramConfirmed" | "instagramProfileUrl" | "returning-code" | "photo-1" | "photo-2", string>>;
 type MissingProfile = { address: boolean; instagram: boolean; consent: boolean };
 
 type RegistrationProfile = {
@@ -31,6 +31,7 @@ type RegistrationProfile = {
   accepted: boolean;
   eligible: boolean;
   instagramConfirmed: boolean;
+  instagramProfileUrl: string;
   photoUsageConsent: boolean;
   invalidEmail?: boolean;
 };
@@ -44,6 +45,7 @@ function readRegistrationProfile(form: HTMLFormElement): RegistrationProfile {
     accepted: data.has("accepted"),
     eligible: data.has("eligible"),
     instagramConfirmed: data.has("instagramConfirmed"),
+    instagramProfileUrl: String(data.get("instagramProfileUrl") ?? "").trim(),
     photoUsageConsent: data.has("photoUsageConsent"),
     invalidEmail: email instanceof HTMLInputElement && email.validity.typeMismatch,
   };
@@ -411,7 +413,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   function showBackendIssues(value: object) {
     const fields = value as Record<string, unknown>;
     const issues: FormIssues = {};
-    for (const field of [...Object.keys(registrationFields) as FieldName[], "accepted", "eligible", "instagramConfirmed"] as const) {
+    for (const field of [...Object.keys(registrationFields) as FieldName[], "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl"] as const) {
       if (typeof fields[field] === "string") issues[field] = fields[field];
     }
     if (Object.keys(issues).length) showIssues(issues);
@@ -536,7 +538,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ ...values, ...verifiedMember?.context,age:Number(values.age),accepted,eligible,...(clientWorkflow ? {
-                instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent,
+                instagramConfirmed: profile.instagramConfirmed, instagramProfileUrl: profile.instagramProfileUrl, photoUsageConsent: profile.photoUsageConsent,
               } : {}) }),
               signal: AbortSignal.timeout(12_000),
             });
@@ -698,6 +700,9 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     const form = event.currentTarget;
     const profile = readRegistrationProfile(form);
     const issues = needsProfile ? profileIssues(profile) : {};
+    if (clientWorkflow && needsProfile && !/^https:\/\/(?:www\.)?instagram\.com\/[a-z0-9_.]{1,30}\/?(?:\?[^#\s]*)?$/i.test(profile.instagramProfileUrl)) {
+      issues.instagramProfileUrl = "Enter a valid Instagram profile link.";
+    }
     if (clientWorkflow && (needsProfile || missing?.instagram) && !profile.instagramConfirmed) {
       issues.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
     }
@@ -836,8 +841,9 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
             indianMobiles={official || indianMobiles} returning={isReturning} error={formIssues[field]} />)}
           {revised && isReturning && <div className="field full">
-            <label htmlFor={`${id}-returning-registration-id`}><Bilingual tamil="பதிவு எண் (விருப்பம்)">Registration ID (optional)</Bilingual></label>
+            <label htmlFor={`${id}-returning-registration-id`}><Bilingual tamil="பதிவு எண்"><strong>Registration ID</strong> (optional)</Bilingual></label>
             <input id={`${id}-returning-registration-id`} type="text" value={registrationId} autoComplete="off" maxLength={22}
+              placeholder="RIO001"
               onChange={(event) => { setRegistrationId(event.target.value); setLookupError(undefined); setError(""); }} />
           </div>}
           {(official || workflow) && isReturning && <div className="field full">
@@ -881,13 +887,23 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
                   <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.3" cy="6.8" r="1" fill="currentColor" stroke="none" />
                 </svg>
-                Follow Us on Instagram
+                1. Follow RIO Hospital
               </h3>
               <span>@riochildrenhospitals</span>
             </div>
             <a className="button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
           </div>
-          <p><Bilingual tamil="போட்டியில் பங்கேற்க ரியோ மருத்துவமனையின் இன்ஸ்டாகிராம் பக்கத்தைப் பின்தொடரவும்.">Follow RIO Hospital on Instagram to participate in the competition.</Bilingual></p>
+          {needsProfile && <div className="field">
+            <label htmlFor={`${id}-instagramProfileUrl`}><Bilingual tamil="இன்ஸ்டாகிராம் சுயவிவர இணைப்பு">2. Instagram Profile Link<RequiredMark /></Bilingual></label>
+            <input id={`${id}-instagramProfileUrl`} name="instagramProfileUrl" type="url" required maxLength={500}
+              placeholder="https://www.instagram.com/username/" aria-invalid={Boolean(formIssues.instagramProfileUrl)}
+              aria-describedby={formIssues.instagramProfileUrl ? `${id}-instagramProfileUrl-error` : undefined}
+              value={draft.instagramProfileUrl ?? ""}
+              onChange={event=>setDraft(current=>({...current,instagramProfileUrl:event.target.value}))} />
+            <FieldError id={`${id}-instagramProfileUrl`} message={formIssues.instagramProfileUrl} />
+          </div>}
+          <p><strong>{needsProfile ? "3. Confirm" : "Confirm"}</strong></p>
+          <p><Bilingual tamil="தேர்வுப் பட்டியலில் இடம்பெறவும் பரிசுகளைப் பெறவும் ரியோ மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர வேண்டும்.">Follow RIO Hospital on Instagram to be eligible for shortlisting and prizes.</Bilingual></p>
           <label className="terms">
             <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
               checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}

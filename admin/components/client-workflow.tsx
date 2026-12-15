@@ -9,16 +9,18 @@ import { ScoreForm, type Criterion, type Score } from "./judging-score";
 import { formatJudgingScore } from "../lib/judging-scale";
 import { PublishedWinnerCertificates, prizePosition } from "./published-winner-certificates";
 import { useCompetitionSelection } from "./shell";
+import { InstagramVerification, instagramStatusLabels, type InstagramProfile, type InstagramStatus } from "./instagram-verification";
 
 type PublishedEntry = { participantId: string; submissionId: string };
 type Workflow = {
   revised?: boolean;
+  instagramProfiles?: InstagramProfile[];
   finalRound?: { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number };
   eligibleFinalCount?: number;
   finalShortlistPublished?: boolean;
   awardRanking?: { participantId: string; entryIds: string[]; rank: number; average: number; name?: string }[];
   competitionId?: string;
-  event?: { status?:string; startsAt: string; endsAt: string; finalOpensAt: string; finalClosesAt: string; resultsAt: string; prizes: string[]; sponsors: unknown[] };
+  event?: { status?:string; instagramRequired?:boolean; startsAt: string; endsAt: string; finalOpensAt: string; finalClosesAt: string; resultsAt: string; prizes: string[]; sponsors: unknown[] };
   weeks: { week: number; opensAt: string; closesAt: string; publishAfter: string; limit: number; total: number; pending: number;
     shortlisted: number; publishedAt: string | null; completed?: number; eligible?: number; canPublish?: boolean;
     entries?: PublishedEntry[] | null; submissionStatus?: string; judgingStatus?: string; publicationState?: string }[];
@@ -144,16 +146,20 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
   const path = `/workflow/shortlist/${week}`;
   const { data, error, refresh } = useAdminData<{
     competitionId?: string;
-    limit: number; pending: number; completed: number; recommended: string[]; selected: string[]; published: string[];
-    version: number; state: string; canPublish: boolean; canSelect: boolean; selectionIssue?: string;
-    entries: { participantId: string; name: string; submissionId: string; score: number | null; rank: number | null; status: string }[];
+    limit: number; pending: number; completed: number; eligible: number; recommended: string[]; selectable: string[]; selected: string[]; published: string[];
+    version: number; state: string; canPublish: boolean; canSelect: boolean; canReopen: boolean; selectionIssue?: string;
+    instagramRequired: boolean; profiles: InstagramProfile[];
+    entries: { participantId: string; name: string; submissionId: string; score: number | null; rank: number | null; status: string; eligibleRank?:number }[];
   }>(path);
   const [confirmation, setConfirmation] = useState(false);
+  const [confirmShortfall,setConfirmShortfall] = useState(false);
+  const [filter,setFilter] = useState<"ALL"|InstagramStatus>("ALL");
+  const [verificationMessage,setVerificationMessage] = useState("");
+  const profiles = new Map(data?.profiles.map(profile=>[profile.publicId,profile]));
   const action = useWorkflowAction(refresh,data?.competitionId,() => setConfirmation(false));
   const selected = data?.selected ?? [];
   const published = data?.published ?? [];
-  const showShortlistActions = data?.canSelect && data.entries.some(({ submissionId, score }) =>
-    score !== null && (data.recommended.includes(submissionId) || selected.includes(submissionId)));
+  const showShortlistActions = data?.canSelect;
   const selectedRows = data?.entries.filter(({ submissionId }) => selected.includes(submissionId)) ?? [];
   return <section className="panel inset">
     <h2>{week === "final" ? "Final round rankings" : `Week ${week} rankings`}</h2>
@@ -161,7 +167,19 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
       <p>{selected.length}/{data.limit} selected · {data.completed} scored · {data.pending} pending</p>
       {data.canSelect && data.recommended.length > 0 && <button type="button" className="button button--secondary"
         disabled={action.busy || (!data.selectionIssue && selected.length === data.recommended.length && data.recommended.every((id) => selected.includes(id)))}
-        onClick={() => void action.act(`${path}/select`, { version:data.version, entryIds:data.recommended })}>Select Top {data.limit}</button>}
+        onClick={() => void action.act(`${path}/select`, { version:data.version, entryIds:data.recommended, automatic:true })}>Select Top {data.limit}</button>}
+      {data.canReopen && <button type="button" className="button button--secondary" disabled={action.busy}
+        onClick={() => void action.act(`${path}/reopen`, {version:data.version})}>Prepare shortlist republication</button>}
+      {data.instagramRequired && <div className="form-stack">
+        <p>{data.eligible} eligible · {data.recommended.length} available for the Top {data.limit}</p>
+        <label>Instagram verification<select aria-label="Instagram verification" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}>
+          <option value="ALL">All participants</option>
+          {(Object.keys(instagramStatusLabels) as InstagramStatus[]).map(status=><option key={status} value={status}>
+            {instagramStatusLabels[status]} ({data.profiles.filter(p=>p.instagramStatus===status).length})
+          </option>)}
+        </select></label>
+        {verificationMessage && <p role="status">{verificationMessage}</p>}
+      </div>}
       <p>{data.pending ? "Provisional ranking. Finalize all reviews before publishing." : data.state === "PUBLISHED" ?
         <strong role="status">Shortlist published.</strong> : !data.canPublish ? "Publication opens after submissions close and the scheduled publication time arrives." :
         data.selectionIssue ? "Review the updated recommendations before publishing." :
@@ -174,33 +192,44 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
       {!data.entries.length ? <p>No submissions for this week.</p> : !data.completed ? <p>Rankings will appear after judging begins.</p> :
         <div className="table-scroll" role="region" aria-label={week === "final" ? "Final round ranked entries" : `Week ${week} ranked entries`} tabIndex={0}><table>
           <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Submission ID</th><th>Kolam photo</th>
-            <th>Weighted score</th><th>Review</th><th>Shortlist status</th><th>Entry</th>{showShortlistActions && <th>Shortlist action</th>}</tr></thead>
-          <tbody>{data.entries.filter(({score}) => score !== null).map((entry) => {
+            <th>Weighted score</th><th>Review</th>{data.instagramRequired && <><th>Eligible rank</th><th>Instagram verification</th></>}
+            <th>Shortlist status</th><th>Entry</th>{showShortlistActions && <th>Shortlist action</th>}</tr></thead>
+          <tbody>{data.entries.filter(({score,participantId}) => score !== null && (filter==="ALL" || profiles.get(participantId)?.instagramStatus===filter)).map((entry) => {
             const id = entry.submissionId;
+            const profile = profiles.get(entry.participantId);
+            const eligibleEntry = data.selectable.includes(id);
             const picked = selected.includes(id);
             const recommended = data.recommended.includes(id);
             const state = published.includes(id) && data.state === "PUBLISHED" ? "Published" : picked ? data.selectionIssue ? "Review selection" : "Selected" :
               published.includes(id) ? "Previously published" : recommended && data.state !== "PUBLISHED" ? "Recommended" : "Not selected";
             return <tr key={id}><th scope="row">{entry.rank}</th><td>{entry.participantId}</td><td>{entry.name}</td><td>{id}</td>
               <td><div className="workflow-thumbnail"><PrivatePhoto id={id} kind="MAIN" /></div></td>
-              <td>{formatJudgingScore(entry.score!)}</td><td>{entry.status}</td><td>{state}</td>
+              <td>{formatJudgingScore(entry.score!)}</td><td>{entry.status}</td>
+              {data.instagramRequired && <><td>{entry.eligibleRank ?? "Ineligible"}</td><td>{profile && data.competitionId && <InstagramVerification
+                profile={profile} competitionId={data.competitionId} onSaved={message=>{setVerificationMessage(message);refresh();}} />}</td></>}
+              <td>{state}</td>
               <td className="ranking-action"><Link className="button button--secondary" href={`/gallery/${id}`}>View Entry</Link></td>
-              {showShortlistActions && <td className="ranking-action">{(recommended || picked) && <button type="button" className="button button--secondary" disabled={action.busy}
+              {showShortlistActions && <td className="ranking-action">{(eligibleEntry || picked) ? <button type="button" className="button button--secondary" disabled={action.busy || !picked && selected.length>=data.limit}
                 onClick={() => {
-                  const eligible = selected.filter((value) => data.recommended.includes(value));
+                  const eligible = selected.filter((value) => data.selectable.includes(value));
                   void action.act(`${path}/select`, { version:data.version,
                     entryIds:picked ? eligible.filter((value) => value !== id) : [...eligible,id] });
-                }}>{picked ? "Remove" : "Shortlist"}</button>}</td>}</tr>;
+                }}>{picked ? "Remove" : "Shortlist"}</button> : data.instagramRequired ?
+                  profile?.instagramStatus !== "VERIFIED" ? "Verify Instagram to shortlist" : "Another entry ranks higher for this participant" : null}</td>}</tr>;
           })}</tbody>
         </table></div>}
       {data.state !== "PUBLISHED" && <div className="form-actions shortlist-actions">
         <button type="button" className="button button--primary"
           disabled={Boolean(data.selectionIssue) || !data.canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
-          onClick={() => setConfirmation(true)}>Publish shortlist</button>
+          onClick={() => {setConfirmShortfall(false);setConfirmation(true);}}>Publish shortlist</button>
       </div>}
       {confirmation && <Modal title={week === "final" ? "Publish final shortlist?" : `Publish round ${week} shortlist?`} className="shortlist-modal"
         onClose={() => { if (!action.busy) setConfirmation(false); }}>
         <p>{selected.length} shortlisted {selected.length === 1 ? "participant" : "participants"}</p>
+        {data.instagramRequired && selected.length < data.limit && <label className="check-row">
+          <input type="checkbox" checked={confirmShortfall} onChange={e=>setConfirmShortfall(e.target.checked)} />
+          Publish {selected.length} of {data.limit} configured places.
+        </label>}
         <p>{week === "final" ? "Publish these finalists before assigning final prizes." : revised
           ? "Publish these participants so they can enter the exclusive final round."
           : "Publish these entries to the competition website and include them in combined final judging."}</p>
@@ -213,8 +242,8 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         {action.error && <p className="field-error" role="alert">{action.error}</p>}
         <div className="form-actions shortlist-actions" aria-busy={action.busy}>
           <button type="button" className="button button--secondary" disabled={action.busy} onClick={() => setConfirmation(false)}>Cancel</button>
-          <button type="button" className="button button--primary" disabled={action.busy} onClick={() => {
-            void action.act(`${path}/publish`, { version:data.version }).then((saved) => { if (saved) setConfirmation(false); });
+          <button type="button" className="button button--primary" disabled={action.busy || data.instagramRequired && selected.length < data.limit && !confirmShortfall} onClick={() => {
+            void action.act(`${path}/publish`, { version:data.version, confirmShortfall }).then((saved) => { if (saved) setConfirmation(false); });
           }}>{action.busy ? "Publishing…" : "Confirm & Publish"}</button>
         </div>
       </Modal>}
@@ -231,6 +260,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
   const [selectedWeek, setSelectedWeek] = useState<number | "final">();
   const [editing, setEditing] = useState(false);
   const [confirmFinal, setConfirmFinal] = useState(false);
+  const [winnerReviewMessage,setWinnerReviewMessage] = useState("");
   const [draft, setDraft] = useState<{ version: number; entries: string[] }>();
   const current = data?.publication;
   const version = current?.version ?? 0;
@@ -238,7 +268,12 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
   const ranking = data?.awardRanking ?? data?.ranking ?? [];
   const slots = data?.scored ? Math.min(winnerLimit,ranking.length) : winnerLimit;
   const names = Array.from({ length:slots }, (_,index) => prizePosition(index+1));
-  const assigned = (draft?.version === version ? draft.entries : current?.winners.map(({ submissionId }) => submissionId)) ?? [];
+  const eligibleAwardIds = new Set(ranking.flatMap(({entryIds})=>entryIds));
+  const assigned = ((draft?.version === version ? draft.entries : current?.winners.map(({ submissionId }) => submissionId)) ?? [])
+    .map(id => current?.state === "PUBLISHED" || eligibleAwardIds.has(id) ? id : "");
+  const draftNeedsReview = Boolean(current && current.state !== "PUBLISHED" &&
+    current.winners.some(({submissionId})=>!eligibleAwardIds.has(submissionId)));
+  const suggestedFinalist = draftNeedsReview ? ranking.find(({entryIds}) => entryIds.every(id => !assigned.includes(id))) : undefined;
   const activeWeek = selectedWeek === "final" && data?.finalRound ? "final" : data?.weeks.find(({ week }) => week === selectedWeek)?.week ?? data?.weeks[0]?.week;
   const scheduleWeeks = data?.weeks.length ? data.weeks : (rounds.data?.rows ?? [])
     .map(({ number, opensAt, closesAt }) => ({ week: number, opensAt, closesAt, publishAfter: "", limit: undefined }));
@@ -391,19 +426,31 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
           <li key={entry.submissionId}><Link className="text-link" href={`/gallery/${entry.submissionId}?from=final`}>{entry.submissionId}</Link></li>)}</ul>}
         {view === "dashboard" && <p>{data.published?.length ?? 0} final winners published</p>}
       </section>}
-      {combined && <section className="panel table-panel"><div className="section-header"><h2>{data.revised ? "Published final shortlist" : "Combined ranking"}</h2></div>
-        {ranking.length ? <div className="table-scroll" role="region" aria-label={data.revised ? "Published final shortlist" : "Combined final ranking"} tabIndex={0}><table>
-          <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Entry</th><th>Round</th><th>Kolam photo</th><th>Score</th><th>Prize status</th>{showAssignment && <th>Assign prize</th>}</tr></thead>
-          <tbody>{ranking.map((row) => row.entryIds.map((id) => {
+      {combined && <section className="panel table-panel"><div className="section-header"><h2>{data.revised ? "Final rankings and prizes" : "Combined ranking"}</h2></div>
+        {winnerReviewMessage && <p role="status">{winnerReviewMessage}</p>}
+        {draftNeedsReview && <p role="status">A saved assignment is no longer eligible. Save a new selection.
+          {suggestedFinalist && <> Next eligible finalist: {suggestedFinalist.name || suggestedFinalist.participantId} ({suggestedFinalist.entryIds[0]}).</>}
+        </p>}
+        {(data.revised ? data.ranking : ranking).length ? <div className="table-scroll" role="region" aria-label="Final ranking" tabIndex={0}><table>
+          <thead><tr><th>Rank</th><th>Registration ID</th><th>Participant name</th><th>Entry</th><th>Round</th><th>Kolam photo</th><th>Score</th>
+            {Boolean(data.instagramProfiles?.length) && <th>Instagram verification</th>}<th>Prize status</th>{showAssignment && <th>Assign prize</th>}</tr></thead>
+          <tbody>{(data.revised ? data.ranking : ranking).map((row) => row.entryIds.map((id) => {
             const published = data.published?.findIndex((entry) => entry.submissionId === id) ?? -1;
             const selected = assigned.indexOf(id);
-            const savedPlace = current?.winners.findIndex((entry) => entry.submissionId === id) ?? -1;
-            const assignment = names.flatMap((label,index) => ranking[index]?.rank === row.rank ? [{ label,index }] : []);
+            const savedPlace = eligibleAwardIds.has(id) ? current?.winners.findIndex((entry) => entry.submissionId === id) ?? -1 : -1;
+            const eligibleRank = ranking.find(candidate=>candidate.entryIds.includes(id))?.rank;
+            const assignment = names.flatMap((label,index) => eligibleRank !== undefined &&
+              (data.event?.instagramRequired || ranking[index]?.rank === eligibleRank) ? [{ label,index }] : []);
+            const instagram = data.instagramProfiles?.find(({publicId})=>publicId===row.participantId);
             const sameParticipant = assigned.some((entry) => entry !== id && row.entryIds.includes(entry));
             return <tr key={id}><th scope="row">{row.rank}</th><td>{row.participantId}</td><td>{row.name}</td>
               <td><Link className="text-link" href={`/gallery/${id}`}>{id}</Link></td><td>{data.revised ? "Final" : data.entryWeeks?.[id] ?? id.match(/-W(\d+)-/)?.[1] ?? "—"}</td>
               <td><div className="workflow-thumbnail"><PrivatePhoto id={id} kind="MAIN" /></div></td>
-              <td>{formatJudgingScore(row.average)}</td><td><div className="winner-table-status">
+              <td>{formatJudgingScore(row.average)}</td>
+              {Boolean(data.instagramProfiles?.length) && <td>{instagram && data.competitionId && <InstagramVerification
+                profile={instagram} competitionId={data.competitionId} readOnly={!["ACTIVE","PAUSED"].includes(data.event?.status ?? "")}
+                onSaved={message=>{setWinnerReviewMessage(message);refresh();}} />}</td>}
+              <td><div className="winner-table-status">
                 <Status value={published >= 0 ? "Published" : savedPlace >= 0 ? "Assigned" : "Not Assigned"} />
                 {(published >= 0 || savedPlace >= 0) && <span>{prizePosition((published >= 0 ? published : savedPlace)+1)}</span>}
               </div></td>
@@ -438,12 +485,12 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
             </label>)}
             <label>Tie resolution (when required)<textarea name="resolution" maxLength={1000} defaultValue={current?.resolution} /></label>
             <button className="button button--primary" disabled={action.busy || data.scored && (assigned.filter(Boolean).length !== slots || draft?.version !== version)}>Save selection</button>
-            {current?.state === "DRAFT" && current.winners.length === slots && <button type="button" className="button button--secondary" disabled={action.busy || draft?.version === version}
+            {current?.state === "DRAFT" && current.winners.length === slots && <button type="button" className="button button--secondary" disabled={action.busy || draft?.version === version || draftNeedsReview}
               onClick={() => void action.act("/workflow/final", { action: "approve", version: current.version })}>Approve final winners</button>}
             {current?.state === "APPROVED" && <>
               <p>Approved prize order: {current.winners.map((winner) => winner.submissionId).join(" · ")}</p>
               {data.scored && !data.canPublishFinal && <p>Publication is restricted to the configured final announcement window.</p>}
-              <button type="button" className="button button--secondary" disabled={action.busy || draft?.version === version || data.scored && !data.canPublishFinal}
+              <button type="button" className="button button--secondary" disabled={action.busy || draft?.version === version || draftNeedsReview || data.scored && !data.canPublishFinal}
                 onClick={() => setConfirmFinal(true)}>Confirm &amp; publish winners</button>
             </>}
           </form>}

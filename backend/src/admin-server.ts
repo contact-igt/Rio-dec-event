@@ -162,7 +162,7 @@ export function createAdminApp(options: {
             return response.status(404).json({ code:"COMPETITION_NOT_FOUND" });
           }
           if (!["ACTIVE","PAUSED"].includes(active.status) && request.method!=="GET" && !request.path.startsWith("/recovery")) return response.sendStatus(403);
-          if (request.method === "POST" && /^\/(workflow\/(final|shortlist)|judging\/weeks)(\/|$)/.test(request.path) &&
+          if (request.method === "POST" && /^\/(workflow\/(final|shortlist|instagram)|judging\/weeks)(\/|$)/.test(request.path) &&
               request.body?.competitionId !== active.id && request.get("X-RIO-Competition") !== active.id) {
             return response.status(409).json({ code:"RESULT_CHANGED" });
           }

@@ -38,6 +38,12 @@ model Participant {
   address        String
   consentAt      DateTime     @map("consent_at") @db.Timestamptz(3)
   instagramConfirmedAt DateTime? @map("instagram_confirmed_at") @db.Timestamptz(3)
+  instagramProfileUrl String? @map("instagram_profile_url")
+  instagramUsername String? @map("instagram_username")
+  instagramStatus String @default(dbgenerated("'PENDING'::text")) @map("instagram_status")
+  instagramReviewedBy String? @map("instagram_reviewed_by")
+  instagramReviewedAt DateTime? @map("instagram_reviewed_at") @db.Timestamptz(3)
+  instagramNotes String? @map("instagram_notes")
   photoUsageConsent Boolean? @map("photo_usage_consent")
   photoUsageRecordedAt DateTime? @map("photo_usage_recorded_at") @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)

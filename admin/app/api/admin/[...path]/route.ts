@@ -29,10 +29,11 @@ function allowed(path: string[], method: string): boolean {
       (photo === "MAIN" || photo === "VERIFICATION");
   }
   if (group === "workflow") return (path.length === 1 && method === "GET") ||
+    (path.length === 3 && id === "instagram" && participantId.test(images) && ["GET","POST"].includes(method)) ||
     (path.length === 3 && id === "entry" && adminId.test(images)) ||
     (path.length === 3 && method === "GET" && id === "shortlist" && shortlistRound.test(images)) ||
     (path.length === 2 && method === "POST" && ["final","schedule"].includes(id)) ||
-    (path.length === 4 && ((method === "POST" && id === "shortlist" && shortlistRound.test(images) && ["select","approve","publish"].includes(kind)) ||
+    (path.length === 4 && ((method === "POST" && id === "shortlist" && shortlistRound.test(images) && ["select","approve","publish","reopen"].includes(kind)) ||
       (method === "POST" && id === "entry" && adminId.test(images) && kind === "approve-correction") ||
       (method === "GET" && id === "final" && images === "certificate" && /^(?:[1-9]|1[0-9]|20)$/.test(kind))));
   if (group === "recovery") return (method === "GET" && path.length === 1) ||
@@ -44,7 +45,7 @@ function allowed(path: string[], method: string): boolean {
     (method === "POST" && path.length === 4 && id === "entries" && adminId.test(images) && kind === "correction");
   if (method === "POST") return path.length === 2 && group === "auth" && ["login", "judge-login", "logout"].includes(id);
   if (path.length === 1) return ["dashboard", "participants", "rounds", "submissions"].includes(group);
-  if (path.length === 2) return (group === "auth" && id === "me") || (group === "participants" && participantId.test(id)) ||
+  if (path.length === 2) return (group === "auth" && id === "me") || (group === "participants" && (id === "export.csv" || participantId.test(id))) ||
     (group === "submissions" && adminId.test(id));
   return path.length === 4 && group === "submissions" && adminId.test(id) && images === "images" &&
     (kind === "MAIN" || kind === "VERIFICATION");
@@ -84,16 +85,17 @@ async function proxy(request: NextRequest, context: Context) {
     const signedImage = path[0] === "submissions" && path.length === 4 ||
       path[0] === "competitions" && path.length === 7 && path[3] === "submissions";
     const selection = request.nextUrl.searchParams.get("viewCompetition");
-    if ((signedImage || path[0] === "workflow" && path[2] === "certificate") && selection) forward.set("x-rio-view-competition",selection);
+    const participantExport = path[0] === "participants" && path[1] === "export.csv";
+    if ((signedImage || participantExport || path[0] === "workflow" && path[2] === "certificate") && selection) forward.set("x-rio-view-competition",selection);
     const query = signedImage ? (request.nextUrl.searchParams.get("variant") === "preview" ? "?variant=preview" : "")
-      : path[0] !== "competitions" && path.length === 4 ? "" : request.nextUrl.search;
+      : participantExport || path[0] !== "competitions" && path.length === 4 ? "" : request.nextUrl.search;
     const response = await fetch(`${upstream.base}/${path.map(encodeURIComponent).join("/")}${query}`, init);
     const outgoing = new Headers(headers);
     const type = response.headers.get("content-type");
     if (type) outgoing.set("content-type", type);
     const disposition = response.headers.get("content-disposition");
     if ((["results","workflow"].includes(path[0]) && path[2] === "certificate" ||
-        path[0] === "competitions" && path[5] === "certificate") && disposition) outgoing.set("content-disposition", disposition);
+        path[0] === "competitions" && path[5] === "certificate" || participantExport) && disposition) outgoing.set("content-disposition", disposition);
     for (const cookie of response.headers.getSetCookie()) outgoing.append("set-cookie", cookie);
     const retry = response.headers.get("retry-after");
     if (retry) outgoing.set("retry-after", retry);
