@@ -4,7 +4,7 @@ import { checkedSelection, criterionUnits, prizeSlots, rankFinalized } from "./e
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { revisedRubric, revisedScale, rubric, scale, scoreInput } from "./judging.js";
 import { shortSubmissionId, submissionLookup } from "./submission-reference.js";
-import { winnerCertificate } from "./winner-certificate.js";
+import { certificateOnHold, winnerCertificate } from "./winner-certificate.js";
 import { currentWeeklyScore, recommendShortlist, shortlistState, weeklyReviewRows, type Candidate } from "./weekly-scoring.js";
 import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
@@ -875,6 +875,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
     if (!/^(?:[1-9]|1[0-9]|20)$/.test(request.params.place)) return response.sendStatus(404);
     const place = Number(request.params.place);
     const competitionId = scope(response);
+    if (certificateOnHold(competitionId)) return response.sendStatus(404);
     const publication = await publishedFinal(db,competitionId);
     const expected = request.query.publication;
     if (expected !== undefined && (!competitionId || typeof expected !== "string" || !/^[1-9]\d{0,9}$/.test(expected))) {

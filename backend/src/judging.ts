@@ -122,7 +122,7 @@ async function hasLegacyScoreOverride(tx: Prisma.TransactionClient, submissionId
   return match.present;
 }
 
-export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string, corrections = false, reviewSafeguards = false, clientWorkflow = false) {
+export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?: string, corrections = false, reviewSafeguards = false, clientWorkflow = false, assignmentAudit = false) {
   const router = Router();
   const admin: RequestHandler = (_request, response, next) => staffFrom(response).role === "ADMIN" ? next() : problem(response, 403, "FORBIDDEN");
   const body = json({ limit: "8kb", inflate: false });
@@ -236,7 +236,12 @@ export function judgingApi(db: PrismaClient, adminEmail: string, candidateEmail?
           ) score ON true
           LEFT JOIN public.judge_scores legacy ON legacy.submission_id=e.id AND legacy.judge_id=j.id
           WHERE a.round_id=${round.id}::uuid GROUP BY j.id,a.round_id ORDER BY j.name,j.id`;
-        return { locked:Boolean(week?.lockedAt),judgeIds:judges.map(({ id }) => id),missingJudges:judges };
+        const assignmentHistory = assignmentAudit ? await tx.$queryRaw<{ previousJudge:string;replacementJudge:string;reason:string;assignedAt:Date }[]>`
+          SELECT p.name AS "previousJudge",n.name AS "replacementJudge",r.reason,r.assigned_at AS "assignedAt"
+          FROM public.judge_reassignments r JOIN public.judges p ON p.id=r.previous_judge_id
+          JOIN public.judges n ON n.id=r.replacement_judge_id
+          WHERE r.round_id=${round.id}::uuid ORDER BY r.assigned_at DESC LIMIT 20` : undefined;
+        return { locked:Boolean(week?.lockedAt),judgeIds:judges.map(({ id }) => id),missingJudges:judges,assignmentHistory };
       },{ isolationLevel:"RepeatableRead" });
       return response.json({ ...state,scale,competitionId:response.locals.competitionId });
     }

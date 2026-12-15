@@ -8,6 +8,11 @@ const require = createRequire(import.meta.url);
 const fonts = ["latin", "latin-ext", "tamil"] as const;
 export const prizeLabels = ["First Prize", "Second Prize", "Third Prize"] as const;
 
+export function certificateOnHold(competitionId: string | undefined) {
+  const held = process.env.RIO_EVENT_CERTIFICATE_HOLD_COMPETITION_ID;
+  return Boolean(held && competitionId && held.toLowerCase() === competitionId.toLowerCase());
+}
+
 export async function winnerCertificate(name: string, participantId: string, week: number | "FINAL", place: number, demo = false,
   event?: { id: string; name: string }) {
   const prize = prizeLabels[place - 1] ?? `Place ${place}`;

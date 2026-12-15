@@ -4,12 +4,14 @@ import { Eye, EyeOff } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { DataState, RoundTabs, useAdminData } from "../../../components/live";
 import { Modal, PageHeading } from "../../../components/ui";
+import { useWorkspaceProfile } from "../../../components/shell";
 import { AdminError, adminRequest, type Round } from "../../../lib/api";
 import { judgingScale } from "../../../lib/judging-scale";
 
 type Judge = { id: string; name: string; email: string; active: boolean };
 type Week = { competitionId?:string; scale?:string; locked:boolean; judgeIds:string[];
-  missingJudges?: { id:string; name:string; active:boolean; missing:number; canReplace:boolean }[] };
+  missingJudges?: { id:string; name:string; active:boolean; missing:number; canReplace:boolean }[];
+  assignmentHistory?: { previousJudge:string;replacementJudge:string;reason:string;assignedAt:string }[] };
 
 async function post(path: string, payload: object) {
   const { competitionId } = payload as { competitionId?:string };
@@ -31,6 +33,7 @@ function JudgePasswordField({ label, name }: { label: string; name: "password" |
 }
 
 export default function Judges() {
+  const oneJudge = useWorkspaceProfile()?.clientWorkflow === true;
   const judges = useAdminData<{ rows: Judge[] }>("/judges");
   const rounds = useAdminData<{ rows: Round[]; currentRound: number | null }>("/rounds");
   const [selected, setSelected] = useState<number>();
@@ -48,8 +51,15 @@ export default function Judges() {
     try { await work(); onSuccess(); setMessage(success); }
     catch (failure) {
       const status = failure instanceof AdminError ? failure.status : 503;
-      setError(status === 409 ? "The email is already in use or the required judge set is locked."
-        : status === 422 ? "Check the account details, password confirmation or active judge selection." : "Could not save the changes. Try again.");
+      const code = failure instanceof AdminError ? failure.code : undefined;
+      const rosterErrors: Record<string, string> = {
+        ROSTER_LOCKED: "Scoring has started. Use the audited replacement action if the assigned judge is eligible for replacement.",
+        REASSIGNMENT_FINALIZED: "The assigned judge has finalized scores. Those scores and their ownership are protected.",
+        RESULT_PUBLISHED: "This round already has published results. Its judge assignment is protected.",
+        REASSIGNMENT_STATUS_CHANGED: "Refresh the roster. A locked round requires an inactive outgoing judge and an active replacement.",
+      };
+      setError((code && rosterErrors[code]) || (status === 409 ? "The email is already in use or the required judge set is locked."
+        : status === 422 ? "Check the account details, password confirmation or active judge selection." : "Could not save the changes. Try again."));
     } finally { setPending(false); }
   }
   function saveJudge(event: FormEvent<HTMLFormElement>) {
@@ -93,6 +103,7 @@ export default function Judges() {
       </div>}
     </section>
     <section className="panel inset"><h2>Round assignments</h2>
+      {oneJudge && <p className="muted small">Choose one required judge per round. You can assign the same judge to more than one round.</p>}
       {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : !rounds.data.rows.length ? <p>Open an active competition to manage its round assignments.</p> : <RoundTabs rounds={rounds.data.rows} value={week} onChange={setSelected} />}
       {week && (!assignment.data ? <DataState error={assignment.error} retry={assignment.refresh} />
         : assignment.data.scale !== judgingScale ? <p role="status">The updated scoring API is unavailable.</p> : <>
@@ -102,7 +113,8 @@ export default function Judges() {
           const judgeIds = new FormData(event.currentTarget).getAll("judge");
           void action(() => post(`/judging/weeks/${week}`, { judgeIds,competitionId:assignment.data?.competitionId }), assignment.refresh, "Required judges saved.");
         }}><fieldset className="form-stack" disabled={pending || assignment.data.locked}>
-          {(judges.data?.rows ?? []).map((judge) => <label className="check-row" key={judge.id}><input name="judge" type="checkbox" value={judge.id}
+          {(judges.data?.rows ?? []).map((judge) => <label className="check-row" key={judge.id}><input name="judge" type={oneJudge ? "radio" : "checkbox"} value={judge.id}
+            required={oneJudge && judge.active}
             defaultChecked={assignment.data?.judgeIds.includes(judge.id) && (judge.active || assignment.data.locked)} disabled={!judge.active} /> {judge.name}{judge.active ? "" : " (inactive)"}</label>)}
           <button className="button button--primary">Save required judges</button>
         </fieldset></form>
@@ -123,6 +135,12 @@ export default function Judges() {
             <button className="button button--secondary" disabled={pending}>Reassign judge</button>
           </form>}
         </div>)}
+        {Boolean(assignment.data.assignmentHistory?.length) && <details>
+          <summary>Audited replacements</summary>
+          <ul>{assignment.data.assignmentHistory?.map(({ previousJudge,replacementJudge,reason,assignedAt },index) =>
+            <li key={assignedAt+index}><time dateTime={assignedAt}>{new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"}).format(new Date(assignedAt))} IST</time>
+              {" · "}{previousJudge}{" → "}{replacementJudge}{" · "}{reason}</li>)}</ul>
+        </details>}
       </>)}
     </section>
     {reset && <Modal title={`Reset password for ${reset.name}`} onClose={() => setReset(undefined)}>

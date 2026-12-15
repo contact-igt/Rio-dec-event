@@ -123,6 +123,7 @@ test("competition ownership enforces same-competition references and protects hi
     CREATE ROLE rio_official_judging_writer LOGIN PASSWORD '${password}';`);
   await owner.query((await readFile(new URL("../deploy/official-competition-grants.sql",import.meta.url),"utf8"))
     .replaceAll("rio_kolam","postgres"));
+  await owner.query(await readFile(new URL("../deploy/judge-assignment-history-grants.sql",import.meta.url),"utf8"));
   const revisedGrants = await readFile(new URL("../deploy/revised-competition-grants.sql",import.meta.url),"utf8");
   await owner.query(revisedGrants);
   await owner.query(revisedGrants.replaceAll("rio_official_admin_reader","rio_admin_live_reader")
@@ -272,7 +273,7 @@ test("competition ownership enforces same-competition references and protects hi
   app.use("/authenticated/:competitionId", (request,response,next) => {
     response.locals.competitionId = request.params.competitionId;
     next();
-  },clientWorkflowRoutes(officialJudge,entryNow,undefined,{ publish:true,certificates:"winners" },true,true,true),judgingApi(officialJudge,adminAccount.email,undefined,true,true,true));
+  },clientWorkflowRoutes(officialJudge,entryNow,undefined,{ publish:true,certificates:"winners" },true,true,true),judgingApi(officialJudge,adminAccount.email,undefined,true,true,true,true));
   app.get("/active",async (_request,response) => response.json(await publicOwnedCompetition(reader,clock,false,officialJudge)));
   app.use((error,_request,response,_next) => response.status(500).json({ message:error.message }));
   server = app.listen(0,"127.0.0.1");
@@ -441,7 +442,7 @@ test("competition ownership enforces same-competition references and protects hi
       ...(input===undefined ? {} : { body:JSON.stringify(input) }),
       headers:{ Origin:adminOrigin,Cookie:cookie,"Content-Type":"application/json" } });
     assert.equal(response.status,expected,`${path}: ${response.status===expected ? "" : await response.text()}`);
-    return response.json();
+    if (response.status !== 204) return response.json();
   }
   await owner.query("UPDATE participants SET whatsapp='+916000000020' WHERE id=$1",[first.participant]);
   await owner.query("UPDATE participants SET whatsapp='+916000000021' WHERE id=$1",[second.participant]);
@@ -1000,6 +1001,16 @@ test("competition ownership enforces same-competition references and protects hi
       assert.match(pdf.headers.get("content-disposition"),new RegExp(`RIO-DEMO-${competition.id}-FINAL-P1-${members[9].registration.publicId}\\.pdf`));
       assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
       assert.equal((await file(members[0])).status,404);
+      process.env.RIO_EVENT_CERTIFICATE_HOLD_COMPETITION_ID = competition.id;
+      try {
+        assert.equal((await file(members[9])).status,404);
+        const onHold = await (await post("/updates",proof(members[9]))).json();
+        assert.equal(onHold.final.published,true);
+        assert.equal(onHold.final.certificate,false);
+        await command(workflow+"/final/certificate/1",undefined,404);
+      } finally {
+        delete process.env.RIO_EVENT_CERTIFICATE_HOLD_COMPETITION_ID;
+      }
       const outsider = await post("/updates",proof(members[11]));
       assert.equal(outsider.status,200);
       const outsiderData = await outsider.json();
@@ -1144,6 +1155,86 @@ test("competition ownership enforces same-competition references and protects hi
     assert.deepEqual((await command(path)).published,after.published);
     await command(lifecycle,{action:"deactivate",revision:2,confirmName:name});
   });
+  await t.test("official draft edits preserve round ownership and lock published settings", async () => {
+    const at = (value) => { clock = Date.parse(value); };
+    at("2026-12-15T22:00:00+05:30");
+    const setup = { ...rioEventSchedule, name: "Isolated official edit audit", revised:true };
+    const { id } = await command("/official/competitions", setup, 201);
+    const path = "/official/competitions/"+id;
+    const lifecycle = path+"/lifecycle";
+    const draft = await command(path, { ...setup, revision:1, finalEntryPolicy:"DAILY" });
+    const ready = await command(path, { ...setup, revision:draft.revision });
+    const active = await command(lifecycle, { action:"activate", revision:ready.revision, judgeId });
+    assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
+    const roster = "/authenticated/"+id+"/judging/weeks/";
+    const password=randomBytes(24).toString("base64url");
+    const extra=await officialCommand("/authenticated/"+id+"/judges",{name:"Extra isolated judge",email:"extra-judge@example.invalid",
+      password,confirmPassword:password,active:true},201);
+    await officialCommand(roster+"3",{judgeIds:[extra.id]},204);
+    assert.deepEqual((await officialCommand(roster+"3")).judgeIds,[extra.id]);
+    await officialCommand(roster+"3",{judgeIds:[judgeId]},204);
+    assert.equal((await officialCommand(roster+"1",{judgeIds:[judgeId,otherJudge]},422)).code,"INVALID_ROSTER");
+    await officialCommand(roster+"2",{judgeIds:[otherJudge]},204);
+    await officialCommand("/authenticated/"+id+"/judges/"+otherJudge,{action:"status",active:false});
+    try {
+      await officialCommand(roster+"2",{reassign:{from:otherJudge,to:judgeId,reason:"Isolated judge roster verification"}},204);
+      const {assignmentHistory}=await officialCommand(roster+"2");
+      assert.equal(assignmentHistory[0].reason,"Isolated judge roster verification");
+    } finally {
+      await officialCommand("/authenticated/"+id+"/judges/"+otherJudge,{action:"status",active:true});
+    }
+    const assignedRounds = async () => (await owner.query(`SELECT r.id,r.number,a.judge_id FROM rounds r
+      JOIN judging_assignments a ON a.round_id=r.id WHERE r.competition_id=$1 ORDER BY r.number`,[id])).rows;
+    const initialRounds = await assignedRounds();
+    assert.deepEqual(initialRounds.map(({number,judge_id})=>[number,judge_id]),[[1,judgeId],[2,judgeId],[3,judgeId],[4,judgeId]]);
+    await command(path, { ...setup, revision:active.revision, finalEntryPolicy:"DAILY" },409);
+    const expanded = { ...setup, finalShortlistLimit:20, winnerCount:4,
+      prizes:[...setup.prizes,{position:4,title:"Isolated fourth prize",visible:true}],
+      weeks:setup.weeks.map((week) => week.week===1 ? {...week,limit:15} : week) };
+    const expandedSave = await command(path, { ...expanded, revision:active.revision });
+    assert.equal((await command(path)).finalShortlistLimit,20);
+    assert.equal((await command(path)).winnerCount,4);
+    at("2026-12-15T23:59:59+05:30");
+    assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
+    clock+=1000;
+    const round=await openCompetitionEntry(photoDb,clock);
+    assert.equal(round.number,1);
+    const phone="+12025550173";
+    const response=await post("/registrations",{ ...form,whatsapp:phone,competitionId:id,roundId:round.id,
+      instagramProfileUrl:"https://www.instagram.com/rio.config.fixture/" });
+    assert.equal(response.status,201,await response.clone().text());
+    const registration=await response.json();
+    const submitted=await submit(round.id,id,registration,phone);
+    assert.equal(submitted.status,201,await submitted.clone().text());
+    const { submissionId }=await submitted.json();
+    const workflow="/manage-scope/"+id+"/workflow";
+    await command(workflow+"/instagram/"+registration.publicId,{status:"VERIFIED",notes:"Isolated config audit",expectedReviewedAt:null});
+    await command(workflow+"/entry/"+submissionId,{action:"score",scale:"equal-tenths-v2",
+      marks:{creativity:92,precision:82,appeal:72,skill:82},comments:"",finalize:true,version:0},200,"assigned");
+    assert.equal((await officialCommand(roster+"1",{judgeIds:[otherJudge]},409)).code,"ROSTER_LOCKED");
+    const restored = await command(path, {...setup,revision:expandedSave.revision});
+    assert.deepEqual(await assignedRounds(),initialRounds);
+    const { rows } = await owner.query(`SELECT (SELECT count(*)::int FROM participants WHERE competition_id=$1) AS people,
+      (SELECT count(*)::int FROM submissions WHERE competition_id=$1 AND status='SUBMITTED') AS entries,
+      (SELECT count(*)::int FROM weekly_score_revisions w JOIN submissions s ON s.id=w.submission_id WHERE s.competition_id=$1) AS scores`,[id]);
+    assert.deepEqual(rows,[{people:1,entries:1,scores:1}]);
+    const shortlist=workflow+"/shortlist/1";
+    at("2026-12-27T00:00:00+05:30");
+    assert.equal((await openCompetitionEntry(photoDb,clock)).number,2);
+    const summary=await command(shortlist);
+    await command(shortlist+"/select",{version:summary.version,entryIds:[submissionId],automatic:true});
+    await command(shortlist+"/publish",{version:summary.version+1,confirmShortfall:true});
+    assert.equal((await officialCommand(roster+"1",{reassign:{from:judgeId,to:otherJudge,reason:"Isolated published round safeguard"}},409)).code,"RESULT_PUBLISHED");
+    await command(path,{ ...expanded,revision:restored.revision },422);
+    assert.deepEqual((await command(shortlist)).published,[submissionId]);
+    assert.equal((await command(path)).weeks[0].limit,10);
+    for (const [time, number] of [["2027-01-03T00:00:00+05:30",3],["2027-01-10T00:00:00+05:30",null],
+      ["2027-01-11T00:00:00+05:30",4],["2027-01-16T00:00:00+05:30",null],["2027-01-17T00:00:00+05:30",null]]) {
+      at(time);
+      assert.equal((await openCompetitionEntry(photoDb,clock))?.number ?? null,number);
+    }
+    await command(lifecycle,{action:"deactivate",revision:restored.revision,confirmName:setup.name});
+  });
   await t.test("25 IST dates and verified-only publication in the official schedule", {
     skip: process.env.RIO_SKIP_DAILY_REGRESSION === "true",
   }, async (daily) => {
@@ -1273,6 +1364,60 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
     await command(lifecycle,{action:"deactivate",revision:2,confirmName:"25-day isolated fixture"});
   });
+  await t.test("exact official test cleanup refuses stale or changed inventories and preserves the official draft", async () => {
+    clock = Date.parse("2026-12-16T08:00:00+05:30");
+    const fixture = { ...rioEventSchedule, revised:true };
+    const official = await command("/official/competitions",{...fixture,name:"Retained official draft"},201);
+    const scopes = [];
+    for (const suffix of [1,2,3]) {
+      const name = "Isolated cleanup fixture "+suffix;
+      const { id } = await command("/official/competitions",{...fixture,name},201);
+      scopes.push({competitionId:id,name,participantIds:[],roundIds:[],submissionIds:[],images:[],logos:[]});
+    }
+    const populated=scopes[0];
+    const lifecycle="/official/competitions/"+populated.competitionId+"/lifecycle";
+    await command(lifecycle,{action:"activate",judgeId,revision:1});
+    const round = await openCompetitionEntry(photoDb,clock);
+    const phone="+12025550174";
+    const reg=await post("/registrations",{ ...form,whatsapp:phone,competitionId:populated.competitionId,roundId:round.id,
+      instagramProfileUrl:"https://instagram.com/cleanup.fixture/" });
+    assert.equal(reg.status,201);
+    assert.equal((await submit(round.id,populated.competitionId,await reg.json(),phone)).status,201);
+    await command(lifecycle,{action:"deactivate",revision:2,confirmName:populated.name});
+    await owner.query("UPDATE competitions SET status='COMPLETED' WHERE id=ANY($1::uuid[])",[scopes.map(scope=>scope.competitionId)]);
+    for (const [table,key] of [["participants","participantIds"],["rounds","roundIds"],["submissions","submissionIds"]]) {
+      populated[key]=(await owner.query(`SELECT id FROM ${table} WHERE competition_id=$1`,[populated.competitionId])).rows.map(({id})=>id);
+    }
+    populated.images=(await owner.query(`SELECT id,submission_id AS "submissionId",object_key AS key FROM submission_images
+      WHERE submission_id=ANY($1::uuid[])`,[populated.submissionIds])).rows;
+    assert.equal(populated.images.length,2);
+    const logo={ id:randomUUID(),key:"private-photo-tests/isolated-fixture/sponsor.webp" };
+    await owner.query(`INSERT INTO competition_sponsors (id,competition_id,name,position,visible,logo_object_key)
+      VALUES ($1,$2,'Synthetic sponsor',1,false,$3)`,[logo.id,populated.competitionId,logo.key]);
+    populated.logos.push(logo);
+    const cleanup=(await readFile(new URL("../deploy/official-test-competition-cleanup.sql",import.meta.url),"utf8"))
+      .replace("current_database() <> 'rio_kolam'","current_database() <> 'postgres'")
+      .replace("current_user <> 'rio_migrator'",`current_user <> '${user}'`)
+      .replace("67815934-cf56-4bfe-8422-c97fd6200bdf",official.id)
+      // Other cases in this shared fixture deliberately record writes years in the future.
+      .replace(/SELECT greatest\([\s\S]*?INTO latest;/,
+        "SELECT max(updated_at) INTO latest FROM competitions WHERE id=ANY(competition_ids);")
+      .replace(/ARRAY\['44bfd32b[^\n]+?\]::uuid\[\]/,"ARRAY["+scopes.map(scope=>scope.competitionId).sort().map(id=>"'"+id+"'").join(",")+"]::uuid[]");
+    const invoke=(manifest,point)=>execFileSync(join(pgBin,process.platform==="win32" ? "psql.exe" : "psql"),["-X","-w","-h",target.host,
+      "-p",String(port),"-U",user,"-d","postgres","-v","manifest="+JSON.stringify(manifest),"-v","recovery_point="+point,
+      "-v","approved=DELETE VERIFIED OFFICIAL TEST SCOPES"],{input:cleanup,env:{...process.env,PGPASSWORD:password},encoding:"utf8",stdio:"pipe"});
+    assert.throws(()=>invoke(scopes,new Date(Date.now()-1_300_000).toISOString()),/fresh recovery evidence/);
+    const changed=structuredClone(scopes);
+    changed[0].images[0].key+=".unexpected";
+    assert.throws(()=>invoke(changed,new Date().toISOString()),/Exact row or storage inventory changed/);
+    const changedLogo=structuredClone(scopes);
+    changedLogo[0].logos[0].key+=".unexpected";
+    assert.throws(()=>invoke(changedLogo,new Date().toISOString()),/Exact row or storage inventory changed/);
+    const before=await owner.query("SELECT * FROM competitions WHERE id=$1",[official.id]);
+    invoke(scopes,new Date().toISOString());
+    assert.deepEqual((await owner.query("SELECT * FROM competitions WHERE id=$1",[official.id])).rows,before.rows);
+    assert.equal((await owner.query("SELECT count(*)::int n FROM competitions WHERE id=ANY($1::uuid[])",[scopes.map(scope=>scope.competitionId)])).rows[0].n,0);
+  });
   const purge = (await readFile(new URL("../deploy/demo-competition-cleanup.sql",import.meta.url),"utf8"))
     .replace("current_database() <> 'rio_kolam_client_demo'","current_database() <> 'postgres'");
   await owner.query("UPDATE submission_images SET object_key=$1 WHERE submission_id=$2",
@@ -1286,7 +1431,7 @@ test("competition ownership enforces same-competition references and protects hi
   const retainedCount = (await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[second.id])).rows[0].n;
   removeScope(first.id,"Fixture Competition",1,1,1);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM competitions WHERE id=$1",[first.id])).rows[0].n,0);
-  assert.equal((await owner.query("SELECT count(*)::int AS n FROM judges")).rows[0].n,2);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM judges")).rows[0].n,3);
   removeScope("legacy","Previous Sydney demo",1,1,0,`{${legacy.round}}`);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id IS NULL")).rows[0].n,0);
   assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[second.id])).rows[0].n,retainedCount);

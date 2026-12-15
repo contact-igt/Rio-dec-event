@@ -2,7 +2,7 @@ import { Router, json } from "express";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile } from "./registration.js";
 import { eventPolicy, publishedResults } from "./event-results.js";
-import { winnerCertificate } from "./winner-certificate.js";
+import { certificateOnHold, winnerCertificate } from "./winner-certificate.js";
 import { publicClientResults } from "./client-workflow.js";
 import { shortSubmissionId } from "./submission-reference.js";
 import { finalRoundEligible, istEntryDate, openCompetitionEntry } from "./competition-entry.js";
@@ -18,7 +18,8 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
     const competitionId: unknown = request.body?.competitionId;
     if (competitionId !== undefined) {
       if (!clientWorkflow || typeof competitionId !== "string" || !competitionIdPattern.test(competitionId) ||
-          request.path !== "/certificate" || request.body?.week !== "FINAL" || policy.certificates !== "winners") return response.sendStatus(404);
+          request.path !== "/certificate" || request.body?.week !== "FINAL" || policy.certificates !== "winners" ||
+          certificateOnHold(competitionId)) return response.sendStatus(404);
       const [award] = await db.$queryRaw<{ competitionName: string; participantName: string; publicId: string; position: number }[]>`
         SELECT v.competition_name AS "competitionName",p.name AS "participantName",p.public_id AS "publicId",a.position
         FROM public.competitions c
@@ -80,7 +81,7 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
           ...(registration.revised ? { finalRound:{ eligible:finalEligible,submissionOpen:finalSubmissionOpen,
             canSubmit:finalSubmissionOpen && !usedFinalAllowance,published:Boolean(finalShortlist),shortlisted:finalShortlist?.shortlisted ?? false } } : {}),
           final:{ published:Boolean(final),place:final?.position ?? 0,prizeTitle:final?.prizeTitle ?? null,
-            certificate:Boolean(final?.position) && policy.certificates === "winners" } };
+            certificate:Boolean(final?.position) && policy.certificates === "winners" && !certificateOnHold(competitionId) } };
       }, { isolationLevel:"RepeatableRead" });
       if (owned) return response.json(owned);
     }

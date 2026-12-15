@@ -135,7 +135,7 @@ export function createAdminApp(options: {
         const ownedRead = adminReadApi(options.db,options.signImage,options.now ?? Date.now,options.reviewPhotos,true,true,options.judging);
         const ownedJudgeScope = judgeReadScope(options.judging,true,true);
         const ownedJudging = judgingApi(options.judging,options.account.email,options.candidate?.email,
-          options.corrections,options.reviewSafeguards,true);
+          options.corrections,options.reviewSafeguards,true,options.official);
         app.use("/api/admin",async (request,response,next) => {
           if (!/^\/(workflow|judging|dashboard|participants|rounds|submissions|results|recovery)(\/|$)/.test(request.path)) return next();
           const choice = response.locals.staff?.role==="ADMIN" ? request.get("X-RIO-View-Competition") : undefined;
