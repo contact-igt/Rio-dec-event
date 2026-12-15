@@ -69,13 +69,18 @@ export async function publicClientResults(db: Db, scored = false, legacyOnly = f
     winners: final?.winners ?? [] };
 }
 
-export async function publicOwnedCompetition(db: PrismaClient, now: number, official = false, publicationReader?: PrismaClient) {
+export async function publicOwnedCompetition(
+  db: PrismaClient, now: number, official = false, publicationReader?: PrismaClient, officialCompetitionId?: string | null,
+) {
+  if (officialCompetitionId === null) return { reusable:true,demo:false,active:false as const };
   const snapshot = await db.$transaction(async (tx) => {
     const [selected] = await tx.$queryRaw<{ id:string;name:string;status:string;giftHamper:string | null }[]>`
       SELECT id,name,status,gift_hamper AS "giftHamper" FROM public.competitions WHERE status<>'DRAFT' AND deleted_at IS NULL
+      AND (${officialCompetitionId ?? null}::uuid IS NULL OR id=${officialCompetitionId ?? null}::uuid)
       ORDER BY (status IN ('ACTIVE','PAUSED')) DESC,updated_at DESC,id LIMIT 1`;
     if (!selected) return official || await hasManagedCompetition(tx) ? { reusable:true,demo:!official,active:false as const } : undefined;
-    if (!["ACTIVE","PAUSED"].includes(selected.status)) return { reusable:true,demo:!official,active:false as const };
+    const active = ["ACTIVE","PAUSED"].includes(selected.status);
+    if (!active && !officialCompetitionId) return { reusable:true,demo:!official,active:false as const };
     const { event,weeks,finalRound } = await schedule(tx,true,selected.id);
     if (!event) return { reusable:true,demo:!official,active:false as const };
     const sponsors = await tx.$queryRaw<{ id:string;name:string;link:string | null }[]>`
@@ -90,18 +95,20 @@ export async function publicOwnedCompetition(db: PrismaClient, now: number, offi
       WHERE a.competition_id=${selected.id}::uuid AND a.publication_version=(
         SELECT max(version) FROM public.competition_final_publications WHERE competition_id=${selected.id}::uuid)
       ORDER BY a.position`;
-    const entry = await openCompetitionEntry(tx,now);
-    return { reusable:true,demo:!official,active:true as const,id:selected.id,name:selected.name,startsAt:event.startsAt,endsAt:event.endsAt,
+    const openEntry = active ? await openCompetitionEntry(tx,now) : undefined;
+    const entry = openEntry?.competitionId === selected.id ? openEntry : undefined;
+    return { reusable:true,demo:!official,active,id:selected.id,name:selected.name,startsAt:event.startsAt,endsAt:event.endsAt,
+      ...(officialCompetitionId ? { officialSeason:true as const } : {}),
       registrationOpen:Boolean(entry && !entry.final),activeRound:entry?.number,
       ...(event.revised ? { revised: true, finalSubmissionOpen: Boolean(entry?.final), finalOpensAt: event.finalOpensAt,
         finalClosesAt: event.finalClosesAt, finalShortlistAt: event.finalShortlistAt, finalShortlistLimit: event.finalShortlistLimit,
         resultsAt: event.resultsAt, finalShortlistSelectAt: event.finalShortlistSelectAt,
-        finalShortlist: finalRound?.publishedAt ? { publishedAt: finalRound.publishedAt, entries: finalRound.entries ?? [] } : undefined } : {}),status:selected.status==="PAUSED" ? "PAUSED" : now>=+event.endsAt ? "ENDED" : "ACTIVE",winnerCount:event.winnerCount,giftHamper:selected.giftHamper,prizeSettings:prizes,prizes:[],
+        finalShortlist: finalRound?.publishedAt ? { publishedAt: finalRound.publishedAt, entries: finalRound.entries ?? [] } : undefined } : {}),status:selected.status==="PAUSED" ? "PAUSED" : !active || now>=+event.endsAt ? "ENDED" : "ACTIVE",winnerCount:event.winnerCount,giftHamper:selected.giftHamper,prizeSettings:prizes,prizes:[],
       sponsors:sponsors.map(({ id,name,link }) => ({ name,link,logo:"/api/event/winners?logo="+id })),
       weeks:weeks.map(({ week,opensAt,closesAt,publishAfter,limit,publishedAt,entries }) => ({ week,opensAt,closesAt, ...(event.revised ? { publishAfter, limit } : {}), publishedAt,entries:entries ?? [] })),
       winners };
   }, { isolationLevel:"RepeatableRead" });
-  if (!snapshot?.active || !snapshot.winners) return snapshot;
+  if (!snapshot || !("winners" in snapshot)) return snapshot;
   const version = snapshot.winners[0]?.version;
   const consented = publicationReader && version ? await publicationReader.$queryRaw<{ participantId:string;name:string }[]>`
     SELECT p.public_id AS "participantId",p.name

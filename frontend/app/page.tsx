@@ -168,28 +168,30 @@ export default function Home() {
   const official = process.env.NEXT_PUBLIC_RIO_OFFICIAL_SITE === "true" || state?.reusable===true && state.demo===false;
   const owned = official || state?.reusable === true || hosted && (loading || failed);
   const active = state?.reusable && state.active;
-  const revised = !active || state.revised === true;
-  const currentEvent = !active || revised && !state.demo && Boolean(state.startsAt && calendarDay.format(new Date(state.startsAt)) === rio2026.startsOn);
-  const generalRounds = active ? state.weeks.map(({ week, opensAt, closesAt, publishAfter }) => {
+  const displayState = official ? undefined : state;
+  const displayActive = displayState?.reusable && displayState.active;
+  const revised = !displayActive || displayState.revised === true;
+  const currentEvent = !displayActive || revised && !displayState.demo && Boolean(displayState.startsAt && calendarDay.format(new Date(displayState.startsAt)) === rio2026.startsOn);
+  const generalRounds = displayActive ? displayState.weeks.map(({ week, opensAt, closesAt, publishAfter }) => {
     const approvedRound = currentEvent ? rio2026.rounds[week - 1] : undefined;
     return { week, opens: opensAt ?? approvedRound?.opensOn, closes: closesAt ?? approvedRound?.closesOn,
       shortlist: publishAfter ?? approvedRound?.shortlistOn };
   }) : rio2026.rounds.map((round, index) => ({
     week: index + 1, opens: round.opensOn, closes: round.closesOn, shortlist: round.shortlistOn,
   }));
-  const period = active && state.startsAt && state.endsAt ? dateRange(state.startsAt, state.endsAt)
+  const period = displayActive && displayState.startsAt && displayState.endsAt ? dateRange(displayState.startsAt, displayState.endsAt)
     : currentEvent ? dateRange(rio2026.startsOn, rio2026.endsOn) : "Check the competition schedule";
   const generalLabel = `${generalRounds.length} General ${generalRounds.length === 1 ? "Round" : "Rounds"}`;
   const roundSummary = revised ? `${generalLabel} + 1 Final Round` : generalLabel;
-  const finalOpens = state?.finalOpensAt ?? (currentEvent ? rio2026.finalOpensOn : undefined);
-  const finalCloses = state?.finalClosesAt ?? (currentEvent ? rio2026.finalClosesOn : undefined);
-  const shortlistDate = (state?.finalShortlistSelectAt ?? state?.finalShortlistAt) ?? (currentEvent ? rio2026.finalistsOn : undefined);
-  const announcementDate = state?.resultsAt ?? (currentEvent ? rio2026.winnersOn : undefined);
-  const finalLimit = state?.finalShortlistLimit ?? (currentEvent ? 10 : undefined);
-  const generalLimits = active ? new Set(state.weeks.flatMap(({ limit }) => limit === undefined ? [] : [limit])) : new Set([rio2026.shortlistLimit]);
+  const finalOpens = displayState?.finalOpensAt ?? (currentEvent ? rio2026.finalOpensOn : undefined);
+  const finalCloses = displayState?.finalClosesAt ?? (currentEvent ? rio2026.finalClosesOn : undefined);
+  const shortlistDate = (displayState?.finalShortlistSelectAt ?? displayState?.finalShortlistAt) ?? (currentEvent ? rio2026.finalistsOn : undefined);
+  const announcementDate = displayState?.resultsAt ?? (currentEvent ? rio2026.winnersOn : undefined);
+  const finalLimit = displayState?.finalShortlistLimit ?? (currentEvent ? 10 : undefined);
+  const generalLimits = displayActive ? new Set(displayState.weeks.flatMap(({ limit }) => limit === undefined ? [] : [limit])) : new Set([rio2026.shortlistLimit]);
   const generalLimit = generalLimits.size === 1 ? [...generalLimits][0] : undefined;
-  const officialPrizes = currentEvent && !state?.demo;
-  const displayedPrizes = !state?.active ? (officialPrizes ? seasonTwoPrizes : []) : state.prizeSettings ?? (state.prizes ?? []).map((details, index) => ({
+  const officialPrizes = currentEvent && !displayState?.demo;
+  const displayedPrizes = !displayState?.active ? (officialPrizes ? seasonTwoPrizes : []) : displayState.prizeSettings ?? (displayState.prizes ?? []).map((details, index) => ({
     position: index + 1, title: undefined, details,
   }));
   return (
@@ -206,7 +208,7 @@ export default function Home() {
             <div className="hero-wave" aria-hidden="true" />
             <div className="shell hero-grid">
               <div className="hero-story">
-                <h1 id="hero-heading" lang={currentEvent ? "ta" : undefined}>{currentEvent ? rio2026.tamilTitle : state?.name ?? rio2026.tamilTitle}</h1>
+                <h1 id="hero-heading" lang={currentEvent ? "ta" : undefined}>{currentEvent ? rio2026.tamilTitle : displayState?.name ?? rio2026.tamilTitle}</h1>
                 <p className="eyebrow hero-presenter">Presented by {competition.organizer}</p>
                 <p className="hero-tagline">Celebrate Tradition. Showcase Your Creativity.</p>
                 <p className="hero-description">Celebrate Margazhi with your original handmade Kolam. {revised ? "Enter for a chance to qualify for the exclusive final round." : "Enter for a chance to be shortlisted for final judging."}</p>
@@ -241,7 +243,7 @@ export default function Home() {
             </div>
           </section>
 
-          <SponsorSection sponsors={state?.active ? state.sponsors ?? [] : []} />
+          <SponsorSection sponsors={displayState?.active ? displayState.sponsors ?? [] : []} />
 
           <div className="band">
             <div className="shell about-grid">
@@ -342,10 +344,10 @@ export default function Home() {
                       {revised ? <>
                         <li>Published shortlisted participants qualify for the final round.</li>
                         <li>Finalists must submit new Kolams. Final judging uses these new entries.</li>
-                        {!active && <li><RegistrationText text="Each shortlisted participant can submit only one Kolam entry during the entire final round." /></li>}
-                        {finalLimit && <li>Up to {finalLimit} finalists are selected, followed by up to {state?.winnerCount ?? 3} final prize winners.</li>}
+                        {!displayActive && <li><RegistrationText text="Each shortlisted participant can submit only one Kolam entry during the entire final round." /></li>}
+                        {finalLimit && <li>Up to {finalLimit} finalists are selected, followed by up to {displayState?.winnerCount ?? 3} final prize winners.</li>}
                       </> : <li>Published shortlisted entries advance to final judging.</li>}
-                      {active && state.giftHamper && <li>{state.giftHamper}</li>}
+                      {displayActive && displayState.giftHamper && <li>{displayState.giftHamper}</li>}
                     </ul>
                     <p className="schedule-note"><LandingIcon name="info" />{owned ? active && state?.registrationOpen ? "Submissions are open." : state?.finalSubmissionOpen ? "Final submissions are open to published shortlisted participants." :
                       state?.status==="PAUSED" ? "Submissions are temporarily paused." : state?.status==="ENDED" ? "Submissions have ended." :

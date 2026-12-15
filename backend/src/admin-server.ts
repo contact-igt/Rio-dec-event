@@ -79,6 +79,7 @@ export function createAdminApp(options: {
   weeklyScoring?: boolean;
   reusable?: boolean;
   official?: boolean;
+  officialCompetitionId?: string | null;
   sponsorStore?:SponsorStorage;
 }) {
   const app = express();
@@ -95,7 +96,7 @@ export function createAdminApp(options: {
       ? await demoAccessDeadline(options.db, options.demoDeadline) : options.demoDeadline;
     const demo = demoDeadline !== undefined;
     if (request.query.logo !== undefined) {
-      if (!options.reusable || !options.official && (!demo || (options.now ?? Date.now)()>=demoDeadline) ||
+      if (options.officialCompetitionId !== undefined || !options.reusable || !options.official && (!demo || (options.now ?? Date.now)()>=demoDeadline) ||
           typeof request.query.logo !== "string" || !competitionIdPattern.test(request.query.logo)) return response.sendStatus(404);
       const [image] = await options.db.$queryRaw<{ logo:Uint8Array|null; key:string|null }[]>`SELECT s.logo,s.logo_object_key AS key FROM public.competition_sponsors s
         JOIN public.competitions c ON c.id=s.competition_id AND c.status IN ('ACTIVE','PAUSED') AND c.deleted_at IS NULL
@@ -106,7 +107,7 @@ export function createAdminApp(options: {
     if (request.query.workflow === "1") {
       if (!options.clientWorkflow || !options.official && (!demo || (options.now ?? Date.now)() >= demoDeadline)) return response.json({ active: false });
       if (options.reusable) {
-        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)(),options.official,options.judging);
+        const owned = await publicOwnedCompetition(options.db,(options.now ?? Date.now)(),options.official,options.judging,options.officialCompetitionId);
         if (owned) return response.json(owned);
       }
       return response.json(await publicClientResults(options.db,options.weeklyScoring));
@@ -241,7 +242,9 @@ async function start(environment: NodeJS.ProcessEnv) {
     throw error;
   }
   const corrections = official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,
+  const officialCompetitionId = official ? environment.RIO_OFFICIAL_COMPETITION_ID || null : undefined;
+  if (officialCompetitionId && !competitionIdPattern.test(officialCompetitionId)) throw new Error("Invalid official competition ID");
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,officialCompetitionId,
     demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true,
     sponsorStore:reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
       sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined });

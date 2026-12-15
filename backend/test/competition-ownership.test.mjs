@@ -781,6 +781,14 @@ test("competition ownership enforces same-competition references and protects hi
       const next = await command("/management/competitions",setup,201);
       const nextRoot = "/management/competitions/"+next.id;
       await command(nextRoot+"/lifecycle",{ action:"activate",judgeId,revision:1 });
+      const pinned = await publicOwnedCompetition(reader,clock,true,officialJudge,created.id);
+      assert.equal(pinned.id,created.id);
+      assert.equal(pinned.officialSeason,true);
+      assert.equal(pinned.active,false);
+      assert.equal(pinned.registrationOpen,false);
+      assert.equal(pinned.winners[0].participantId,history.rows[0].participantId);
+      assert.deepEqual(await publicOwnedCompetition(reader,clock,true,officialJudge,null),
+        { reusable:true,demo:false,active:false });
       clock = origin+(count*3+8)*3600000;
       await command(nextRoot+"/lifecycle",{ action:"complete",revision:2 });
       const empty = await publicOwnedCompetition(reader,clock,true);

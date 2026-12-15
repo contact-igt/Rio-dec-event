@@ -1,4 +1,5 @@
 import { demoHeaders, hostedDemoAccess, registrationDemoConfig, registrationGatewayOrigin, registrationRequestOrigin } from "../../../../lib/demo-access";
+import { fetchCompetitionSnapshot, officialRegistrationAllowed } from "../../../../lib/official-competition";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -31,6 +32,18 @@ async function proxy(request: Request, { params }: Context) {
     }
     const body = post ? await request.text() : undefined;
     if (body !== undefined && Buffer.byteLength(body) > 16_384) return new Response(null, { status: 413, headers: demoHeaders });
+    const registrationRequest = operation === "registrations" || operation === "member-status";
+    let officialId: string | undefined;
+    if (access.official && registrationRequest) {
+      let input: unknown;
+      try { input = JSON.parse(body ?? "null"); }
+      catch { return Response.json({ code:"INVALID_FIELDS" }, { status:400,headers:demoHeaders }); }
+      const snapshot = await fetchCompetitionSnapshot(config.upstream);
+      if (!officialRegistrationAllowed(snapshot, operation, input)) {
+        return Response.json({ code:"ROUND_CLOSED" }, { status:409,headers:demoHeaders });
+      }
+      officialId = snapshot.id;
+    }
     const response = await fetch(`${config.upstream}/api/private-test/${operation}`, {
       method: request.method, headers, body, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000),
     });
@@ -38,6 +51,12 @@ async function proxy(request: Request, { params }: Context) {
     const type = response.headers.get("content-type");
     const retry = response.headers.get("retry-after");
     const disposition = response.headers.get("content-disposition");
+    if (officialId && operation === "member-status" && response.ok) {
+      const result = await response.clone().json();
+      if (result.competitionId !== officialId) {
+        return Response.json({ code:"ROUND_CLOSED" }, { status:409,headers:demoHeaders });
+      }
+    }
     if (type) outgoing.set("content-type", type);
     if (retry) outgoing.set("retry-after", retry);
     if (operation === "certificate" && disposition) outgoing.set("content-disposition", disposition);
