@@ -216,14 +216,27 @@ export default function Home() {
                     <Image unoptimized src={images.heroArtwork.src} width={images.heroArtwork.width} height={images.heroArtwork.height} alt="" loading="eager" fetchPriority="high" />
                   </picture>
                 </div>
-                <dl className="highlights">
-                  <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
-                  <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
-                  {currentEvent ? <div className="hero-daily"><dt><LandingIcon name="calendar" />Daily Participation</dt>
-                    <dd><Bilingual tamil="ஒருமுறை பதிவு செய்து, தினமும் கோலம் சமர்ப்பிக்கலாம்.">Register once. Submit daily with your Registration ID.</Bilingual></dd></div>
-                    : <div><dt><LandingIcon name="prize" />Weekly Shortlist</dt><dd>{generalLimit ? `${generalLimit} Participants` : "By general round"}</dd></div>}
-                </dl>
-                <RegisterLink />
+                <div className="hero-participation">
+                  <dl className="highlights">
+                    <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
+                    <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
+                  </dl>
+                  {currentEvent ? (
+                    <div className="hero-daily">
+                      <LandingIcon name="calendar" />
+                      <div>
+                        <h2>Register Once. Participate Daily.</h2>
+                        <p><Bilingual tamil="பொதுச் சுற்றுகளில் உங்கள் பதிவு எண்ணைப் பயன்படுத்தி தினமும் கோலம் சமர்ப்பிக்கலாம்.">Submit daily using your Registration ID during the general rounds.</Bilingual></p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="hero-daily">
+                      <LandingIcon name="prize" />
+                      <dl><dt>Weekly Shortlist</dt><dd>{generalLimit ? `${generalLimit} Participants` : "By general round"}</dd></dl>
+                    </div>
+                  )}
+                  <RegisterLink />
+                </div>
               </div>
             </div>
           </section>

@@ -30,7 +30,7 @@ const tamilCopy: Record<string, string> = {
   "You have already submitted your final-round entry.": "இறுதிச் சுற்றுக்கான உங்கள் கோலத்தை ஏற்கெனவே சமர்ப்பித்துவிட்டீர்கள்.",
   "Each photograph must be non-empty and 10 MB or smaller.": "ஒவ்வொரு புகைப்படமும் காலியாக இருக்கக்கூடாது. அதிகபட்ச அளவு 10 MB.",
   "Entries are open.": "கோலங்களைச் சமர்ப்பிக்கலாம்.",
-  "I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages. (optional)": "போட்டிக்காக நான் சமர்ப்பிக்கும் புகைப்படங்களை ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனை தனது அதிகாரப்பூர்வ சமூக ஊடகப் பக்கங்களில் பயன்படுத்த அனுமதிக்கிறேன். (விருப்பம்)",
+  "I allow RIO Hospital for Women and Children to share my submitted photos on its official social media pages. (optional)": "நான் சமர்ப்பிக்கும் படங்களை ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனை தனது அதிகாரப்பூர்வ சமூக ஊடகப் பக்கங்களில் பகிர அனுமதிக்கிறேன். (விருப்பம்)",
   "Show your full Kolam clearly.": "முழுக் கோலமும் தெளிவாகத் தெரிய வேண்டும்.",
   "Show yourself with the same Kolam.": "அதே கோலத்துடன் நீங்களும் படத்தில் இருங்கள்.",
   "Thank you for registering!": "பதிவு செய்ததற்கு நன்றி!",

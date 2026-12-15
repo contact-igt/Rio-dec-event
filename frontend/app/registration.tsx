@@ -873,42 +873,40 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         )}
         {showCompetitionFields && (needsProfile || missing?.instagram) && <section className="field full registration-instagram" aria-labelledby={`${id}-instagram-heading`}>
           <div className="registration-instagram-header">
-            <div>
-              <h3 id={`${id}-instagram-heading`}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-                  <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.3" cy="6.8" r="1" fill="currentColor" stroke="none" />
-                </svg>
-                1. Follow RIO Hospital
-              </h3>
-              <span>@riochildrenhospitals</span>
+            <div className="registration-instagram-account">
+              <Image src="/images/instagram-gradient.png" unoptimized width={26} height={26} alt="" />
+              <div>
+                <h3 id={`${id}-instagram-heading`}>Follow RIO Hospital</h3>
+                <p>@riochildrenhospitals</p>
+              </div>
             </div>
-            <a className="button" href={instagram} target="_blank" rel="noopener noreferrer">Follow on Instagram</a>
+            <a className="button" href={instagram} target="_blank" rel="noopener noreferrer">
+              <Image src="/images/instagram-gradient.png" unoptimized width={18} height={18} alt="" />
+              Follow on Instagram
+            </a>
           </div>
           {needsProfile && <div className="field">
-            <label htmlFor={`${id}-instagramProfileUrl`}><Bilingual tamil="இன்ஸ்டாகிராம் சுயவிவர இணைப்பு">2. Instagram Profile Link<RequiredMark /></Bilingual></label>
+            <label htmlFor={`${id}-instagramProfileUrl`}><Bilingual tamil="உங்கள் இன்ஸ்டாகிராம் சுயவிவர இணைப்பு">Your Instagram Profile Link<RequiredMark /></Bilingual></label>
             <input id={`${id}-instagramProfileUrl`} name="instagramProfileUrl" type="url" required maxLength={500}
-              placeholder="https://www.instagram.com/username/" aria-invalid={Boolean(formIssues.instagramProfileUrl)}
-              aria-describedby={formIssues.instagramProfileUrl ? `${id}-instagramProfileUrl-error` : undefined}
+              placeholder="https://www.instagram.com/your_username/" aria-invalid={Boolean(formIssues.instagramProfileUrl)}
+              aria-describedby={`${id}-instagram-profile-hint${formIssues.instagramProfileUrl ? ` ${id}-instagramProfileUrl-error` : ""}`}
               value={draft.instagramProfileUrl ?? ""}
               onChange={event=>setDraft(current=>({...current,instagramProfileUrl:event.target.value}))} />
             <FieldError id={`${id}-instagramProfileUrl`} message={formIssues.instagramProfileUrl} />
+            <p className="registration-instagram-note" id={`${id}-instagram-profile-hint`}><Bilingual tamil="உங்கள் சொந்த இன்ஸ்டாகிராம் சுயவிவர இணைப்பை இங்கே உள்ளிடவும்.">Paste the link to your own Instagram profile.</Bilingual></p>
           </div>}
-          <p><strong>{needsProfile ? "3. Confirm" : "Confirm"}</strong></p>
-          <p><Bilingual tamil="தேர்வுப் பட்டியலில் இடம்பெறவும் பரிசுகளைப் பெறவும் ரியோ மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர வேண்டும்.">Follow RIO Hospital on Instagram to be eligible for shortlisting and prizes.</Bilingual></p>
-          <label className="terms">
-            <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
-              checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
-              aria-describedby={formIssues.instagramConfirmed ? `${id}-instagramConfirmed-error` : undefined}
-              onChange={(event) => setDraft((current) => ({ ...current, instagramConfirmed: event.target.checked }))} />
-            <span><Bilingual tamil="ரியோ பெண்கள் மற்றும் குழந்தைகள் மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர்வதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
-          </label>
-          <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
+          <div className="registration-instagram-confirmation">
+            <label className="terms">
+              <input type="checkbox" name="instagramConfirmed" id={`${id}-instagramConfirmed`} required
+                checked={draft.instagramConfirmed ?? false} aria-invalid={Boolean(formIssues.instagramConfirmed)}
+                aria-describedby={`${id}-instagram-eligibility${formIssues.instagramConfirmed ? ` ${id}-instagramConfirmed-error` : ""}`}
+                onChange={(event) => setDraft((current) => ({ ...current, instagramConfirmed: event.target.checked }))} />
+              <span><Bilingual tamil="ரியோ மருத்துவமனையை இன்ஸ்டாகிராமில் பின்தொடர்வதை உறுதிசெய்கிறேன்.">I confirm that I follow RIO Hospital on Instagram.<RequiredMark /></Bilingual></span>
+            </label>
+            <FieldError id={`${id}-instagramConfirmed`} message={formIssues.instagramConfirmed} />
+            <p className="registration-instagram-note" id={`${id}-instagram-eligibility`}><Bilingual tamil="தேர்வுக்கும் பரிசுகளைப் பெறுவதற்கும் ரியோ மருத்துவமனையைப் பின்தொடர வேண்டும்.">Following RIO Hospital is required for shortlisting and prizes.</Bilingual></p>
+          </div>
         </section>}
-        {showCompetitionFields && (needsProfile || missing?.consent) && <label className="terms">
-          <input type="checkbox" name="photoUsageConsent" checked={draft.photoUsageConsent ?? false}
-            onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />
-          <span><RegistrationText text="I agree to allow RIO Hospital for Women and Children to use my submitted competition photos on its official social media pages. (optional)" /></span>
-        </label>}
         <div className="registration-photos">
           {uploadLimitsId && <p className="photo-limits" id={uploadLimitsId}>JPEG / PNG · Max {maximumPhotoBytes / 1024 / 1024} MB per photo</p>}
           <div className="upload-list">
@@ -919,6 +917,11 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         {checkingPhoto && <p role="status" className="form-status">Checking photo…</p>}
         {(currentPhotoCheck?.error === checkRetry || currentPhotoCheck?.error === photoBusy) &&
           <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
+        {showCompetitionFields && (needsProfile || missing?.consent) && <label className="terms">
+          <input type="checkbox" name="photoUsageConsent" checked={draft.photoUsageConsent ?? false}
+            onChange={(event) => setDraft((current) => ({ ...current, photoUsageConsent: event.target.checked }))} />
+          <span><RegistrationText text="I allow RIO Hospital for Women and Children to share my submitted photos on its official social media pages. (optional)" /></span>
+        </label>}
         {!awaitingPhotoRetry && (!(official || workflow) || !isReturning) && (
           <>
             <label className="terms">
