@@ -11,7 +11,7 @@ async function proxy(request: Request, { params }: Context) {
   }
   try {
     const config = registrationDemoConfig();
-    const origin = registrationRequestOrigin(request, config);
+    const origin = registrationRequestOrigin(request, config, true);
     if (!origin) return new Response(null, { status: 404, headers: demoHeaders });
     const fetchSite = request.headers.get("sec-fetch-site");
     if ((fetchSite && fetchSite !== "same-origin") || (post && request.headers.get("origin") !== origin)) {
@@ -26,7 +26,7 @@ async function proxy(request: Request, { params }: Context) {
     if (access.demo) headers.set("X-RIO-Client-Demo", "true");
     if (post) {
       if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415, headers: demoHeaders });
-      headers.set("Origin", registrationGatewayOrigin(config));
+      headers.set("Origin", registrationGatewayOrigin(config, access.official === true));
       headers.set("Content-Type", "application/json");
     }
     const body = post ? await request.text() : undefined;

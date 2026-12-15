@@ -40,15 +40,16 @@ export const demoHeaders = { "Cache-Control": "private, no-store", "Referrer-Pol
 
 type RegistrationConfig = ReturnType<typeof registrationDemoConfig>;
 
-export function registrationRequestOrigin(request: Request, config: RegistrationConfig) {
+export function registrationRequestOrigin(request: Request, config: RegistrationConfig, allowAutomatic = false) {
   const host = request.headers.get("host");
-  const sites = config.official ? officialSites : [config.site];
+  const useOfficialSites = config.official || (allowAutomatic && config.automatic && officialSites.includes(config.site));
+  const sites = useOfficialSites ? officialSites : [config.site];
   return sites.find(site => new URL(site).host === host);
 }
 
-export function registrationGatewayOrigin(config: RegistrationConfig) {
+export function registrationGatewayOrigin(config: RegistrationConfig, official: boolean) {
   // Sydney's authenticated website adapter still expects its configured single origin.
-  return config.official ? officialGatewaySite : config.site;
+  return official && officialSites.includes(config.site) ? officialGatewaySite : config.site;
 }
 
 export function demoAccessDenial(request: Request, config: RegistrationConfig) {
@@ -65,7 +66,8 @@ export function demoAccessDenial(request: Request, config: RegistrationConfig) {
 
 export async function hostedDemoAccess(request: Request, config: ReturnType<typeof registrationDemoConfig>) {
   const legacyDenial = demoAccessDenial(request, config);
-  if (legacyDenial?.status === 404) return { denial: legacyDenial };
+  const aliasDenial = legacyDenial?.status === 404 ? legacyDenial : undefined;
+  if (aliasDenial && !registrationRequestOrigin(request, config, true)) return { denial: aliasDenial };
   try {
     const status = await fetch(`${config.upstream}/api/private-test/status`, {
       headers: { Authorization: `Bearer ${config.token}` }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
@@ -77,8 +79,10 @@ export async function hostedDemoAccess(request: Request, config: ReturnType<type
     }
     if (data?.official===true) {
       if (config.automatic && status.ok && data.enabled===true && data.demoDeadline===undefined) return { official:true,status };
+      if (aliasDenial) return { denial: aliasDenial };
       return { denial:new Response(null,{ status:503,headers:demoHeaders }) };
     }
+    if (aliasDenial) return { denial: aliasDenial };
     if (status.ok && data?.enabled === true && data.demoDeadline === undefined) return { denial: legacyDenial };
     if (Number.isSafeInteger(data?.demoDeadline) && (status.ok || status.status === 403)) {
       if (!status.ok || Date.now() >= data.demoDeadline) {
@@ -89,5 +93,6 @@ export async function hostedDemoAccess(request: Request, config: ReturnType<type
   } catch {
     // The isolated profile has not been verified.
   }
+  if (aliasDenial) return { denial: aliasDenial };
   return { denial: new Response("Registration is temporarily unavailable. Please try again shortly.", { status: 503, headers: demoHeaders }) };
 }
