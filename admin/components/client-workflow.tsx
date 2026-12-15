@@ -70,13 +70,15 @@ function useWorkflowAction(refresh: () => void, competitionId?: string, onStale?
       }
       const messages: Record<string,string> = { ...shortlistChanges, SHORTLIST_NOT_READY: "Wait until submissions close, publication opens and all entries are scored.",
         SHORTLIST_SELECTION_REQUIRED: "Choose at least one eligible entry before publishing.",
-        INVALID_SHORTLIST: "Choose only the currently recommended entries within the shortlist limit.",
+        INVALID_SHORTLIST: "Choose eligible entries within the shortlist limit. Automatic selection must match the current recommendations.",
+        SHORTLIST_SHORTFALL_CONFIRMATION: "Confirm that you want to publish fewer entries than the configured shortlist limit.",
         RESULT_CHANGED: "The saved selection or results changed. Review the latest version before confirming again.",
         INVALID_SCHEDULE: "Check the date ranges, overlaps and shortlist limits.", SCHEDULE_LOCKED: "Published rounds cannot be rescheduled.",
         RESULT_NOT_READY: "Check the publication window and confirm all weekly shortlists are published.",
         UPLOAD_IN_PROGRESS: "An upload is still processing. Retry once it finishes.",
         ROUNDS_SETUP_REQUIRED: "The schedule must include all current rounds.",
-        INVALID_SELECTION: "Select distinct participants in ranking order.",
+        INVALID_SELECTION: "Recheck finalist eligibility and the prize assignments, then save the selection again.",
+        DUPLICATE_PARTICIPANT: "Assign only one prize to each participant.",
         INVALID_NAME_CONSENT: "Review which winners consented to public name display.", TIE_REQUIRES_REVIEW: "Record the reason for resolving the tied scores." };
       setError((failure instanceof AdminError && (failure.fields ? Object.values(failure.fields)[0] : failure.code ? messages[failure.code] : undefined)) ||
         "Could not save. Check permissions and the latest status, then retry.");

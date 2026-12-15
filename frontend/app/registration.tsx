@@ -8,6 +8,7 @@ import { competition, instagram, legalLinks, photoGuidelines, registrationFields
 import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
+import { retryPhotoRequest } from "./photo-upload-retry";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
 const revisedPhotoLimit = 10 * 1024 * 1024;
@@ -252,6 +253,8 @@ async function uploadTarget(): Promise<{ url: string; headers: Record<string, st
 }
 
 const checkRetry = "Could not verify this photo. Retry or choose a clearer Person with Kolam photo.";
+const photoBusy = "Photo uploads are busy. Your photos are still selected. Wait a moment and retry.";
+const hostedPhotoGateway = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
 
 async function checkSelectedPhotos(main: File | undefined, person: File, signal: AbortSignal) {
   if (main) {
@@ -259,13 +262,16 @@ async function checkSelectedPhotos(main: File | undefined, person: File, signal:
       new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))));
     if (first.every((byte, index) => byte === second[index])) return "Choose two different photos.";
   }
-  const target = await uploadTarget();
-  const response = await fetch(target.url + "?check=person", {
-    method: "POST", headers: { ...target.headers, "Content-Type": person.type }, credentials: target.credentials,
-    redirect: "error", body: person, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-  });
+  const { response, payload: result } = await retryPhotoRequest(async () => {
+    const target = await uploadTarget();
+    const response = await fetch(target.url + "?check=person", {
+      method: "POST", headers: { ...target.headers, "Content-Type": person.type }, credentials: target.credentials,
+      redirect: "error", body: person, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    return { response, payload: await readJsonSafely(response) };
+  }, { signal, crossOrigin: hostedPhotoGateway });
   if (response.status === 204) return "";
-  const result = await readJsonSafely(response);
+  if (response.status === 429) return photoBusy;
   return result?.code === "PERSON_NOT_DETECTED" ? "No person detected. Please upload a photo of yourself with your Kolam." : checkRetry;
 }
 
@@ -597,7 +603,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       try {
         async function send() {
           const target = await uploadTarget();
-          return fetch(target.url, {
+          const response = await fetch(target.url, {
             method: "POST",
             credentials: target.credentials,
             redirect: "error",
@@ -614,18 +620,11 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             body,
             signal: AbortSignal.timeout(30_000),
           });
+          return { response, payload: await readJsonSafely(response) };
         }
-        uploadResponse = await send();
-        uploadResult = await readJsonSafely(uploadResponse);
-        const retryAfter = Number(uploadResponse.headers.get("Retry-After"));
-        if (uploadResponse.status === 429 && uploadResult?.code === "PHOTO_UPLOAD_BUSY" &&
-            Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 4) {
-          setSubmitPhase("retrying");
-          await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000 + Math.random() * 350));
-          setSubmitPhase("uploading");
-          uploadResponse = await send();
-          uploadResult = await readJsonSafely(uploadResponse);
-        }
+        ({ response: uploadResponse, payload: uploadResult } = await retryPhotoRequest(send, {
+          crossOrigin: hostedPhotoGateway, onWait: waiting => setSubmitPhase(waiting ? "retrying" : "uploading"),
+        }));
       } catch {
         setError("Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.");
         partialConfirmation.current?.focus();
@@ -659,7 +658,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         registeredParticipantRef.current = undefined;
       }
       setError(
-        uploadResult?.code === "ROUND_CLOSED"
+        uploadResponse.status === 429 ? photoBusy : uploadResult?.code === "ROUND_CLOSED"
           ? registrationClosedMessage
           : uploadResult?.code === "FINAL_LIMIT_REACHED" ? finalSubmittedMessage
           : uploadResult?.code === "WEEKLY_LIMIT_REACHED" ? weeklyLimitMessage
@@ -926,7 +925,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           </div>
         </div>
         {checkingPhoto && <p role="status" className="form-status">Checking photo…</p>}
-        {currentPhotoCheck?.error === checkRetry && <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
+        {(currentPhotoCheck?.error === checkRetry || currentPhotoCheck?.error === photoBusy) &&
+          <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
         {!awaitingPhotoRetry && (!(official || workflow) || !isReturning) && (
           <>
             <label className="terms">
