@@ -17,9 +17,8 @@ export function ParticipantDetails({ person, onClose, root = "", entryHref }: { 
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <p className="muted">Registration ID {data.publicId}</p>
       {!judge && <dl className="detail-grid">
-        <div><dt>Father’s or husband’s name</dt><dd>{data.relationName || "—"}</dd></div>
         <div><dt>Age</dt><dd>{data.age}</dd></div><div><dt>WhatsApp</dt><dd>{data.whatsapp}</dd></div>
-        <div><dt>Email</dt><dd>{data.email ?? "Not provided"}</dd></div><div><dt>Locality</dt><dd>{data.locality}</dd></div>
+        <div><dt>Locality</dt><dd>{data.locality}</dd></div>
         <div><dt>Full address</dt><dd style={{ whiteSpace: "pre-line" }}>{data.address || "Not provided"}</dd></div><div><dt>Registered (IST)</dt><dd>{dateTime(data.createdAt)}</dd></div>
         {data.instagramConfirmedAt !== undefined && <div><dt>Instagram follow</dt><dd>{data.instagramConfirmedAt ? `Confirmed · ${dateTime(data.instagramConfirmedAt)}` : "Not recorded"}</dd></div>}
         {data.instagramStatus && <div><dt>Instagram verification</dt><dd>{instagramStatusLabels[data.instagramStatus]}

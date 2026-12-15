@@ -82,9 +82,9 @@ export function CompetitionRecords({ id, name }: { id:string; name:string }) {
       {!showing.data ? <DataState error={showing.error} retry={showing.refresh} /> : <>
         {tab!=="winners" && active.data && <p className="results-caption" role="status">{active.data.total} {active.data.total===1 ? "record" : "records"}</p>}
         {tab==="participants" && people.data && (people.data.rows.length ?
-          <RecordsTable label="Weekly participants" headers={["Registration ID","Participant","WhatsApp","Email","Entries","Details"]}>
+          <RecordsTable label="Weekly participants" headers={["Registration ID","Participant","WhatsApp","Entries","Details"]}>
             {people.data.rows.map((person) => <tr key={person.publicId}><th scope="row">{person.publicId}</th><td>{person.name}</td>
-              <td>{person.whatsapp || "—"}</td><td>{person.email || "—"}</td><td>{person._count.submissions}</td>
+              <td>{person.whatsapp || "—"}</td><td>{person._count.submissions}</td>
               <td><button className="text-link" type="button" onClick={() => setSelection(person)}>View details<span className="sr-only"> for {person.name}</span></button></td></tr>)}
           </RecordsTable> : <EmptyState title={search ? "No matching participants" : "No participants submitted this week"} />)}
         {tab==="submissions" && entries.data && (entries.data.rows.length ? <div className="record-gallery">

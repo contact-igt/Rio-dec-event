@@ -61,7 +61,7 @@ export function InstagramVerification({profile,competitionId,onSaved,readOnly=fa
     <strong>{instagramStatusLabels[profile.instagramStatus]}</strong>
     <p>{profile.instagramProfileUrl && /^https:\/\/www\.instagram\.com\/[a-z0-9_.]+\/$/.test(profile.instagramProfileUrl)
       ? <a className="text-link" href={profile.instagramProfileUrl} target="_blank" rel="noopener noreferrer">@{profile.instagramUsername}</a> : "No profile link"}</p>
-    <p>{profile.whatsapp ?? "—"}<br />{profile.email ?? "—"}</p>
+    <p>{profile.whatsapp ?? "—"}</p>
     {profile.instagramReviewedAt && <p>Reviewed {dateTime(profile.instagramReviewedAt)}</p>}
     <button type="button" className="button button--secondary" disabled={busy} onClick={() => void open()}>
       {readOnly ? "Review history" : "Review Instagram"}
