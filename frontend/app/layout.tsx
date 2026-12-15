@@ -9,10 +9,10 @@ const title = `${campaignName} | ${competition.organizer}`;
 const description = `Celebrate the tradition of Margazhi with ${campaignName}, a Kolam competition presented by ${competition.organizer}.`;
 const publicOrigin = new URL("https://event.riochildrenshospital.com");
 const sharingImage = {
-  url: new URL("/images/rio-season-2-social-v2.jpg", publicOrigin),
+  url: new URL("/images/rio-season-2-social-v3.jpg", publicOrigin),
   width: 1200,
   height: 630,
-  alt: "மங்கையரும் மார்கழியும் Season 2 by RIO Hospital, with a floral Kolam and a lamp motif",
+  alt: "மங்கையரும் மார்கழியும் Season 2 by RIO Hospital, with a woman drawing a white Kolam",
 };
 
 export const metadata: Metadata = {
