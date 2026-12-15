@@ -1069,7 +1069,76 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await command(lifecyclePath,{ action:"complete",revision:5 })).status,"COMPLETED");
     assert.equal((await command(lifecyclePath,{ action:"archive",revision:6 })).status,"ARCHIVED");
   });
-  await t.test("25 IST dates and verified-only publication in the official schedule", async (daily) => {
+  await t.test("2,000 pending participants support paged, verified-only shortlist publication", async () => {
+    clock=Date.parse("2026-12-16T09:00:00+05:30");
+    const name="Large verified shortlist fixture";
+    const event=await command("/official/competitions",{...rioEventSchedule,revised:true,name},201);
+    const lifecycle="/official/competitions/"+event.id+"/lifecycle";
+    await command(lifecycle,{action:"activate",judgeId,revision:1});
+    const round=await openCompetitionEntry(photoDb,clock);
+    await owner.query(`INSERT INTO participants(id,competition_id,public_id,whatsapp,name,relation_name,age,locality,address,
+      consent_at,updated_at,instagram_confirmed_at,instagram_profile_url,instagram_username)
+      SELECT gen_random_uuid(),$1,'RIO'||(50000+n),'+1202555'||(1000+n),'Synthetic '||n,'Fixture',30,'Fixture','Fixture',
+        now(),now(),now(),'https://www.instagram.com/fixture'||n||'/','fixture'||n FROM generate_series(1,2000) n`,[event.id]);
+    await owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,entry_key,submitted_at,updated_at)
+      SELECT ref,$1,'RIO-DEMO-'||ref,p.id,$2,1,'SUBMITTED','2026-12-16',now(),now()
+      FROM participants p CROSS JOIN LATERAL (SELECT gen_random_uuid() AS ref WHERE p.id IS NOT NULL) ids
+      WHERE p.competition_id=$1`,[event.id,round.id]);
+    await owner.query(`INSERT INTO weekly_score_revisions(submission_id,judge_id,version,marks,total,comments,finalized)
+      SELECT s.id,$2,1,jsonb_build_object('scale','equal-tenths-v2','criteria',
+        jsonb_build_object('creativity',mark,'precision',mark,'appeal',mark,'skill',mark)),mark,'Synthetic',true
+      FROM submissions s JOIN participants p ON p.id=s.participant_id
+      CROSS JOIN LATERAL (SELECT 100-least(90,substring(p.public_id from 4)::int-50000) AS mark) value
+      WHERE s.round_id=$1`,[round.id,judgeId]);
+    clock=Date.parse(rioEventSchedule.weeks[0].publishAfter)+1000;
+    const workflow="/manage-scope/"+event.id+"/workflow";
+    const path=workflow+"/shortlist/1";
+    const first=await command(path);
+    const last=await command(path+"?page=50");
+    assert.equal(first.counts.PENDING,2000);
+    assert.equal(first.pages,50);
+    assert.deepEqual([first.entries.length,first.profiles.length,last.entries.length,last.entries[0].rank],[40,40,40,1961]);
+    assert.equal(first.recommended.length,10);
+    await command(path+"/select",{version:first.version,entryIds:first.recommended,automatic:true});
+    const draft=await command(path+"?filter=DRAFT");
+    assert.equal(draft.verified,0);
+    assert.equal(draft.entries.length,10);
+    assert.equal((await command(path+"/publish",{version:draft.version},409)).code,"SHORTLIST_VERIFICATION_REQUIRED");
+    async function review(participant,status) {
+      const profile=workflow+"/instagram/"+participant;
+      const {profile:{instagramReviewedAt}}=await command(profile);
+      return command(profile,{status,notes:"Isolated ranking fixture",expectedReviewedAt:instagramReviewedAt});
+    }
+    await review(draft.entries[0].participantId,"VERIFIED");
+    let snapshot=await command(path);
+    assert.deepEqual(snapshot.selected,draft.selected);
+    assert.equal(snapshot.verified,1);
+    const rejected=draft.entries[1].participantId;
+    const replacement=await review(rejected,"NOT_FOLLOWING");
+    assert.deepEqual(replacement.replacements[0].added,[first.entries[10].submissionId]);
+    snapshot=await command(path);
+    await command(path+"/skip",{version:snapshot.version,participantId:draft.entries[2].participantId});
+    const afterSkip=await command(path);
+    assert.ok(afterSkip.selected.includes(first.entries[11].submissionId));
+    const skipped=(await command(workflow+"/instagram/"+draft.entries[2].participantId)).profile;
+    assert.equal(skipped.instagramStatus,"PENDING");
+    assert.equal((await command(path+"/publish",{version:snapshot.version},409)).code,"SHORTLIST_RECOMMENDATIONS_CHANGED");
+    for (const row of (await command(path+"?filter=DRAFT")).entries.slice(1)) await review(row.participantId,"VERIFIED");
+    const finalDraft=await command(path+"?filter=DRAFT");
+    assert.equal(finalDraft.verified,10);
+    await command(path+"/publish",{version:finalDraft.version});
+    const after=await command(path);
+    assert.deepEqual(after.entries.map(({rank,score})=>[rank,score]),first.entries.map(({rank,score})=>[rank,score]));
+    assert.equal(after.published.length,10);
+    assert.equal(after.counts.VERIFIED,10);
+    assert.equal(after.counts.PENDING,1989);
+    await review(draft.entries[0].participantId,"NOT_FOLLOWING");
+    assert.deepEqual((await command(path)).published,after.published);
+    await command(lifecycle,{action:"deactivate",revision:2,confirmName:name});
+  });
+  await t.test("25 IST dates and verified-only publication in the official schedule", {
+    skip: process.env.RIO_SKIP_DAILY_REGRESSION === "true",
+  }, async (daily) => {
     clock = Date.parse("2026-12-15T23:59:59+05:30");
     const competition = await command("/official/competitions",{...rioEventSchedule, revised:true, name:"25-day isolated fixture",
       winnerCount:1,prizes:rioEventSchedule.prizes.slice(0,1)},201);

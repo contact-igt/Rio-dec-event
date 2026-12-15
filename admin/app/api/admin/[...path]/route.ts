@@ -33,7 +33,7 @@ function allowed(path: string[], method: string): boolean {
     (path.length === 3 && id === "entry" && adminId.test(images)) ||
     (path.length === 3 && method === "GET" && id === "shortlist" && shortlistRound.test(images)) ||
     (path.length === 2 && method === "POST" && ["final","schedule"].includes(id)) ||
-    (path.length === 4 && ((method === "POST" && id === "shortlist" && shortlistRound.test(images) && ["select","approve","publish","reopen"].includes(kind)) ||
+    (path.length === 4 && ((method === "POST" && id === "shortlist" && shortlistRound.test(images) && ["select","approve","publish","reopen","skip","restore"].includes(kind)) ||
       (method === "POST" && id === "entry" && adminId.test(images) && kind === "approve-correction") ||
       (method === "GET" && id === "final" && images === "certificate" && /^(?:[1-9]|1[0-9]|20)$/.test(kind))));
   if (group === "recovery") return (method === "GET" && path.length === 1) ||

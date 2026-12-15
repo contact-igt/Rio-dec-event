@@ -63,7 +63,8 @@ export async function currentWeeklyScore(db: Db, id: string, judge: string) {
 }
 
 export async function shortlistState(db: Db, roundId: string, published = false) {
-  return (await db.$queryRaw<{ version: number; approvedVersion: number | null; state: string; entries: Candidate[]; recordedAt: Date; automatic: boolean }[]>`
-    SELECT version,approved_version AS "approvedVersion",state,entries,recorded_at AS "recordedAt",automatic FROM public.scored_shortlist_versions
+  return (await db.$queryRaw<{ version: number; approvedVersion: number | null; state: string; entries: Candidate[]; recordedAt: Date; automatic: boolean; skipped: string[] }[]>`
+    SELECT version,approved_version AS "approvedVersion",state,entries,recorded_at AS "recordedAt",automatic,
+      skipped_participants AS skipped FROM public.scored_shortlist_versions
     WHERE round_id=${roundId}::uuid AND (NOT ${published} OR state='PUBLISHED') ORDER BY version DESC LIMIT 1`)[0];
 }

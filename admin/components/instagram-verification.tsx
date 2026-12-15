@@ -45,12 +45,13 @@ export function InstagramVerification({profile,competitionId,onSaved,readOnly=fa
     setBusy(true);
     setError("");
     try {
-      const result = await adminRequest<{replacements:{round:number;removed:string[];added:string[];suggested:string[]}[]}>(path,{
+      const result = await adminRequest<{replacements:{round:number;removed:string[];added:string[];reason:string}[]}>(path,{
         method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({
           status,notes:data.get("notes"),expectedReviewedAt:profile.instagramReviewedAt,...(url ? {profileUrl:url} : {}),
         }),
       });
-      const message = result.replacements.map(({round,removed,added,suggested})=>`Round ${round}. ${removed.length ? "Removed " + removed.join(", ") + ". " : ""}${added.length ? "Added " + added.join(", ") + ". " : ""}${suggested.length ? "Review replacement " + suggested.join(", ") + "." : ""}`).join(" ");
+      const message = result.replacements.map(({round,removed,added,reason})=>
+        `Round ${round}. ${reason} Removed ${removed.join(", ")}. ${added.length ? "Added " + added.join(", ") + "." : "No eligible replacement is available."}`).join(" ");
       setHistory(undefined);
       onSaved(message || "Instagram review saved.");
     } catch { setError("Could not save. Check the profile link and self-confirmation, or reload if another Admin reviewed this participant."); }
