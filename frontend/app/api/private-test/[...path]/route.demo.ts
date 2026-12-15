@@ -1,4 +1,4 @@
-import { demoHeaders, hostedDemoAccess, registrationDemoConfig } from "../../../../lib/demo-access";
+import { demoHeaders, hostedDemoAccess, registrationDemoConfig, registrationGatewayOrigin, registrationRequestOrigin } from "../../../../lib/demo-access";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -11,8 +11,10 @@ async function proxy(request: Request, { params }: Context) {
   }
   try {
     const config = registrationDemoConfig();
+    const origin = registrationRequestOrigin(request, config);
+    if (!origin) return new Response(null, { status: 404, headers: demoHeaders });
     const fetchSite = request.headers.get("sec-fetch-site");
-    if ((fetchSite && fetchSite !== "same-origin") || (post && request.headers.get("origin") !== config.site)) {
+    if ((fetchSite && fetchSite !== "same-origin") || (post && request.headers.get("origin") !== origin)) {
       return new Response(null, { status: 403, headers: demoHeaders });
     }
     const access = await hostedDemoAccess(request, config);
@@ -24,7 +26,7 @@ async function proxy(request: Request, { params }: Context) {
     if (access.demo) headers.set("X-RIO-Client-Demo", "true");
     if (post) {
       if (request.headers.get("content-type") !== "application/json") return new Response(null, { status: 415, headers: demoHeaders });
-      headers.set("Origin", config.site);
+      headers.set("Origin", registrationGatewayOrigin(config));
       headers.set("Content-Type", "application/json");
     }
     const body = post ? await request.text() : undefined;

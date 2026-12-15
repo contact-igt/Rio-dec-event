@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 
 const approvedIpGateway = "https://13.239.85.156";
+const officialGatewaySite = "https://rio-dec-event.vercel.app";
+const officialSites = [officialGatewaySite, "https://event.riochildrenshospital.com"];
 
 export function registrationDemoConfig(environment: NodeJS.ProcessEnv = process.env) {
   if (environment.RIO_REGISTRATION_DEPLOYMENT !== "vercel" ||
@@ -13,7 +15,10 @@ export function registrationDemoConfig(environment: NodeJS.ProcessEnv = process.
   if (!["auto","demo","official"].includes(profile) || site===upstream || !/^[a-f0-9]{64}$/.test(token)) {
     throw new Error("Invalid hosted registration configuration");
   }
-  if (profile==="official") return { site,upstream,token,official:true,credentials:"" };
+  if (profile==="official") {
+    if (!officialSites.includes(site)) throw new Error("Invalid official registration site");
+    return { site,upstream,token,official:true,credentials:"" };
+  }
   const user = environment.RIO_DEMO_ACCESS_USER ?? "";
   const password = environment.RIO_DEMO_ACCESS_PASSWORD ?? "";
   if (!/^[\w.-]{3,64}$/.test(user) ||
@@ -33,10 +38,21 @@ function exactHttpsOrigin(value: string | undefined, allowApprovedIp = false) {
 
 export const demoHeaders = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 
-export function demoAccessDenial(request: Request, config: ReturnType<typeof registrationDemoConfig>) {
-  if (request.headers.get("host") !== new URL(config.site).host) {
-    return new Response(null, { status: 404, headers: demoHeaders });
-  }
+type RegistrationConfig = ReturnType<typeof registrationDemoConfig>;
+
+export function registrationRequestOrigin(request: Request, config: RegistrationConfig) {
+  const host = request.headers.get("host");
+  const sites = config.official ? officialSites : [config.site];
+  return sites.find(site => new URL(site).host === host);
+}
+
+export function registrationGatewayOrigin(config: RegistrationConfig) {
+  // Sydney's authenticated website adapter still expects its configured single origin.
+  return config.official ? officialGatewaySite : config.site;
+}
+
+export function demoAccessDenial(request: Request, config: RegistrationConfig) {
+  if (!registrationRequestOrigin(request, config)) return new Response(null, { status: 404, headers: demoHeaders });
   if (config.official) return;
   const actual = Buffer.from(request.headers.get("authorization") ?? "");
   const expected = Buffer.from(`Basic ${config.credentials}`);
