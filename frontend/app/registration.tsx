@@ -146,7 +146,7 @@ function RegistrationField({ field, prefix, indianMobiles = false, returning = f
 function PhotoInput({
   index, prefix, required, strictPhotos, limitsId, maximumPhotoBytes, onPhotoChanged, error,
 }: {
-  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; limitsId?: string; maximumPhotoBytes: number; onPhotoChanged?: () => void; error?: string;
+  index: 0 | 1; prefix: string; required: boolean; strictPhotos: boolean; limitsId?: string; maximumPhotoBytes: number; onPhotoChanged?: (index: 0 | 1) => void; error?: string;
 }) {
   const { draft, setDraft } = useRegistrationDraft();
   const guide = photoGuidelines[index];
@@ -164,7 +164,7 @@ function PhotoInput({
   }, [selection]);
 
   function updateSelection(next?: PhotoSelection, failedUrl?: string) {
-    if (!failedUrl) onPhotoChanged?.();
+    if (!failedUrl) onPhotoChanged?.(index);
     setDraft((current) => {
       if (failedUrl && current.photos[index]?.url !== failedUrl) return current;
       const photos: typeof current.photos = [...current.photos];
@@ -313,15 +313,17 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const participantProof = useRef<{ mobile: string; code: string; context?: EntryContext } | undefined>(undefined);
   const uploadIdempotencyKeyRef = useRef<string | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusInvalid = useRef(false);
   const confirmation = useRef<HTMLElement>(null);
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
   const partialConfirmation = useRef<HTMLDListElement>(null);
   const normalized = normalizePhone(draft.values.whatsapp);
-  const mobilePattern = workflow
-    ? indianMobiles ? /^\+91[6-9]\d{9}$/ : /^\+120255501\d{2}$/
+  const mobilePattern = workflow || official
+    ? indianMobiles || official ? /^\+91[6-9]\d{9}$/ : /^\+120255501\d{2}$/
     : /^\+[1-9]\d{7,14}$/;
-  const mobileMessage = workflow
-    ? indianMobiles ? "Enter a valid 10-digit Indian mobile number, with or without +91." : "Enter an approved test WhatsApp number."
+  const mobileMessage = workflow || official
+    ? indianMobiles || official ? "Enter a valid 10-digit Indian mobile number, with or without +91." : "Enter an approved test WhatsApp number."
     : "Enter a 10-digit Indian number or an international number with its + country code.";
   const mobile = mobilePattern.test(normalized) ? normalized : "";
   const currentMember = member?.mobile === mobile ? member : undefined;
@@ -346,6 +348,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const local = Boolean(registrationUrl && !returning);
   const privateSubmission = Boolean(privateTestActive && !local && (!returning || workflow));
   const submissionActive = local || privateSubmission;
+  const showCompetitionFields = official || clientWorkflow;
   const exhausted = workflow && verifiedMember?.remaining === 0;
   const needsProfile = !registeredParticipantId && (!(official || workflow) || !isReturning);
   const [kolam, verification] = draft.photos;
@@ -396,17 +399,37 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     confirmation.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [local, privateSubmission, publicId, submissionId]);
 
-  function handlePhotoChanged() {
+  function clearIssue(field: keyof FormIssues) {
+    setFormIssues((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function handlePhotoChanged(index: 0 | 1) {
+    if (index === 0) clearIssue("photo-1");
+    clearIssue("photo-2");
     if (privateSubmission) {
       uploadIdempotencyKeyRef.current = crypto.randomUUID();
     }
   }
 
-  function showIssues(issues: FormIssues) {
+  function showIssues(issues: FormIssues, photoCheckFailed = false) {
+    focusInvalid.current = Object.keys(issues).length > 0 || photoCheckFailed;
     setFormIssues(issues);
-    const first = Object.keys(issues)[0];
-    if (first) document.getElementById(`${id}-${first}`)?.focus();
   }
+
+  useEffect(() => {
+    if (!focusInvalid.current) return;
+    focusInvalid.current = false;
+    const first = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!first) return;
+    const field = first.closest(".upload, .terms, .field") ?? first;
+    field.scrollIntoView({ block: "center" });
+    first.focus({ preventScroll: true });
+  }, [formIssues]);
 
   function showBackendIssues(value: object) {
     const fields = value as Record<string, unknown>;
@@ -666,6 +689,44 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     }
   }
 
+  function collectIssues(form: HTMLFormElement, profile: RegistrationProfile, editing = false) {
+    const issues = needsProfile ? profileIssues(profile) : {};
+    if (showCompetitionFields && needsProfile && !/^https:\/\/(?:www\.)?instagram\.com\/[a-z0-9_.]{1,30}\/?(?:\?[^#\s]*)?$/i.test(profile.instagramProfileUrl)) {
+      issues.instagramProfileUrl = "Enter a valid Instagram profile link.";
+    }
+    if (showCompetitionFields && (needsProfile || missing?.instagram) && !profile.instagramConfirmed) {
+      issues.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
+    }
+    if (missing?.address && (!profile.values.address?.trim() || profile.values.address.length > 500 || profile.values.address.includes("\0"))) {
+      issues.address = "Enter your full address (up to 500 characters).";
+    }
+    if (!registeredParticipantId) {
+      const actualMobile = normalizePhone(profile.values.whatsapp);
+      if (!mobilePattern.test(actualMobile) || (profile.values.whatsapp?.length ?? 0) > 40) issues.whatsapp = mobileMessage;
+      else if (!editing && workflow && actualMobile !== mobile) {
+        issues.whatsapp = "Enter your WhatsApp number again so availability can be checked.";
+      }
+      if ((official || workflow) && isReturning) {
+        const returningInput = form.elements.namedItem("returning-code");
+        const enteredCode = returningInput instanceof HTMLInputElement ? returningInput.value.trim() : "";
+        if (!completeReturningCode(enteredCode)) issues["returning-code"] = "Enter your complete private returning code.";
+        else if (!editing && activeLookupError?.reason === "PARTICIPANT_AUTH_REQUIRED") {
+          issues["returning-code"] = activeLookupError.message;
+        } else if (!editing && (enteredCode !== lookupCode || (!verifiedMember?.publicId && !activeLookupError))) {
+          issues["returning-code"] = "Wait for your private returning code to be verified, then submit again.";
+        }
+      }
+    }
+    if (!local && (official || privateSubmission) && !editing) {
+      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file, maximumPhotoBytes) : kolam?.error ?? "Choose a Kolam Photo.";
+      const verificationIssue = verification?.file ? privatePhotoIssue(verification.file, maximumPhotoBytes)
+        : verification?.error ?? "Choose a Person with Kolam photo.";
+      if (mainIssue) issues["photo-1"] = mainIssue;
+      if (verificationIssue) issues["photo-2"] = verificationIssue;
+    }
+    return issues;
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submissionLock.current !== "idle") return;
@@ -675,7 +736,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       setError(finalOpen ? finalEligibilityMessage : registrationClosedMessage);
       return;
     }
-    if (!submissionActive) {
+    if (!submissionActive && !official) {
       setError("Registration is unavailable on this page.");
       return;
     }
@@ -690,49 +751,20 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     }
     const form = event.currentTarget;
     const profile = readRegistrationProfile(form);
-    const issues = needsProfile ? profileIssues(profile) : {};
-    if (clientWorkflow && needsProfile && !/^https:\/\/(?:www\.)?instagram\.com\/[a-z0-9_.]{1,30}\/?(?:\?[^#\s]*)?$/i.test(profile.instagramProfileUrl)) {
-      issues.instagramProfileUrl = "Enter a valid Instagram profile link.";
+    const issues = collectIssues(form, profile);
+    showIssues(issues, Boolean(currentPhotoCheck?.error));
+    if (Object.keys(issues).length || currentPhotoCheck?.error) return;
+    if (!submissionActive) {
+      setError("Registration is temporarily unavailable. Please try again.");
+      return;
     }
-    if (clientWorkflow && (needsProfile || missing?.instagram) && !profile.instagramConfirmed) {
-      issues.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
-    }
-    if (missing?.address && (!profile.values.address?.trim() || profile.values.address.length > 500 || profile.values.address.includes("\0"))) {
-      issues.address = "Enter your full address (up to 500 characters).";
-    }
-    if (!registeredParticipantId) {
-      const actualMobile = normalizePhone(profile.values.whatsapp);
-      if (!mobilePattern.test(actualMobile) || (profile.values.whatsapp?.length ?? 0) > 40) issues.whatsapp = mobileMessage;
-      else if (workflow && actualMobile !== mobile) {
-        issues.whatsapp = "Enter your WhatsApp number again so availability can be checked.";
-      }
-      if (workflow && isReturning) {
-        const returningInput = form.elements.namedItem("returning-code");
-        const enteredCode = returningInput instanceof HTMLInputElement ? returningInput.value.trim() : "";
-        if (!completeReturningCode(enteredCode)) issues["returning-code"] = "Enter your complete private returning code.";
-        else if (activeLookupError?.reason === "PARTICIPANT_AUTH_REQUIRED") {
-          issues["returning-code"] = activeLookupError.message;
-        } else if (enteredCode !== lookupCode || (!verifiedMember?.publicId && !activeLookupError)) {
-          issues["returning-code"] = "Wait for your private returning code to be verified, then submit again.";
-        }
-      }
-    }
-    if (privateSubmission) {
-      const mainIssue = kolam?.file ? privatePhotoIssue(kolam.file, maximumPhotoBytes) : kolam?.error ?? "Choose a Kolam Photo.";
-      const verificationIssue = verification?.file ? privatePhotoIssue(verification.file, maximumPhotoBytes)
-        : verification?.error ?? "Choose a Person with Kolam photo.";
-      if (mainIssue) issues["photo-1"] = mainIssue;
-      if (verificationIssue) issues["photo-2"] = verificationIssue;
-    }
-    showIssues(issues);
-    if (Object.keys(issues).length) return;
     if (workflow && !registeredParticipantId &&
         (activeLookupError || !verifiedMember || verifiedMember.remaining === null || (isReturning && !verifiedMember.publicId))) {
       setError(activeLookupError?.message ?? "Wait for the competition week to be checked, then submit again.");
       return;
     }
-    if (privateSubmission && (!currentPhotoCheck || currentPhotoCheck.error)) {
-      setError(currentPhotoCheck?.error || "Wait for the photo check to finish.");
+    if (privateSubmission && !currentPhotoCheck) {
+      setError("Wait for the photo check to finish.");
       return;
     }
     if (local) await submitLocalRegistration(profile);
@@ -799,7 +831,6 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     </section></RegistrationLayout>
   );
 
-  const showCompetitionFields = official || clientWorkflow;
   const uploadLimitsId = !local && (official || privateSubmission) ? `${id}-photo-limits` : undefined;
   const previewNote = local ? "Local test · Use synthetic details. Optional photo previews stay in this browser."
     : !official && !privateSubmission ? "Preview only · Details and photos stay in this browser. Submission is disabled." : undefined;
@@ -823,10 +854,14 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       <h2 ref={heading} id={headingId} tabIndex={-1}><RegistrationText text={isReturning ? "Submit Another Kolam" : "Register for the Competition"} /></h2>
       {finalOpen && <p className="form-status"><RegistrationText text={finalEligibilityMessage} /></p>}
       {previewNote && <p className="preview-note" id={previewId}>{previewNote}</p>}
-      <form key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
+      <form ref={formRef} key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
         onChange={(event) => {
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
-          if (formIssues[field]) setFormIssues((issues) => ({ ...issues, [field]: undefined }));
+          if (!formIssues[field] || field === "photo-1" || field === "photo-2") return;
+          const form = event.currentTarget;
+          const issue = collectIssues(form, readRegistrationProfile(form), true)[field];
+          if (issue) setFormIssues((current) => ({ ...current, [field]: issue }));
+          else clearIssue(field);
         }} onSubmit={submit}>
         {(!finalOpen || isReturning) && !awaitingPhotoRetry && <div className="form-grid">
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}

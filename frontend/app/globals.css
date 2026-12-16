@@ -211,7 +211,9 @@ h2 + p { margin-top: 12px; }
 .upload-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .upload-preview img { width: 68px; height: 48px; object-fit: cover; border-radius: 4px; }
 .upload-preview button { min-height: 40px; font-size: .8rem; text-align: left; }
-.upload .field-error { color: var(--blue-deep); font-size: .81rem; font-weight: 700; margin-top: 4px; }
+.registration .field-error { color: #a21b26; font-size: .81rem; font-weight: 700; margin-top: 4px; }
+.registration .field [aria-invalid="true"], .registration .upload-area:has([aria-invalid="true"]) { border-color: #a21b26; }
+.registration .terms:has([aria-invalid="true"]) { outline: 1px solid #a21b26; outline-offset: 2px; border-radius: 4px; }
 label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px; margin-block: 4px; padding-block: 8px; font-size: .81rem; color: var(--muted); cursor: pointer; }
 .terms input[type="checkbox"] { appearance: auto; width: 17px; height: 17px; min-height: 0; flex: none; margin: 1px 0 0; padding: 0; accent-color: var(--blue); }
 .terms a { color: var(--blue); font-weight: 700; text-decoration: underline; }
