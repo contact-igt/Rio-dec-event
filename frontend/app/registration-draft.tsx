@@ -12,7 +12,6 @@ type Draft = {
   photos: [PhotoSelection?, PhotoSelection?];
   accepted: boolean;
   instagramConfirmed?: boolean;
-  instagramProfileUrl?: string;
   photoUsageConsent?: boolean;
 };
 

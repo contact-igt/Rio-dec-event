@@ -8,7 +8,6 @@ import { certificateOnHold, winnerCertificate } from "./winner-certificate.js";
 import { currentWeeklyScore, recommendShortlist, shortlistState, weeklyReviewRows, type Candidate } from "./weekly-scoring.js";
 import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
-import { normalizeInstagramProfile } from "./instagram-profile.js";
 
 type Db = Prisma.TransactionClient;
 type Entry = { id: string; roundId: string; participantId: string; registrationId: string; week: number; slot: number };
@@ -16,7 +15,7 @@ type PublishedEntry = { participantId: string; submissionId: string };
 type Result = { version: number; state: string; winners: PublishedEntry[]; resolution: string };
 type Schedule = { startsAt: Date; endsAt: Date; finalOpensAt: Date; finalClosesAt: Date; resultsAt: Date; prizes: unknown; sponsors: unknown;
   revised?: boolean; finalReviewOpensAt?: Date; finalShortlistAt?: Date; finalShortlistSelectAt?: Date; finalShortlistLimit?: number; finalEntryPolicy?: "DAILY" | "ONCE";
-  accessUntil: Date | null; winnerCount: number | null; name?: string; status?: string; instagramRequired?: boolean };
+  accessUntil: Date | null; winnerCount: number | null; name?: string; status?: string };
 type Week = { id: string; week: number; final: boolean; opensAt: Date; closesAt: Date; roundStatus: string; publishAfter: Date; limit: number; total: number; pending: number;
   shortlisted: number; publishedAt: Date | null; entries: PublishedEntry[] | null };
 type Score = { version: number; marks: Prisma.JsonValue; total: Prisma.Decimal; finalized: boolean; comments: string; reason: string | null; recordedAt: Date };
@@ -26,7 +25,6 @@ async function schedule(db: Db, scored = false, competitionId?: string | null) {
     final_opens_at AS "finalOpensAt",final_closes_at AS "finalClosesAt",results_at AS "resultsAt",revised_workflow AS revised,
     final_review_opens_at AS "finalReviewOpensAt",final_shortlist_at AS "finalShortlistAt", final_shortlist_select_at AS "finalShortlistSelectAt",
     final_shortlist_limit AS "finalShortlistLimit",final_entry_policy AS "finalEntryPolicy",
-    (revised_workflow AND instagram_verification_required) AS "instagramRequired",
     '[]' ::jsonb AS prizes,'[]'::jsonb AS sponsors,NULL::timestamptz AS "accessUntil",winner_count AS "winnerCount"
     FROM public.competitions WHERE id=${competitionId}::uuid AND deleted_at IS NULL` : await db.$queryRaw<Schedule[]>`SELECT starts_at AS "startsAt",ends_at AS "endsAt",final_opens_at AS "finalOpensAt",
     final_closes_at AS "finalClosesAt",results_at AS "resultsAt",prizes,sponsors,
@@ -167,30 +165,13 @@ async function pool(db: Db, scored = false, competitionId?: string) {
   return { event, weeks, finalRound, complete, entries: complete ? weeks.flatMap((week) => week.entries ?? []) : [] };
 }
 
-async function instagramParticipants(db: Db, competitionId: string | undefined, participantIds: string[]) {
-  if (!competitionId || !participantIds.length) return [];
-  return db.participant.findMany({
-    where: { competitionId, publicId: { in: participantIds } },
-    select: { publicId:true, instagramUsername:true, instagramProfileUrl:true, instagramStatus:true,
-      instagramReviewedAt:true, instagramReviewedBy:true, instagramNotes:true, instagramConfirmedAt:true, whatsapp:true, email:true },
-  });
-}
-
-async function shortlistCandidates(db: Db, week: Week, event: Schedule | undefined, competitionId?: string, skipped: readonly string[] = []) {
+async function shortlistCandidates(db: Db, week: Week, event: Schedule | undefined) {
   const entries = await weeklyReviewRows(db,week.id,event?.revised ? revisedScale : scale);
   const candidates = entries.flatMap(({value,submissionId,participantId}) => value && submissionId ? [{...value,submissionId,participantId}] : []);
-  const ids = [...new Set(candidates.map(({participantId})=>participantId))];
-  const statuses = event?.instagramRequired && ids.length ? await db.participant.findMany({
-    where:{competitionId,publicId:{in:ids}}, select:{publicId:true,instagramStatus:true},
-  }) : [];
-  const statusById = new Map(statuses.map(({publicId,instagramStatus})=>[publicId,instagramStatus]));
-  const excluded = new Set(skipped);
-  const eligible = event?.instagramRequired ? candidates.filter(({participantId})=>
-    statusById.has(participantId) && statusById.get(participantId) !== "NOT_FOLLOWING" && !excluded.has(participantId)) : candidates;
-  return { entries, statuses, statusById, original:recommendShortlist(candidates,week.limit), eligible:recommendShortlist(eligible,eligible.length) };
+  return { entries, ...recommendShortlist(candidates,candidates.length) };
 }
 
-async function finalRanking(db: Db, scored = false, competitionId?: string, admin = false) {
+async function finalRanking(db: Db, scored = false, competitionId?: string) {
   const state = await pool(db, scored, competitionId);
   if (state.event?.revised) {
     const round = state.finalRound;
@@ -200,14 +181,12 @@ async function finalRanking(db: Db, scored = false, competitionId?: string, admi
     const published = round ? await shortlistState(db, round.id, true) : undefined;
     const latest = round ? await shortlistState(db, round.id) : undefined;
     const qualified = new Set(state.weeks.flatMap(({ entries }) => (entries ?? []).map(({ participantId }) => participantId)));
-    const profiles = state.event.instagramRequired && admin ? await instagramParticipants(db,competitionId,[...new Set(rows.map(({participantId})=>participantId))]) : [];
-    const verified = new Set(profiles.filter(({instagramStatus})=>instagramStatus === "VERIFIED").map(({publicId})=>publicId));
     const awardEntries = published?.entries ?? [];
     return { ...state, complete: latest?.state === "PUBLISHED",
       entries: rows.flatMap(({ participantId, submissionId }) => submissionId ? [{ participantId, submissionId }] : []),
       pending: rows.length - candidates.length, finalized: candidates.map(({ entryId }) => entryId),
       eligibleFinalCount: qualified.size, ranking: rankFinalized(candidates, 1),
-      profiles, awardRanking: rankFinalized(awardEntries.filter(({participantId})=>!state.event?.instagramRequired || !admin || verified.has(participantId))
+      awardRanking: rankFinalized(awardEntries
         .map(({ submissionId, ...result }) => ({ ...result, entryId: submissionId })), 1) };
   }
   if (scored) {
@@ -338,66 +317,6 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
   const active = async (connection: Db = db) => deadline === undefined || now() < (owned ? deadline : await demoAccessDeadline(connection, deadline));
   const scope = (response: import("express").Response) => response.locals.competitionId as string | undefined;
   const defaultWinnerCount = policy?.count === null ? 0 : policy?.count ?? 3;
-  if (owned) router.get("/workflow/instagram/:reference", async (request,response) => {
-    const competitionId = scope(response);
-    if (staff(response).role !== "ADMIN" || !competitionId) return response.sendStatus(403);
-    const [profile] = await instagramParticipants(db,competitionId,[request.params.reference]);
-    if (!profile) return response.sendStatus(404);
-    const history = await db.$queryRaw`
-      SELECT h.status,h.profile_url AS "profileUrl",h.reviewed_by AS "reviewedBy",
-        h.reviewed_at AS "reviewedAt",h.notes FROM public.instagram_verification_history h
-      JOIN public.participants p ON p.id=h.participant_id AND p.competition_id=h.competition_id
-      WHERE h.competition_id=${competitionId}::uuid AND p.public_id=${request.params.reference} ORDER BY h.id DESC LIMIT 100`;
-    return response.json({ profile, history });
-  });
-  if (owned) router.post("/workflow/instagram/:reference", body, async (request,response) => {
-    const actor = staff(response);
-    const competitionId = scope(response);
-    if (actor.role !== "ADMIN" || !competitionId) return response.sendStatus(403);
-    const { status, notes, profileUrl, expectedReviewedAt } = request.body ?? {};
-    const instagram = profileUrl === undefined ? undefined : normalizeInstagramProfile(profileUrl);
-    if (!["PENDING","VERIFIED","NOT_FOLLOWING"].includes(status) || typeof notes !== "string" || notes.length > 1000 ||
-        notes.includes("\0") || (profileUrl !== undefined && !instagram) ||
-        (expectedReviewedAt !== null && typeof expectedReviewedAt !== "string")) return response.sendStatus(422);
-    const replacements = await db.$transaction(async (tx) => {
-      await lock(tx);
-      const {event,weeks,finalRound} = await schedule(tx,true,competitionId);
-      if (!event || !["ACTIVE","PAUSED"].includes(event.status ?? "")) contestError(409,"COMPETITION_READ_ONLY");
-      const [profile] = await instagramParticipants(tx,competitionId,[request.params.reference]);
-      if (!profile) contestError(404,"NOT_FOUND");
-      if ((profile.instagramReviewedAt?.toISOString() ?? null) !== expectedReviewedAt) contestError(409,"INSTAGRAM_REVIEW_CHANGED");
-      const profileChanged = Boolean(instagram && instagram.url !== profile.instagramProfileUrl);
-      const nextStatus = profileChanged ? "PENDING" : status;
-      if (nextStatus === "VERIFIED" && (!profile.instagramProfileUrl || !profile.instagramConfirmedAt)) contestError(422,"INSTAGRAM_PROFILE_REQUIRED");
-      const reviewedAt = new Date(Math.max(now(),(profile.instagramReviewedAt?.getTime() ?? -1)+1));
-      const updated = await tx.participant.update({
-        where:{publicId:profile.publicId,competitionId},
-        data:{ ...(instagram ? {instagramProfileUrl:instagram.url,instagramUsername:instagram.username} : {}),
-          instagramStatus:nextStatus,instagramReviewedBy:actor.email,instagramReviewedAt:reviewedAt,instagramNotes:notes.trim() || null },
-        select:{id:true,instagramProfileUrl:true},
-      });
-      await tx.$executeRaw`INSERT INTO public.instagram_verification_history
-        (competition_id,participant_id,status,profile_url,reviewed_by,reviewed_at,notes)
-        VALUES (${competitionId}::uuid,${updated.id}::uuid,${nextStatus},${updated.instagramProfileUrl},${actor.email},${reviewedAt},${notes.trim() || null})`;
-      const changes: {round:number;removed:string[];added:string[];suggested:string[];reason:string}[] = [];
-      if (event.instagramRequired && nextStatus === "NOT_FOLLOWING") for (const week of finalRound ? [...weeks,finalRound] : weeks) {
-        const current = await shortlistState(tx,week.id);
-        const removed = current?.entries.filter(entry=>entry.participantId===profile.publicId) ?? [];
-        if (!current || current.state === "PUBLISHED" || !removed.length) continue;
-        const { eligible } = await shortlistCandidates(tx,week,event,competitionId,current.skipped);
-        const retained = current.entries.filter(entry=>entry.participantId!==profile.publicId);
-        const replacement = eligible.recommended.find(entry=>!retained.some(saved=>saved.participantId===entry.participantId));
-        const picked = replacement ? [...retained,replacement] : retained;
-        await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions
-          (round_id,version,state,entries,recorded_by,automatic,skipped_participants)
-          VALUES (${week.id}::uuid,${current.version+1},'REVIEW',${JSON.stringify(picked)}::jsonb,${actor.email},${current.automatic},${current.skipped}::text[])`;
-        changes.push({round:week.week,removed:removed.map(({submissionId})=>submissionId),
-          added:replacement ? [replacement.submissionId] : [],suggested:[],reason:"Instagram status changed to Not Following."});
-      }
-      return changes;
-    });
-    return response.json({ replacements });
-  });
   router.post("/workflow/schedule", body, async (request, response) => {
     if (staff(response).role !== "ADMIN" || scope(response)) return response.sendStatus(403);
     await db.$transaction(async (tx) => {
@@ -442,7 +361,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
   });
   router.get("/workflow", async (_request, response) => {
     const actor = staff(response);
-    const data = await db.$transaction((tx) => finalRanking(tx,scored,scope(response),actor.role === "ADMIN"), { isolationLevel: "RepeatableRead" });
+    const data = await db.$transaction((tx) => finalRanking(tx,scored,scope(response)), { isolationLevel: "RepeatableRead" });
     const effectiveDeadline = data.event?.accessUntil?.getTime() ?? deadline;
     const isActive = (!scope(response) || ["ACTIVE","PAUSED"].includes(data.event?.status ?? "")) && (effectiveDeadline === undefined || now() < effectiveDeadline);
     const assigned = actor.role === "JUDGE" ? await db.judgingAssignment.findMany({ where: { judgeId: actor.id }, select: { roundId: true } }) : undefined;
@@ -454,10 +373,8 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       : actor.role === "JUDGE" ? weeks.flatMap((week) => data.complete ? week.entries ?? [] : []) : data.entries;
     const finalized = new Set(data.finalized);
     const progress = scored ? await Promise.all(weeks.map(async (week) => {
-      const showEligible = data.event?.instagramRequired && actor.role === "ADMIN";
-      const shortlist = showEligible ? await shortlistCandidates(db,week,data.event,scope(response)) : undefined;
-      const rows = shortlist?.entries ?? await weeklyReviewRows(db,week.id,data.event?.revised ? revisedScale : scale);
-      const eligible = shortlist?.eligible.rows.length ?? new Set(rows.filter((row) => row.value).map(({ participantId }) => participantId)).size;
+      const rows = await weeklyReviewRows(db,week.id,data.event?.revised ? revisedScale : scale);
+      const eligible = new Set(rows.filter(({ value }) => value).map(({ participantId }) => participantId)).size;
       const completed = rows.filter(({ value }) => value).length;
       const pending = rows.length-completed;
       const publication = await shortlistState(db,week.id);
@@ -488,7 +405,6 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         ? { awardRanking: data.awardRanking.map(({ sum: _sum, criteria: _criteria, ...row }) => ({
           ...row, name: names.find(({ publicId }) => publicId === row.participantId)?.name,
         })) } : {}),
-      instagramProfiles: actor.role === "ADMIN" && "profiles" in data ? data.profiles : undefined,
       ranking: actor.role === "ADMIN" ? data.ranking.map(({ sum: _sum, criteria: _criteria, ...row }) => ({
         ...row, name: names.find(({ publicId }) => publicId === row.participantId)?.name,
       })) : [], publication,
@@ -666,43 +582,34 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const week = request.params.week === "final" ? finalRound : weeks.find((item) => String(item.week) === request.params.week);
       if (!week) contestError(404,"NOT_FOUND");
       const publication = await shortlistState(tx,week.id);
-      const skipped = publication?.skipped ?? [];
-      const { entries, statuses, statusById, original, eligible } = await shortlistCandidates(tx,week,event,scope(response),skipped);
-      const {rows} = original;
-      const recommended = eligible.recommended.slice(0,week.limit);
+      const { entries, rows, recommended: candidates } = await shortlistCandidates(tx,week,event);
+      const recommended = candidates.slice(0,week.limit);
       const published = await shortlistState(tx,week.id,true);
       const pending = entries.filter(({ value }) => !value).length;
       const demoActive = await active(tx);
       const finalRanks = new Map(rows.map(({ entryIds, rank }) => [[...entryIds].sort()[0], rank]));
-      const eligibleRanks = new Map(eligible.rows.map(({participantId,rank})=>[participantId,rank]));
       const selected = publication?.entries.map(({submissionId})=>submissionId) ?? [];
       const selectedSet = new Set(selected);
       const selectedRows = entries.filter(({submissionId})=>selectedSet.has(submissionId));
-      const verified = selectedRows.filter(({participantId})=>statusById.get(participantId)==="VERIFIED").length;
-      const filter = request.query.filter;
       const ranked = entries.flatMap(({value,...entry},i) => !value || week.final && !finalRanks.has(entry.submissionId) ? [] : [{
         ...entry, score:value.sum/1000, rank:week.final ? finalRanks.get(entry.submissionId) : i+1,
-        eligibleRank:eligibleRanks.get(entry.participantId), skipped:skipped.includes(entry.participantId),
       }]);
-      const matching = ranked.filter(row=>filter === "DRAFT" ? selectedSet.has(row.submissionId) :
-        ["PENDING","VERIFIED","NOT_FOLLOWING"].includes(String(filter)) ? statusById.get(row.participantId)===filter : true);
+      const matching = request.query.filter === "DRAFT" ? ranked.filter(row=>selectedSet.has(row.submissionId)) : ranked;
       const pages = Math.max(1,Math.ceil(matching.length/40));
       const page = Math.min(pages,Math.max(1,Math.trunc(Number(request.query.page)) || 1));
       const visible = matching.slice((page-1)*40,page*40);
-      const profiles = event?.instagramRequired ? await instagramParticipants(tx,scope(response),[...new Set(visible.map(row=>row.participantId))]) : [];
       const visibleIds = new Set([...visible.map(row=>row.submissionId),...selected]);
-      return { competitionId:scope(response),limit:week.limit, eligible:eligible.rows.length,pending,completed:entries.length-pending,
-        instagramRequired:Boolean(event?.instagramRequired),profiles,verified,page,pages,matching:matching.length,
-        counts:Object.fromEntries(["PENDING","VERIFIED","NOT_FOLLOWING"].map(status=>[status,statuses.filter(row=>row.instagramStatus===status).length])),
-        entries:visible, selectedRows,
+      return { competitionId:scope(response),limit:week.limit, eligible:rows.length,pending,completed:entries.length-pending,page,pages,matching:matching.length,
+        // Cached Admin builds still map this array during rollout. It contains no profile data.
+        entries:visible, selectedRows, profiles:[],
         recommended:recommended.map(({ submissionId }) => submissionId), version:publication?.version ?? 0,
-        selectable:(event?.instagramRequired ? eligible.recommended : recommended).filter(row=>visibleIds.has(row.submissionId)).map(({submissionId})=>submissionId),
+        selectable:(event?.revised ? candidates : recommended).filter(row=>visibleIds.has(row.submissionId)).map(({submissionId})=>submissionId),
         selected,
         published: published?.entries.map(({ submissionId }) => submissionId) ?? [],
         state:publication?.state ?? "REVIEW", publishedAt:published?.recordedAt,
         selectionIssue:publication?.state === "PUBLISHED" ? undefined : selectionIssue(publication?.entries ?? [],
-          event?.instagramRequired && !publication?.automatic ? eligible.recommended : recommended,week.limit),
-        canReopen:Boolean(event?.instagramRequired && demoActive && policy?.publish && publication?.state === "PUBLISHED" &&
+          event?.revised && !publication?.automatic ? candidates : recommended,week.limit),
+        canReopen:Boolean(event?.revised && demoActive && policy?.publish && publication?.state === "PUBLISHED" &&
           ["ACTIVE","PAUSED"].includes(event.status ?? "")),
         canSelect:demoActive && Boolean(policy?.publish) && publication?.state !== "PUBLISHED" && (!week.final || now() >= +(event?.finalShortlistSelectAt ?? week.publishAfter)),
         canPublish:demoActive && policy?.publish && !pending && now() >= Math.max(+week.closesAt,+week.publishAfter) };
@@ -712,21 +619,21 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
   router.post("/workflow/shortlist/:week/:action", json({ limit: "512kb", inflate: false }), async (request, response) => {
     const actor = staff(response);
     if (actor.role !== "ADMIN" || !(await active()) || !policy?.publish) return response.sendStatus(403);
-    const mutation = await db.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       await lock(tx);
       if (!(await active(tx))) contestError(403, "DEMO_ENDED");
       const { event, weeks, finalRound } = await schedule(tx,scored,scope(response));
       const week = request.params.week === "final" ? finalRound : weeks.find((item) => String(item.week) === request.params.week);
       if (!event || !week || owned && !["ACTIVE","PAUSED"].includes(event.status ?? "")) contestError(404,"NOT_FOUND");
       if (scored) {
-        if (!["select","approve","publish","reopen","skip","restore"].includes(request.params.action)) contestError(404,"NOT_FOUND");
+        if (!["select","approve","publish","reopen"].includes(request.params.action)) contestError(404,"NOT_FOUND");
         if (week.final && now() < +(event.finalShortlistSelectAt ?? week.publishAfter)) contestError(409, "SHORTLIST_NOT_READY");
         const published = request.params.action === "publish";
         const selecting = request.params.action === "select";
         const current = await shortlistState(tx,week.id);
         const expected = request.body?.version;
         if (request.params.action === "reopen") {
-          if (!event.instagramRequired || current?.state !== "PUBLISHED" || expected !== current.version) contestError(409,"RESULT_CHANGED");
+          if (!event.revised || current?.state !== "PUBLISHED" || expected !== current.version) contestError(409,"RESULT_CHANGED");
           await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by)
             VALUES(${week.id}::uuid,${current.version+1},'REVIEW','[]'::jsonb,${actor.email})`;
           return;
@@ -738,29 +645,9 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
             WHERE round_id=${week.id}::uuid AND version=${current.approvedVersion} AND state='APPROVED'`;
           if (Number.isInteger(expected) && expected === approval?.selectedVersion) return;
         }
-        const skipped = current?.skipped ?? [];
-        if (["skip","restore"].includes(request.params.action)) {
-          if (!event.instagramRequired || !current || current.state === "PUBLISHED" || expected !== current.version) contestError(409,"RESULT_CHANGED");
-          const participant = request.body?.participantId;
-          const removing = request.params.action === "skip";
-          if (typeof participant !== "string" || (removing ? !current.entries.some(row=>row.participantId===participant) : !skipped.includes(participant))) {
-            contestError(422,"INVALID_SHORTLIST");
-          }
-          if (removing && !(await instagramParticipants(tx,scope(response),[participant])).some(row=>row.instagramStatus==="PENDING")) {
-            contestError(409,"INSTAGRAM_REVIEW_CHANGED");
-          }
-          const nextSkipped = removing ? [...skipped,participant] : skipped.filter(id=>id!==participant);
-          const kept = removing ? current.entries.filter(row=>row.participantId!==participant) : current.entries;
-          const {eligible} = await shortlistCandidates(tx,week,event,scope(response),nextSkipped);
-          const replacement = removing ? eligible.recommended.find(row=>!kept.some(saved=>saved.participantId===row.participantId)) : undefined;
-          const draft = replacement ? [...kept,replacement] : kept;
-          await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by,automatic,skipped_participants)
-            VALUES(${week.id}::uuid,${current.version+1},'REVIEW',${JSON.stringify(draft)}::jsonb,${actor.email},false,${nextSkipped}::text[])`;
-          return { replacement:replacement?.submissionId };
-        }
-        const {entries,eligible,statusById} = await shortlistCandidates(tx,week,event,scope(response),skipped);
+        const { entries, recommended: candidates } = await shortlistCandidates(tx,week,event);
         const automatic = selecting ? request.body?.automatic === true : Boolean(current?.automatic);
-        const recommended = !event.instagramRequired || automatic ? eligible.recommended.slice(0,week.limit) : eligible.recommended;
+        const recommended = !event.revised || automatic ? candidates.slice(0,week.limit) : candidates;
         if (!Number.isInteger(expected) || expected !== (current?.version ?? 0) || current?.state === "PUBLISHED") {
           if (!selecting && Number.isInteger(expected) && expected > 0 && current?.state !== "PUBLISHED") {
             const [previous] = await tx.$queryRaw<{ entries: Candidate[] }[]>`
@@ -778,16 +665,13 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
           const issue = selectionIssue(saved,recommended,week.limit);
           if (issue) contestError(409,issue);
           if (recommended.length && !saved.length) contestError(409,"SHORTLIST_SELECTION_REQUIRED");
-          if (event.instagramRequired && saved.some(({participantId})=>statusById.get(participantId)!=="VERIFIED")) {
-            contestError(409,"SHORTLIST_VERIFICATION_REQUIRED");
-          }
-          if (event.instagramRequired && saved.length < Math.min(week.limit,eligible.recommended.length)) contestError(409,"SHORTLIST_INCOMPLETE");
-          if (event.instagramRequired && saved.length < week.limit && request.body?.confirmShortfall !== true) contestError(422,"SHORTLIST_SHORTFALL_CONFIRMATION");
+          if (event.revised && saved.length < Math.min(week.limit,candidates.length)) contestError(409,"SHORTLIST_INCOMPLETE");
+          if (event.revised && saved.length < week.limit && request.body?.confirmShortfall !== true) contestError(422,"SHORTLIST_SHORTFALL_CONFIRMATION");
         }
         const ids: unknown = selecting ? request.body?.entryIds : saved.map(({ submissionId }) => submissionId);
         if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.length > week.limit ||
             ids.some((id) => !recommended.some(({ submissionId }) => id === submissionId))) contestError(422,"INVALID_SHORTLIST");
-        if (event.instagramRequired && automatic && ids.length !== recommended.length) contestError(422,"INVALID_SHORTLIST");
+        if (event.revised && automatic && ids.length !== recommended.length) contestError(422,"INVALID_SHORTLIST");
         const picks = recommended.filter(({ submissionId }) => ids.includes(submissionId));
         const snapshot = JSON.stringify(picks);
         let version = (current?.version ?? 0)+1;
@@ -798,9 +682,9 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
             VALUES(${week.id}::uuid,${version},'APPROVED',${snapshot}::jsonb,${actor.email},${current?.version ?? 0})`;
           approvedVersion = version++;
         }
-        await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by,approved_version,automatic,skipped_participants)
+        await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by,approved_version,automatic)
           VALUES(${week.id}::uuid,${version},${published ? "PUBLISHED" : selecting ? "REVIEW" : "APPROVED"},
-          ${snapshot}::jsonb,${actor.email},${approvedVersion},${automatic},${skipped}::text[])`;
+          ${snapshot}::jsonb,${actor.email},${approvedVersion},${automatic})`;
         if (published && !scope(response)) await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
           SELECT version+1,'DRAFT','[]','',${actor.email} FROM public.final_result_versions ORDER BY version DESC LIMIT 1`;
         return;
@@ -816,7 +700,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       await tx.$executeRaw`INSERT INTO public.shortlist_publications(round_id,entries,published_by)
         VALUES(${week.id}::uuid,${JSON.stringify(entries)}::jsonb,${actor.email})`;
     });
-    response.json({ ok: true, ...mutation });
+    response.json({ ok: true });
   });
   router.post("/workflow/final", body, async (request, response) => {
     const actor = staff(response);
@@ -829,7 +713,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const current = await finalReview(tx,scope(response));
       if (action === "publish" && current?.state === "PUBLISHED" && version === current.version - 1) return;
       if ((current?.version ?? 0) !== version || current?.state === "PUBLISHED") contestError(409,"RESULT_CHANGED");
-      const final = await finalRanking(tx,scored,scope(response),true);
+      const final = await finalRanking(tx,scored,scope(response));
       const ranking = "awardRanking" in final ? final.awardRanking ?? [] : final.ranking;
       const slots = prizeSlots(final.event?.winnerCount ?? defaultWinnerCount,ranking.length,scored) ?? 0;
       if (!final.event || owned && !["ACTIVE","PAUSED"].includes(final.event.status ?? "") || !final.complete || final.pending || !slots || ranking.length < slots ||
@@ -839,7 +723,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       if (action === "approve" && current?.state !== "DRAFT" || action === "publish" &&
           (!policy?.publish || current?.state !== "APPROVED" || now() < +final.event.resultsAt || !owned && now() >= +final.event.endsAt)) contestError(409,"RESULT_NOT_READY");
       const winners = checkedSelection(action === "save" ? entryIds : current?.winners.map(({ submissionId }) => submissionId),
-        ranking, slots, note, Boolean(final.event.instagramRequired));
+        ranking, slots, note, Boolean(final.event.revised));
       const state = action === "save" ? "DRAFT" : action === "approve" ? "APPROVED" : "PUBLISHED";
       const competitionId = scope(response);
       if (competitionId) {

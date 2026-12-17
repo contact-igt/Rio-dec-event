@@ -1,7 +1,5 @@
 "use client";
 
-import { instagramStatusLabels } from "./instagram-verification";
-
 import { roundLabel } from "../lib/api";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
@@ -68,8 +66,7 @@ export function EntryDetail({ id }: { id: string }) {
           <div><dt>Participant</dt><dd>{person.name}</dd></div><div><dt>Registration ID</dt><dd>{person.publicId}</dd></div>
           <div><dt>Round and entry number</dt><dd>{roundLabel(entry.round)}, entry {entry.slot}</dd></div>
           <div><dt>Submitted (IST)</dt><dd>{dateTime(entry.submittedAt)}</dd></div>
-          {!judge && <><div><dt>Locality</dt><dd>{person.locality}</dd></div>
-          {person.instagramStatus && <div><dt>Instagram verification</dt><dd>{instagramStatusLabels[person.instagramStatus]}</dd></div>}</>}
+          {!judge && <div><dt>Locality</dt><dd>{person.locality}</dd></div>}
         </dl></section>
         {profile?.clientWorkflow ? <ClientEntryReview id={id} root={root} judge={judge} final={final} scored={profile.weeklyScoring} />
           : !historical && profile?.judging ? <JudgingScore id={id} judge={judge} />

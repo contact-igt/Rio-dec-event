@@ -9,9 +9,7 @@ export type Person = {
   _count: { submissions: number };
 };
 export type PersonDetail = Person & { relationName: string; address: string; consentAt: string; instagramConfirmedAt?: string | null;
-  photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null;
-  instagramProfileUrl?: string | null; instagramUsername?: string | null;
-  instagramStatus?: "PENDING" | "VERIFIED" | "NOT_FOLLOWING"; instagramReviewedAt?: string | null };
+  photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null };
 export type Entry = {
   publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number; exclusiveFinal?: boolean }; slot: number;
   submittedAt: string; score?: number | null; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];

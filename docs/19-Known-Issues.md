@@ -104,3 +104,7 @@ The shared registration limit remains 30 requests/minute and the existing direct
 ## 2026-12-14 — Instagram and safe competition deactivation
 
 The new hosted test needs approved Indian fixture numbers and permitted photos. The isolated fixture phone range is ineligible on the official profile. The earlier completed hosted event remains available. The official schedule remains inactive.
+
+### December 17 — Instagram profile release cutover
+
+Blocked on fresh Sydney RDS recovery evidence. The 11:55 IST point expired at 12:15 IST, and the EC2 role cannot read the live RDS backup timestamp. The existing production release continues to serve the active Season 2 competition.

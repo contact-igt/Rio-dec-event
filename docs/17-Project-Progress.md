@@ -271,3 +271,9 @@ Implemented — Awaiting Review. Registration now queues three authenticated upl
 ## 2026-12-14 — Instagram and safe competition deactivation
 
 Implemented — Awaiting Review. The registration form has a dedicated Instagram panel. Staff can confirm Deactivate Competition by exact name, then use Reactivate while its schedule permits. The Admin-only release and additive status constraint migration are staged. The hosted demo requires sanctioned fixture contacts.
+
+## December 17 — Season 2 Instagram profile removal
+
+Implemented — Awaiting Review. The live Season 2 change removes the participant URL and manual review from registration, Admin participant and entry views, exports, rankings, shortlists and winners. The official hospital follow link, icon, button and mandatory confirmation remain. Existing profile records and review history stay in PostgreSQL.
+
+Sources are `frontend/app/registration*.tsx`, `admin/components/client-workflow.tsx`, the participant and entry details, `backend/src/registration.ts`, `competition-entry.ts`, `admin-read.ts` and `client-workflow.ts`. See [[14-Testing-Plan]] and [[21-Development-Log]]. Tested on the local production and fixture builds. The deployed release is pending a fresh RDS restore point and cutover checks.

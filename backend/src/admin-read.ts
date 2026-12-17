@@ -20,7 +20,6 @@ const personSelect = {
   publicId: true, name: true, age: true, whatsapp: true, email: true, locality: true, createdAt: true,
   _count: { select: { submissions: { where: completed } } },
 } as const;
-const instagramOverview = {instagramProfileUrl:true,instagramUsername:true,instagramStatus:true,instagramReviewedAt:true} as const;
 
 function csvValue(value: string | null) {
   const text = value ?? "";
@@ -153,13 +152,12 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     if (!competitionId) return response.sendStatus(404);
     const rows = await db.participant.findMany({
       where:{competitionId},orderBy:{publicId:"asc"},take:10001,
-      select:{publicId:true,name:true,whatsapp:true,email:true,...instagramOverview,instagramConfirmedAt:true},
+      select:{publicId:true,name:true,whatsapp:true,email:true,instagramConfirmedAt:true},
     });
     if (rows.length > 10000) return response.status(413).json({code:"EXPORT_TOO_LARGE"});
-    const records = rows.map(person => [person.publicId,person.name,person.whatsapp,person.email,person.instagramUsername,
-      person.instagramProfileUrl,person.instagramStatus,person.instagramConfirmedAt?.toISOString() ?? null,
-      person.instagramReviewedAt?.toISOString() ?? null].map(csvValue).join(","));
-    const header = "Registration ID,Name,WhatsApp,Email,Instagram username,Instagram profile,Verification status,Self-confirmed at,Reviewed at";
+    const records = rows.map(person => [person.publicId,person.name,person.whatsapp,person.email,
+      person.instagramConfirmedAt?.toISOString() ?? null].map(csvValue).join(","));
+    const header = "Registration ID,Name,WhatsApp,Email,Self-confirmed at";
     return response.set("Cache-Control","private, no-store").type("text/csv").attachment("rio-participants.csv")
       .send("\uFEFF"+[header,...records].join("\r\n")+"\r\n");
   });
@@ -176,7 +174,6 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       select: {
         ...access.person, relationName: !access.judge, address: !access.judge, consentAt: !access.judge,
         instagramConfirmedAt: clientWorkflow && !access.judge, photoUsageConsent: clientWorkflow && !access.judge,
-        ...(clientWorkflow && !access.judge ? instagramOverview : {}),
         photoUsageRecordedAt: clientWorkflow && !access.judge,
         submissions: {
           where: access.submissions, orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
@@ -256,7 +253,7 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const entry = await db.submission.findFirst({
       where: { ...lookup, ...access.submissions },
       select: { ...entrySelect(Boolean(access.competitionId)), id: true, roundId: true, participant: { select: { ...access.person,
-        ...(clientWorkflow && !access.judge ? instagramOverview : {}), relationName: !access.judge, address: !access.judge, consentAt: !access.judge } } },
+        relationName: !access.judge, address: !access.judge, consentAt: !access.judge } } },
     });
     if (!entry || !entry.submittedAt) return missing(response);
     const { id: rowId, roundId, ...record } = entry;

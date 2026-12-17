@@ -265,3 +265,5 @@ User approved the application-level queue and guarded rollout. The new productio
 ## 2026-12-14 — Instagram and safe competition deactivation
 
 The user approved the dedicated Instagram panel, non-destructive deactivation, guarded rollout and a temporarily visible production test after safe deactivation is deployed. Activation requires approved test contacts and photos, a fresh recovery gate and a verified restoration procedure. Cleanup is excluded.
+
+December 17. Approved for implementation by the user through the attached Season 2 brief. Scope is removal of personal Instagram URL collection and dependent Admin and selection behavior, with production deployment authorized subject to the existing RDS and live-service gates. Implemented — Awaiting Review. No migration, grant, destructive action or competition configuration change is in scope.

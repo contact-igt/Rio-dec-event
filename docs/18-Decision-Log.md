@@ -362,3 +362,7 @@ The new request allows a brief public test event, with a mandatory non-destructi
 ## 2026-12-14 — Instagram and safe competition deactivation
 
 Keep Pause distinct from Deactivate. Paused events remain visible with entry closed. A deactivated event frees the public slot without archiving, deleting data, or changing its schedule. Reactivation reuses rounds and judge assignments. The lifecycle transaction uses the existing competition lock and waits for accepted uploads or rejects while reservations remain.
+
+### December 17 — Personal Instagram profile data
+
+Per the client change, the public form retains self-confirmation of following RIO Hospital. Personal profile URLs and past checks stay in the database for compatibility and are excluded from operational Admin displays and ranking, shortlist and award decisions. Legacy browser requests remain compatible during backend-first rollout. Historical shortlist and winner snapshots retain their original contents.

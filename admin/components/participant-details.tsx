@@ -7,7 +7,6 @@ import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { Modal, Pagination, Status } from "./ui";
 import { dateTime, entryReference, type Person, type ParticipantDetail } from "../lib/api";
 import { useWorkspaceProfile } from "./shell";
-import { instagramStatusLabels } from "./instagram-verification";
 
 export function ParticipantDetails({ person, onClose, root = "", entryHref }: { person: Pick<Person,"publicId"|"name">; onClose(): void; root?:string; entryHref?(id:string):string }) {
   const judge = useWorkspaceProfile()?.role === "JUDGE";
@@ -21,10 +20,6 @@ export function ParticipantDetails({ person, onClose, root = "", entryHref }: { 
         <div><dt>Locality</dt><dd>{data.locality}</dd></div>
         <div><dt>Full address</dt><dd style={{ whiteSpace: "pre-line" }}>{data.address || "Not provided"}</dd></div><div><dt>Registered (IST)</dt><dd>{dateTime(data.createdAt)}</dd></div>
         {data.instagramConfirmedAt !== undefined && <div><dt>Instagram follow</dt><dd>{data.instagramConfirmedAt ? `Confirmed · ${dateTime(data.instagramConfirmedAt)}` : "Not recorded"}</dd></div>}
-        {data.instagramStatus && <div><dt>Instagram verification</dt><dd>{instagramStatusLabels[data.instagramStatus]}
-          {data.instagramProfileUrl && /^https:\/\/www\.instagram\.com\/[a-z0-9_.]+\/$/.test(data.instagramProfileUrl)
-            ? <> · <a className="text-link" href={data.instagramProfileUrl} target="_blank" rel="noopener noreferrer">@{data.instagramUsername}</a></> : " · No profile link"}
-          {data.instagramReviewedAt && <> · {dateTime(data.instagramReviewedAt)}</>}</dd></div>}
         {data.photoUsageConsent !== undefined && <div><dt>Social media photo usage</dt><dd>{data.photoUsageConsent == null
           ? "Not recorded" : `${data.photoUsageConsent ? "Allowed" : "Declined"}${data.photoUsageRecordedAt ? ` · ${dateTime(data.photoUsageRecordedAt)}` : ""}`}</dd></div>}
         <div><dt>Consent (IST)</dt><dd><Status value="Granted" /> {dateTime(data.consentAt)}</dd></div>

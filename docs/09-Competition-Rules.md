@@ -52,3 +52,7 @@ The public eligible dates for this event are December 16–26, December 27–Jan
 ## 2026-12-14 - Final-round allowance and sponsor marquee
 
 Current event final-round allowance confirmed. Each participant whose general-round shortlist has been published may submit one successful entry with two photos during January 11–15 IST. Future competition policies remain configurable.
+
+### December 17 — Season 2 Instagram implementation
+
+The participant confirms following the official RIO Hospital Instagram account at registration. Participants are no longer asked to supply a personal Instagram profile URL under the client-approved change. Historical manual profile-review statuses do not affect score-ranked recommendations, shortlist publication or winner selection. All existing photo requirements, schedule, entry limits and eligibility rules remain in force.

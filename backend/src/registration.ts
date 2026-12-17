@@ -2,7 +2,6 @@ import express, { type ErrorRequestHandler, type RequestHandler } from "express"
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { hasManagedCompetition, lockCompetitionEntry, openCompetitionEntry, sameCompetitionRound } from "./competition-entry.js";
 import { competitionIdPattern } from "./competition-identity.js";
-import { normalizeInstagramProfile } from "./instagram-profile.js";
 
 export type Participants = Pick<PrismaClient["participant"], "create" | "findFirst">;
 type SyntheticFixtureCheck = (fields: {
@@ -27,8 +26,8 @@ const textFields = {
   locality: ["Locality", 120],
   address: ["Full address", 500],
 } as const;
+// Cached forms may send the retired Instagram URL. Accept the field without reading or storing it.
 const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl", "photoUsageConsent"]);
-const instagramProfileMessage = "Enter a valid Instagram profile link, such as https://www.instagram.com/username/.";
 
 export function normalizeWhatsApp(value: unknown) {
   if (typeof value !== "string" || value.length > 40) return null;
@@ -117,8 +116,6 @@ export function registrationRouter(
     if (input.accepted !== true) fields.accepted = "Accept the competition rules and consent to saving these details.";
     if (input.eligible !== true) fields.eligible = "Confirm you meet the women-only eligibility requirement.";
     if (privatePolicy?.clientWorkflow && input.instagramConfirmed !== true) fields.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
-    const instagram = normalizeInstagramProfile(input.instagramProfileUrl);
-    if (input.instagramProfileUrl !== undefined && (!privatePolicy?.clientWorkflow || !instagram)) fields.instagramProfileUrl = instagramProfileMessage;
     if (input.photoUsageConsent !== undefined && typeof input.photoUsageConsent !== "boolean") fields.photoUsageConsent = "Select a valid photo consent choice.";
 
     if (Object.keys(fields).length || !validAge || !whatsapp) {
@@ -146,7 +143,6 @@ export function registrationRouter(
         const args = {
           data: { ...details, email: email || null, consentAt: now, ...(privatePolicy?.clientWorkflow ? {
             instagramConfirmedAt: now, photoUsageConsent: input.photoUsageConsent === true, photoUsageRecordedAt: now,
-            ...(instagram ? { instagramProfileUrl: instagram.url, instagramUsername: instagram.username } : {}),
           } : {}) },
           select: { publicId: true as const },
         };
@@ -156,15 +152,9 @@ export function registrationRouter(
           if (competitionId && roundId) {
             const current = await openCompetitionEntry(tx,scoped.now());
             if (current?.final || !sameCompetitionRound(current,{ competitionId,id:roundId })) return;
-            if (current?.instagramRequired && !instagram) return "INSTAGRAM_REQUIRED" as const;
           } else if (scoped.official || await hasManagedCompetition(tx)) return;
           return tx.participant.create({ ...args,data:{ ...args.data,competitionId } });
         }) : await participants.create(args);
-        if (created === "INSTAGRAM_REQUIRED") {
-          response.status(422).json({ code:"INVALID_FIELDS", message:"Check your registration details.",
-            fields:{ instagramProfileUrl:instagramProfileMessage } });
-          return;
-        }
         if (!created) {
           response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
           return;
