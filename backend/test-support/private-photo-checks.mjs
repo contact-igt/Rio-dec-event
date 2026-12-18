@@ -48,12 +48,16 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
   let uploads = 0;
   let failVerification = false;
   let failRemoval = false;
+  let pendingMain;
+  let verificationFailed;
   const storage = {
     async put(key, photo) {
       if (failVerification && photo.kind === "VERIFICATION") {
         failVerification = false;
+        verificationFailed?.();
         throw new Error("Synthetic storage failure");
       }
+      if (photo.kind === "MAIN" && pendingMain) await pendingMain;
       uploads++;
       if (objects.has(key)) assert.equal(objects.get(key).sha256, photo.sha256);
       objects.set(key, photo);
@@ -86,7 +90,7 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
       allowParticipant: ({ whatsapp }) => ["+12025550100", "+12025550101"].includes(whatsapp),
     });
     const app = createPrivateRegistrationApp(prisma.participant, access, now,
-      privatePhotoRoutes(submissions, { ...access, roundId: id, origin, now }));
+      privatePhotoRoutes(submissions, { ...access, roundId: id, origin, now, personDetector: async () => "present" }));
     const server = app.listen(0, "127.0.0.1");
     servers.push(server);
     await once(server, "listening");
@@ -121,8 +125,9 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     await expectStatus(await submit(url, grant, form({ verification: null })), 400, "TWO_PHOTOS_REQUIRED");
     await expectStatus(await submit(url, grant, form({ main: image(jpeg, "image/png") })), 415, "PHOTO_TYPE_UNSUPPORTED");
     await expectStatus(await submit(url, grant, form({ main: image(png.subarray(0, 50), "image/png") })), 422, "PHOTO_INVALID");
+    await expectStatus(await submit(url, grant, form({ verification: image(png, "image/png") })), 422, "IDENTICAL_PHOTOS");
     await expectStatus(await submit(url, grant, form({
-      main: image(Buffer.alloc(5 * 1024 * 1024 + 1), "image/png"),
+      main: image(Buffer.alloc(10 * 1024 * 1024 + 1), "image/png"),
     })), 413, "PHOTO_TOO_LARGE");
     assert.equal(objects.size, 0);
 
@@ -130,13 +135,13 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     const initial = await expectStatus(await submit(url, grant, form(), requestId), 201);
     assert.equal((await expectStatus(await submit(url, grant, form(), requestId), 200)).publicId, initial.publicId);
     assert.equal(uploads, 2);
-    await expectStatus(await submit(url, grant, form({ main: image(jpeg, "image/jpeg") }), requestId), 409, "UPLOAD_KEY_CONFLICT");
-    await expectStatus(await submit(url, grant), 409, "DUPLICATE_KOLAM");
+    await expectStatus(await submit(url, grant, form({ main: image(jpeg, "image/jpeg") }), requestId), 422, "IDENTICAL_PHOTOS");
     const racing = await Promise.all([
       submit(url, grant, form({ main: image(pngB, "image/png") })),
       submit(url, grant, form({ main: image(pngC, "image/png") })),
     ]);
-    assert.deepEqual(racing.map(({ status }) => status).sort(), [201, 409]);
+    assert.equal(racing.filter(({ status }) => status === 201).length, 1);
+    assert.equal(racing.filter(({ status }) => status === 409 || status === 429).length, 1);
     assert.equal(objects.size, 4);
     const rows = await admin.query(`SELECT s.status, s.slot, i.kind, i.object_key, i.content_type, i.size_bytes
       FROM public.submissions s JOIN public.submission_images i ON i.submission_id=s.id ORDER BY s.slot, i.kind`);
@@ -152,8 +157,24 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     const second = await requestGrant(url, secondRef);
     const retry = randomUUID();
     failVerification = true;
-    await expectStatus(await submit(url, second, form(), retry), 503, "UPLOAD_UNAVAILABLE");
+    const main = Promise.withResolvers();
+    const failed = Promise.withResolvers();
+    pendingMain = main.promise;
+    verificationFailed = failed.resolve;
+    let finished = false;
+    const interrupted = submit(url, second, form(), retry).finally(() => { finished = true; });
+    try {
+      await Promise.race([failed.promise, interrupted.then(() => assert.fail("Both object writes must settle before returning"))]);
+      assert.equal(finished, false);
+    } finally {
+      main.resolve();
+      pendingMain = undefined;
+      verificationFailed = undefined;
+    }
+    await expectStatus(await interrupted, 503, "UPLOAD_UNAVAILABLE");
     assert.equal(objects.size, 5);
+    current += 2 * 60_000 + 1;
+    await expectStatus(await submit(url, second, form({ main: image(pngC, "image/png") }), retry), 409, "UPLOAD_KEY_CONFLICT");
     await expectStatus(await submit(url, second, form(), retry), 201);
     assert.equal(objects.size, 6);
     failVerification = true;

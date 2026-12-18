@@ -143,3 +143,137 @@ The replacement admin verifier is staged on EC2 with root ownership and mode 060
 ## 2026-12-05 — Short entries, judges and independent scoring
 
 **Implemented — Awaiting Review locally.** Registration and gallery show short entry references with legacy paths preserved. The existing admin app supports separate judge login, judge management, protected assigned-round reads, draft and finalized scoring, audit history, provisional/final averages and the highest final entry per participant/week. The scoring database role stays separate. The standalone fixture profile still works. Tests and builds passed. Trusted EC2 HTTPS and renewal passed. Hosted API readiness remains pending the Vercel origins, migrations, dedicated roles and controlled live acceptance described in [[15-Deployment-Plan]].
+
+
+## 2026-12-07 -- Judge password controls and ten-point scores
+
+**Implemented — Awaiting Review.** Create Judge and Reset Password now have independent masked-by-default visibility controls. Judge entry, criteria, individual totals and averages render out of 10. Verified all valid increments round-trip to existing integer points. Admin lint, typecheck, build and five tests passed. All 36 backend tests and desktop/mobile browser checks passed. A manual admin frontend deployment remains pending.
+
+
+## 2026-12-07 -- Raw ten-point weighted scoring
+
+**Blocked pending storage approval.** The requested one-decimal raw criterion marks yield valid totals that the existing integer score and revision columns cannot store exactly. Documented a precision-preserving migration and a separate proposed tie-breaking policy. Existing scoring remains in use.
+
+
+## 2026-12-07 -- Exact weighted scoring implemented locally
+
+**Implemented — Awaiting Review.** The local precision migration and coordinated admin API and frontend are active. All criteria are out of 10 with their approved weights. Local migration verification confirmed seven participants and unchanged submission and scoring counts. Historical scoring preservation and decimal behavior passed disposable PostgreSQL tests. Hosted deployment and tie-breaking remain pending.
+
+
+## 2026-12-07 -- Participant ordering and administrator handover preparation
+
+**Implemented — Awaiting Review.** Applicable participant tables show Registration ID before Participant Name. The optional Rio Hospital administrator verifier can be tested alongside the previous account. The official verifier requires the operator's approved email and masked password entry. Weighted scoring and judge password controls remain in use. Local verification passed and hosted rollout is held.
+
+
+## 2026-12-07 -- Weekly results and participant updates
+
+**Implemented — Awaiting Review locally.** Weekly rankings, reviewed winner approval and publication, website-only confirmations and updates, and proof-gated certificates are implemented. The owner-supplied Rio Hospital verifier was verified for expected metadata and protection. Hosted cutover is blocked on existing SSH access, a fresh recovery point and migration review. No official publication or public registration was enabled.
+
+
+## 2026-12-07 — Final local pre-deployment refinement
+
+**Implemented — Awaiting Review.** The provisional three-prize rules, exact criterion tie comparison, winner-only branded certificates, administrator downloads and onsite notices are implemented locally. Existing services and data were preserved. Production remains gated on authorized SSH, recovery and verified backend cutover, followed by the branch push and Vercel verification.
+
+## 2026-12-11 — Client handover corrections
+
+Implemented — Awaiting Review. The Admin workspace now offers a browsing-only competition selector, week-filtered participant counts, lifecycle actions and scoped recovery requests. The landing page retains approved event branding; registration clears stale lookup and credential state across competition and round changes. Sponsor images are content-validated and the hosted candidate uses the existing private S3 bucket, storing the key with sponsor metadata. Existing logos retain their inline fallback. The Sydney candidate built successfully and the synthetic S3 write, readback and scoped deletion passed. The guarded cutover used the 17:17 IST recovery point and masked migration credentials. Preserve the official registration lock and all existing data.
+
+The Sydney demo cutover passed. Port 4000 stayed ready, the authenticated demo readiness probe passed, and anonymous port 4001 traffic received 401. The isolated demo remains distinct from official operations.
+
+## 2026-12-12 — Official handover corrections
+
+Implemented — Awaiting Review. The Admin competition list now shows separated cards, schedule-aware actions and exact completion blockers. Non-empty weeks require a published shortlist and qualifying entries require final publication. Empty weeks no longer block completion. Named removal supports paused or ended competitions and prevents removal of a running active competition. The official mode is independent of the demo deadline and uses separate database roles and private storage keys. A no-active official page shows the approved English and Tamil event names, keeps registration closed, and omits test assets.
+
+Sydney has verified the official profile with registration closed and all three pre-existing official rounds intact. Both Vercel checks and exact demo cleanup follow the backend verification.
+
+## 2026-12-12 — Admin weekly records and compact schedules
+
+Implemented — Awaiting Review. Competition Records has scoped Participants, Submissions, Rankings, Shortlists and published Winners views. Configured weeks, row counts, search and pagination stay within the selected competition and week. Existing authorized participant details and entry details are reused. Historical entry links preserve the records tab and week. The dashboard and schedule show compact counts and IST windows. Official registration remains closed.
+
+## 2026-12-12 — Public hero and closed registration form
+
+Implemented — Awaiting Review. The public landing page keeps the English hero title and now shows the full registration form outside an authorized window. Closed attempts are blocked before the entry workflow. Official registration remains closed.
+
+## 2026-12-12 — Official contact and draft saves
+
+Implemented — Awaiting Review. The public page uses +91 76390 75222 from one contact setting. An expired or invalid Admin session now shows a new-tab sign-in action and retains the unsaved draft. Scoped gateway limits now allow larger valid draft settings.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+Implemented — Awaiting Review. Public landing page only. The Sponsors section rotates any non-empty configured list and reveals names and optional websites on interaction. Prizes use published configuration, and the duplicate registration WhatsApp button is removed.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Implemented — Awaiting Review. The Rankings confirmation now publishes a valid persisted selection in one explicit action. Changed scores, recommendations and shortlist limits prompt review without replacing old publications. Rankings actions and the confirmation dialog have separate controls.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Implemented — Awaiting Review. Mobile-only recovery shares one public form and shows all eligible official requests in the Admin queue. Judges retains round assignments, Rankings hides unavailable controls, sponsor cards rotate without generated copies, and prize and winner information is clearly labelled.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Implemented — Awaiting Review. The Admin Winners workspace shows published certificate cards with scoped winner contact actions and a saved-state indicator in Combined Ranking. Schedule groups the current IST dates and metrics, and Dashboard weekly cards stretch together on desktop and stack on smaller screens.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+The public registration form stacks fields and uploads through 780 px and retains its desktop grid. The form, recovery controls and public rules now carry English-first Tamil translations. Registration, publication, infrastructure and competition state were outside the scope. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Implemented - Awaiting Review. Shared bilingual presentation now stacks labels and actions, with a compact Terms dialog and separate photo instructions, controls and filenames. The public form, recovery, receipt and participant certificate actions retain their existing behavior.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Implemented - Awaiting Review. Registration guidance, consent, returning-code help, important feedback and all Terms remain bilingual. Routine controls use English. Desktop upload cards share aligned label, instruction, picker and status rows. Narrower screens retain stacked cards.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Implemented - Awaiting Review. The five public judging criteria and 10-point explanation are bilingual. Existing icons and weights are preserved. English-only routine controls and the responsive photo layout were verified against edb4acc.
+
+## 2026-12-12 - Compact public registration form
+
+Implemented - Awaiting Review. Removed the repeated photo requirement from the registration heading, moved the shared file limits to the upload section and tightened registration spacing. Essential bilingual copy and required fields remain available, and code recovery stays collapsed by default.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Implemented - Awaiting Review. The local public landing page has the bilingual title, Tamil Nadu eligibility, daily participation instructions, 2026 event calendar, revised bilingual rules and four equally weighted public criteria. Four supplied sponsor groups are visible by default while active competition sponsor settings take priority. Release remains local pending compatible Phase 2 enforcement, judging and publication. The official sharing creative and revised prize list are pending.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Implemented — Awaiting Review. Phase 2 adds an opt-in workflow with one daily IST entry, a distinct eligible-only final round, four equal-weight criteria, explicit final shortlist and winner publication, and verified winners-only certificates. Admin and Judge views distinguish general and final activity. Existing workflows retain their limits, scoring and history. The local checkpoint includes Phase 1 through its parent commit. No hosted changes. Backend: 51 passed on disposable PostgreSQL 17. The direct adapter accepted a 10,055,767-byte JPEG and a 10,278,393-byte PNG in one entry and rejected a photo over 10 MiB.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+Implemented — Awaiting Review locally. Production rollout is Blocked. The Admin preset supplies the confirmed IST submission windows, 10 places per shortlist and three final prizes. It leaves the final allowance pending and prevents activation. The public calendar shows the last eligible date for midnight cutoffs. The hosted candidate retains 5 MiB per photo at the adapter and photo API. No official draft or active competition was created. Existing hosted branch remains 8b9f43d.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+Implemented — Awaiting Review. The RIO 2026 Admin preset uses one successful entry per shortlisted participant for the entire final, January 11 at 00:00 IST through January 16 at 00:00 IST exclusive. General rounds keep the daily IST allowance. Returning participants see bilingual eligibility and completion messages, and upload controls appear only while a verified finalist can submit. The default sponsor carousel now moves even at desktop widths. The 5 MiB per-photo limit and existing production infrastructure are retained.
+
+## 2026-12-14 — Participant Updates and certificate compatibility
+Status: Implemented — Awaiting Review. The owned participant-results final-shortlist query now passes the registration ID as PostgreSQL text. Certificates embed subset TrueType font programs. Scoped PostgreSQL regression passed for revised and historical results. Backend TypeScript and build, registration/Admin lint, TypeScript and builds, and Poppler/MuPDF English and Tamil render checks passed. Production activation is recovery-gated. The isolated lifecycle demo remains running.
+
+## 2026-12-14 — Season 2 official product prizes and social thumbnail
+Implemented — Awaiting Review. The landing page shows the three approved bilingual prizes before launch. The RIO Admin preset prefills the same visible prize rows; managed values and visibility take precedence after activation. The public JPEG preserves the supplied creative on a 1200 × 630 canvas and is referenced by Open Graph and Twitter. No changes to saved competitions, past awards or registration eligibility.
+
+## 2026-12-14 — Associate Partners heading
+
+Implemented — Awaiting Review. The public sponsor heading now reads Associate Partners. The sponsor cards and carousel are unchanged.
+
+## 2026-12-14 — Production performance and controlled demo
+
+Implemented — Awaiting Review. Public landing assets use a smaller display logo and responsive versions of the hero, About and upload examples. Staff previews are generated by the existing authorized S3 reader and retained only in a bounded server-memory cache. Review enlargement still opens the original. The gallery fetches review rows only for entries on the current page. Production rollout is staged and recovery-gated. The completed local and existing hosted test competitions remain available.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+Implemented — Awaiting Review. Registration now queues three authenticated uploads before parsing and keeps the existing two active slots. The frontend retries server-confirmed temporary upload congestion once with the same idempotency key. The staged adapter rollout is recovery-gated. The production test event is blocked on fail-safe public unpublishing and sanctioned Indian fixture numbers.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+Implemented — Awaiting Review. The registration form has a dedicated Instagram panel. Staff can confirm Deactivate Competition by exact name, then use Reactivate while its schedule permits. The Admin-only release and additive status constraint migration are staged. The hosted demo requires sanctioned fixture contacts.
+
+## December 17 — Season 2 Instagram profile removal
+
+Implemented — Awaiting Review. The live Season 2 change removes the participant URL and manual review from registration, Admin participant and entry views, exports, rankings, shortlists and winners. The official hospital follow link, icon, button and mandatory confirmation remain. Existing profile records and review history stay in PostgreSQL.
+
+Sources are `frontend/app/registration*.tsx`, `admin/components/client-workflow.tsx`, the participant and entry details, `backend/src/registration.ts`, `competition-entry.ts`, `admin-read.ts` and `client-workflow.ts`. See [[14-Testing-Plan]] and [[21-Development-Log]]. Tested on the local production and fixture builds. The deployed release is pending a fresh RDS restore point and cutover checks.

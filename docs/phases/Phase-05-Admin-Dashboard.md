@@ -44,3 +44,42 @@ The meeting requested creation of multiple judge accounts by authorized administ
 ## 2026-12-05 — Role-based admin and judge workflow
 
 The same admin application contains Judge Management, separate judge login, assigned-round Members and Gallery, review progress and Scoring. The server restricts pages and APIs by role, filters assigned rounds and omits participant contacts from judge reads. Admins manage accounts and rosters and see individual criteria, comments and averages. Judges edit only their own drafts and finalize independently. The standalone fixture mode remains available. RDS migration, hosted permissions and live cutover are pending their approval.
+
+
+## 2026-12-07 -- Ten-point judge scoring and password visibility
+
+Create Judge and Reset Password each start with both password fields masked. Use the eye button beside each field to reveal or hide only that field. Judge criteria, totals, submission details, and weekly averages use the ten-point scale. The admin frontend continues to use the existing integer-point API. Deploy the admin frontend only to apply the change.
+
+
+## 2026-12-07 -- Weighted judge reviews implemented locally
+
+Judge each criterion from 0 to 10 in 0.1 increments. The form shows the weights and the weighted score. Drafts may have missing marks and finalization requires all five values. Existing finalized scores remain locked and historical totals retain the same value. The local admin and judge services use the weighted-tenths-v1 backend. Hosted deployment requires the coordinated database, backend and frontend runbook.
+
+
+## 2026-12-07 -- Participant tables and administrator handover
+
+Participant tables begin with Registration ID and Participant Name. The Rio Hospital candidate can sign in alongside the existing administrator once the operator supplies approved credentials through the local protected prompt. Use the consolidated deployment runbook for separately approved hosted verification and replacement.
+
+## 2026-12-12 — Official contact and draft saves
+
+If a draft save returns HTTP 401, sign in from the new-tab link and retry in the original tab. Its fields are preserved. Without an active competition, a workflow lookup may return HTTP 404 while drafts remain independently manageable.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Open the Rankings tab, choose the week and save the entries via Shortlist. Confirm & Publish verifies the stored selections and records approval and publication. If the API reports a changed limit, score or recommendation, review the refreshed rankings before confirming again.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Dashboard recovery lists official requests across competitions. For ambiguous historical matches, verify identity and select the matching registration before confirming your password. The Judges page retains round assignments and omits the duplicate score table. Winner publication can include names individually when consent is verified.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Open Final Winners for the selected competition to view Published Winner Certificates. Copy Number and WhatsApp use the winner’s registered phone. View Details opens the existing competition-scoped participant record. A stale certificate link is blocked if the publication changes.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Phase 2 impact from frontend inspection. competition-drafts.ts, client-workflow.ts workflowSchedule and round-schedule.ts manage configured windows. competition-entry.ts and client-workflow.ts must distinguish a fresh final submission from a published general-round shortlist reference. judging.ts scoreInput/rubric, weekly-scoring.ts and client-workflow.ts finalRanking and entry scoring are the current score paths. Keep historical score scale intact. client-workflow.ts shortlist and final endpoints own current publication, with legacy compatibility in event-results.ts. participant-results.ts and winner-certificate.ts consume publication entitlements. Update the staff views in admin/components/client-workflow.tsx, admin/lib/judging-scale.ts and the competitions page as part of Phase 2.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Implemented — Awaiting Review. Revised drafts configure general rounds, an exclusive final, judging and publication timestamps, final allowance, shortlist and prize counts. Admin can separately review and publish the final shortlist before assigning final prizes. Judges use the competition-specific rubric. Historical score and certificate access is preserved.

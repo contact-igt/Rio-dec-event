@@ -1,9 +1,10 @@
 "use client";
 
+import { roundLabel } from "../lib/api";
 import { ImageOff, Maximize2 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
-import { AdminError, adminRequest, type ImageKind, type Round } from "../lib/api";
+import { AdminError, adminAsset,adminRequest, type ImageKind, type Round } from "../lib/api";
 import { EmptyState, Modal } from "./ui";
 
 export function useAdminData<T>(path: string | null) {
@@ -33,7 +34,7 @@ export function DataState({ error, retry }: { error?: number; retry(): void }) {
   if (!error) return <p className="panel inset muted" role="status">Loading competition data…</p>;
   return <div className="panel">
     <EmptyState title={error === 404 ? "Record not found" : "Could not load competition data"}>
-      Verify the isolated admin service is available and try again.
+      Try again in a moment.
     </EmptyState>
     <div className="inset"><button type="button" className="button button--secondary" onClick={retry}>Try again</button></div>
   </div>;
@@ -45,18 +46,20 @@ export function RoundTabs({ rounds, value, onChange, includeAll = false }: {
   return <div className="round-tabs" aria-label="Filter by round" role="group">
     {includeAll && <button type="button" className="button button--secondary" aria-pressed={!value} onClick={() => onChange(undefined)}>All weeks</button>}
     {rounds.map((round) => <button key={round.number} type="button" className="button button--secondary"
-      aria-pressed={round.number === value} onClick={() => onChange(round.number)}>Week {round.number}</button>)}
+      aria-pressed={round.number === value} onClick={() => onChange(round.number)}>{roundLabel(round)}</button>)}
   </div>;
 }
 
-export function PrivatePhoto({ id, kind, available = true, enlarge = false }: {
-  id: string; kind: ImageKind; available?: boolean; enlarge?: boolean;
+export function PrivatePhoto({ id, kind, available = true, enlarge = false, root = "" }: {
+  id: string; kind: ImageKind; available?: boolean; enlarge?: boolean; root?:string;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
-  const label = kind === "MAIN" ? "Kolam photo" : "Participant verification photo";
-  const src = `/api/admin/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`;
+  const [loadedSource, setLoadedSource] = useState("");
+  const label = kind === "MAIN" ? "Kolam Photo" : "Person with Kolam";
+  const original = adminAsset(`${root}/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
+  const src = original + "&variant=preview";
   function retry() { setFailed(false); setAttempt((value) => value + 1); }
   function onError() {
     if (attempt === 0) retry();
@@ -64,14 +67,17 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false }: {
   }
   if (!available || failed) return <div className="photo-unavailable"><ImageOff size={21} aria-hidden />
     <span>{label} unavailable</span>{available && <button type="button" className="text-button" onClick={retry}>Retry photo</button>}</div>;
+  const image = <Image key={src} src={src} alt={label} fill unoptimized referrerPolicy="no-referrer"
+    onLoad={() => setLoadedSource(src)} onError={onError} />;
+  const loading = loadedSource !== src && <span className="photo-loading" role="status">Loading {label.toLowerCase()}…</span>;
   return <>
     {enlarge
       ? <button type="button" className="photo-button" onClick={() => setOpen(true)} aria-label={`Enlarge ${label}`}>
-        <Image key={src} src={src} alt={label} fill unoptimized referrerPolicy="no-referrer" onError={onError} />
+        {image}{loading}
         <span><Maximize2 size={17} aria-hidden /></span></button>
-      : <div className="entry-photo"><Image key={src} src={src} alt={label} fill unoptimized referrerPolicy="no-referrer" onError={onError} /></div>}
+      : <div className="entry-photo">{image}{loading}</div>}
     {open && <Modal title={label} onClose={() => setOpen(false)} className="image-modal">
-      <Image src={src} className="image-full" alt={label} width={1200} height={900} unoptimized referrerPolicy="no-referrer"
+      <Image src={original} className="image-full" alt={label} width={1200} height={900} unoptimized referrerPolicy="no-referrer"
         loading="eager" onError={() => { setOpen(false); if (attempt < 2) retry(); else setFailed(true); }} />
     </Modal>}
   </>;

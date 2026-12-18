@@ -1,12 +1,17 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
-import { PrismaClient } from "./generated/prisma/client.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
+import { maximumPhotoBytes, standardPhotoBytes } from "./photo-upload-limits.js";
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
 import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
+import { participantResults } from "./participant-results.js";
+import { privateReturningCodes } from "./returning-code-recovery.js";
+import { demoAccessDeadline } from "./demo-schedule.js";
+import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -16,7 +21,7 @@ const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 function approvedSyntheticParticipant(fixtures: ReadonlySet<string>, details: DemoParticipant) {
   return fixtures.has(details.whatsapp) && details.name === "RIO Synthetic Participant" &&
-    details.relationName === "RIO Synthetic Relation" && details.age === 30 &&
+    (details.relationName === "" || details.relationName === "RIO Synthetic Relation") && details.age === 30 &&
     details.locality === "RIO Test Locality" && details.address === "RIO Test Address" &&
     (details.email === null || details.email === "" || details.email === "rio-test@example.com");
 }
@@ -24,7 +29,6 @@ function approvedSyntheticParticipant(fixtures: ReadonlySet<string>, details: De
 function approvedFlexibleDemoParticipant(details: DemoParticipant, indianMobiles: boolean) {
   return normalizePrivateDemoMobile(details.whatsapp, indianMobiles) !== null &&
     details.name.trim().length > 0 &&
-    details.relationName.trim().length > 0 &&
     Number.isInteger(details.age) && details.age >= 18 && details.age <= 60 &&
     details.locality.trim().length > 0 &&
     details.address.trim().length > 0;
@@ -49,13 +53,16 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   }
   const dynamicRounds = environment.RIO_PRIVATE_DEMO_DYNAMIC_ROUNDS === "true";
   const demoRoundIds = environment.RIO_PRIVATE_DEMO_ROUND_IDS?.split(",") ?? [];
-  if (dynamicRounds && (new Set(demoRoundIds).size !== 3 || demoRoundIds.length !== 3 ||
+  if (dynamicRounds && environment.RIO_RDS_STAGE!=="official" && ((environment.RIO_CLIENT_WORKFLOW === "true" ? demoRoundIds.length < 1 || demoRoundIds.length > 9999 : demoRoundIds.length !== 3)
+      || new Set(demoRoundIds).size !== demoRoundIds.length ||
       !demoRoundIds.every((id) => privatePhotoUuid.test(id)))) throw new Error("Invalid private round allowlist");
   const manualLifecycle = environment.RIO_PRIVATE_DEMO_MANUAL_LIFECYCLE === "true";
   const indianMobiles = environment.RIO_PRIVATE_DEMO_INDIAN_MOBILES === "true";
   if (indianMobiles && !manualLifecycle) throw new Error("Indian mobiles require the isolated manual members demo");
+  const official = officialCompetitionProfile(environment);
   const deadline = environment.RIO_PRIVATE_REGISTRATION_EXPIRES_AT;
-  const expiresAt = manualLifecycle ? Infinity : deadline && utcTimestamp.test(deadline) ? Date.parse(deadline) : NaN;
+  const demoDeadline = isolatedDemoDeadline(environment);
+  const expiresAt = manualLifecycle ? demoDeadline ?? Infinity : deadline && utcTimestamp.test(deadline) ? Date.parse(deadline) : NaN;
   if ((manualLifecycle && (deadline || !dynamicRounds)) || (!manualLifecycle &&
       (!Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
        new Date(expiresAt).toISOString().replace(".000Z", "Z") !== deadline))) {
@@ -82,10 +89,15 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   if (flexibleSynthetic && !uploads) {
     throw new Error("Flexible demo mode requires private photo uploads");
   }
-  if (dynamicRounds && (!uploads || !flexibleSynthetic)) throw new Error("Dynamic rounds require the fictional photo workflow");
+  if (dynamicRounds && (!uploads || !official && !flexibleSynthetic)) throw new Error("Dynamic rounds require the fictional photo workflow");
   const demo = environment.RIO_RDS_STAGE === "client-demo";
   if (demo && (!uploads || !manualLifecycle || !indianMobiles)) throw new Error("Invalid hosted members demo profile");
-  const database = sydneyRdsDatabase(environment, demo ? "rio_demo_photo_writer" : uploads ? "rio_private_photo_test" : "rio_private_registration_test");
+  if (official && (!uploads || !manualLifecycle || !indianMobiles || flexibleSynthetic || demoRoundIds.length ||
+      environment.RIO_PRIVATE_REGISTRATION_FIXTURES_FILE || environment.RIO_CLIENT_WORKFLOW!=="true" ||
+      environment.RIO_WEEKLY_SCORING!=="true" || environment.RIO_REUSABLE_COMPETITION_ENABLED!=="true")) {
+    throw new Error("Invalid official photo workflow");
+  }
+  const database = sydneyRdsDatabase(environment, official ? "rio_official_photo_writer" : demo ? "rio_demo_photo_writer" : uploads ? "rio_private_photo_test" : "rio_private_registration_test");
 
   const token = readRdsFile(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE).replace(/\r?\n$/, "");
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) {
@@ -93,7 +105,7 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   }
   const fixturesPath = environment.RIO_PRIVATE_REGISTRATION_FIXTURES_FILE;
   let fixtures = new Set<string>();
-  if (!flexibleSynthetic || fixturesPath?.trim()) {
+  if (!official && (!flexibleSynthetic || fixturesPath?.trim())) {
     const numbers = readRdsFile(fixturesPath)
       .replace(/\r?\n$/, "").split(/\r?\n/);
     fixtures = new Set(numbers);
@@ -101,23 +113,30 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
       throw new Error("Invalid private registration fixtures");
     }
   }
-  return { host, port, database, token, fixtures, expiresAt, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles };
+  return { host, port, database, token, fixtures, expiresAt, demoDeadline, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles, official };
 }
 
 export function createPrivateRegistrationApp(
   participants: Participants,
-  { token, fixtures, expiresAt, flexibleSynthetic = false, indianMobiles = false }: {
-    token: string; fixtures: ReadonlySet<string>; expiresAt: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
+  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false, readDeadline, competitionDb, official = false }: {
+    token: string; fixtures: ReadonlySet<string>; expiresAt: number; demoDeadline?: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
+    clientWorkflow?: boolean;
+    official?: boolean;
+    readDeadline?: () => Promise<number>;
+    competitionDb?: PrismaClient;
   },
   now = Date.now,
   uploads?: Router,
+  results?: Router,
+  recovery?: Router,
+  registrationOpen?: () => Promise<unknown>,
 ) {
   const app = express();
   app.disable("x-powered-by");
   app.disable("etag");
   const expected = Buffer.from(`Bearer ${token}`);
-  const requireActiveWindow: RequestHandler = (_request, response, next) => {
-    if (now() >= expiresAt) {
+  const requireActiveWindow: RequestHandler = async (_request, response, next) => {
+    if (now() >= (readDeadline ? await readDeadline() : expiresAt)) {
       response.set("WWW-Authenticate", "Bearer").status(401).json({ code: "UNAUTHORIZED" });
       return;
     }
@@ -134,60 +153,130 @@ export function createPrivateRegistrationApp(
     next();
   };
   app.use("/api/registrations", authenticate, requireActiveWindow, registrationRouter(operatorOrigin, participants, {
-    requireActiveWindow,
-    allowFixture: (details) => allowDemoParticipant(fixtures, flexibleSynthetic, indianMobiles, details),
+    requireActiveWindow: async (request, response, next) => {
+      if (clientWorkflow && registrationOpen) {
+        try { await registrationOpen(); } catch { response.status(409).json({ code: "ROUND_CLOSED" }); return; }
+      }
+      await requireActiveWindow(request, response, next);
+    }, clientWorkflow, ...(competitionDb ? { scopedRegistration:{ db:competitionDb,now,official,
+      deadline:async (db) => demoDeadline!==undefined && !await hasManagedCompetition(db) ? demoAccessDeadline(db,demoDeadline) : expiresAt } } : {}),
+    allowFixture: (details) => allowDemoParticipant(fixtures, official || flexibleSynthetic, indianMobiles, details),
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
+  if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
+  if (recovery) app.use("/api/returning-codes", authenticate, requireActiveWindow, recovery);
+  if (competitionDb) app.get("/api/competition-entry", authenticate, requireActiveWindow, async (_request,response) => {
+    const current = await openCompetitionEntry(competitionDb,now());
+    return response.json(current ? { competitionId:current.competitionId,roundId:current.id,week:current.number,closesAtMs:current.closesAtMs, ...(current.revised ? { revised:true,final:current.final,finalEntryPolicy:current.finalEntryPolicy } : {}) } : null);
+  });
+  if (official && competitionDb) app.get("/api/official-profile",authenticate,async (_request,response) => {
+    await openCompetitionEntry(competitionDb,now());
+    response.json({ official:true });
+  });
+  if (demoDeadline !== undefined) {
+    app.get("/api/client-demo", authenticate, ...(readDeadline ? [] : [requireActiveWindow]), async (_request, response) => {
+      response.json({ expiresAt: readDeadline ? await readDeadline() : demoDeadline, ...(clientWorkflow ? { clientWorkflow: true } : {}),
+        ...(readDeadline ? { dynamicSchedule: true } : {}) });
+    });
+  }
   return app;
 }
 
 export function privateCompetitionRound(
   prisma: PrismaClient, demoRoundIds: string[], serviceFor: (roundId: string) => ReturnType<typeof createPrivatePhotoSubmissions>,
   clock = Date.now,
+  scheduled = false,
+  clientWorkflow = false,
 ) {
   return async () => {
     const now = new Date(clock()).toISOString();
-    const rounds = await prisma.$queryRaw<{ id: string; number: number }[]>`
-      SELECT id, number FROM public.rounds
-      WHERE status = 'OPEN' AND opens_at <= ${now}::timestamptz AND closes_at > ${now}::timestamptz
+    const workflow = clientWorkflow ? Prisma.sql`AND EXISTS (SELECT FROM public.competition_workflow_rounds c
+      JOIN public.competition_workflow w ON w.id WHERE c.round_id=rounds.id AND w.starts_at<=${now}::timestamptz AND w.ends_at>${now}::timestamptz)` : Prisma.empty;
+    const rounds = await prisma.$queryRaw<{ id: string; number: number; deadline_ms: bigint }[]>`
+      SELECT id, number, floor(extract(epoch FROM closes_at)*1000)::bigint AS deadline_ms FROM public.rounds
+      WHERE (status = 'OPEN' OR (${scheduled} AND status = 'PLANNED'))
+        AND opens_at <= ${now}::timestamptz AND closes_at > ${now}::timestamptz
+        ${workflow}
       LIMIT 2
     `;
-    if (rounds.length !== 1 || !demoRoundIds.includes(rounds[0].id) || rounds[0].number < 1 || rounds[0].number > 3) {
+    if (rounds.length !== 1 || !demoRoundIds.includes(rounds[0].id) || rounds[0].number < 1 || rounds[0].number > 9999) {
       throw new PrivatePhotoError(409, "ROUND_CLOSED");
     }
-    return { ...rounds[0], service: serviceFor(rounds[0].id) };
+    const { id, number, deadline_ms } = rounds[0];
+    const closesAtMs = Number(deadline_ms);
+    if (!Number.isSafeInteger(closesAtMs) || closesAtMs <= clock()) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    return { id, number, closesAtMs, service: serviceFor(id) };
   };
 }
 
 function start() {
   const config = resolvePrivateRegistrationConfiguration();
+  const clientWorkflow = process.env.RIO_CLIENT_WORKFLOW === "true";
+  const reusable = process.env.RIO_REUSABLE_COMPETITION_ENABLED === "true";
+  if (clientWorkflow && (config.demoDeadline === undefined && !config.official || !config.dynamicRounds || !config.uploads)) {
+    throw new Error("Client workflow requires the isolated scheduled demo");
+  }
+  if (reusable && !clientWorkflow) throw new Error("Reusable competition entry requires the isolated client demo");
   const prisma = new PrismaClient({
     adapter: new PrismaPg({ ...config.database, options: "-c search_path=public -c timezone=UTC",
       connectionTimeoutMillis: 2000, query_timeout: 2000, max: 2 }),
   });
+  const fallbackDeadline = config.demoDeadline;
+  const readDeadline = clientWorkflow && fallbackDeadline !== undefined
+    ? async () => reusable && await hasManagedCompetition(prisma) ? fallbackDeadline : demoAccessDeadline(prisma,fallbackDeadline) : undefined;
   const storage = config.uploads && createPrivatePhotoStorage(config.uploads.bucketOwner, undefined, config.uploads.storage);
-  const serviceFor = (roundId: string) => createPrivatePhotoSubmissions({
+  const serviceFor = (roundId: string, competitionId?: string, policy?: { revised: boolean; final: boolean; finalEntryPolicy: "DAILY" | "ONCE" }) => createPrivatePhotoSubmissions({
     prisma,
     storage: storage!,
     roundId,
-    allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.flexibleSynthetic, config.indianMobiles, details),
+    scheduled: config.demoDeadline !== undefined || config.official,
+    official: config.official,photoPrefix:config.uploads?.storage.prefix,
+    comparePhotos: true,
+    clientWorkflow,
+    demoFallbackDeadline: clientWorkflow && !competitionId ? config.demoDeadline : undefined,
+    competitionId,
+    ...policy,
+    allowParticipant: (details) => allowDemoParticipant(config.fixtures, config.official || config.flexibleSynthetic, config.indianMobiles, details),
   });
   const submissions = config.uploads?.roundId ? serviceFor(config.uploads.roundId) : undefined;
-  const demoWeeks = { gte: 1, lte: 3 };
-  const openRound = config.dynamicRounds ? privateCompetitionRound(prisma, config.demoRoundIds, serviceFor) : undefined;
+  const demoWeeks = { gte: 1, lte: clientWorkflow ? 9999 : 3 };
+  const resolveRound = privateCompetitionRound(prisma, config.demoRoundIds, serviceFor, Date.now, config.demoDeadline !== undefined, clientWorkflow);
+  const openRound = config.dynamicRounds ? async () => {
+    const round = reusable && (config.official || await hasManagedCompetition(prisma)) ? await openCompetitionEntry(prisma,Date.now()) : await resolveRound();
+    if (!round) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    const deadline = readDeadline ? await readDeadline() : config.expiresAt;
+    if (Date.now() >= deadline) throw new PrivatePhotoError(409, "ROUND_CLOSED");
+    return { ...round, closesAtMs: Math.min(round.closesAtMs, deadline),
+      service:"competitionId" in round ? serviceFor(round.id,round.competitionId,round) : round.service };
+  } : undefined;
   const routes = config.uploads && privatePhotoRoutes(submissions, {
-    token: config.token, roundId: config.uploads.roundId, expiresAt: config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
+    token: config.token, roundId: config.uploads.roundId, expiresAt: readDeadline ? Infinity : config.expiresAt, origin: operatorOrigin, now: Date.now, openRound,
     indianMobiles: config.indianMobiles,
+    privateMemberLookup: config.official || config.demoDeadline !== undefined,
+    profileDb: clientWorkflow ? prisma : undefined,
+    maximumFileBytes: (config.official || config.demoDeadline !== undefined) && process.env.RIO_LARGE_PHOTO_GATEWAY_READY !== "true"
+      ? standardPhotoBytes : maximumPhotoBytes,
   });
-  const app = createPrivateRegistrationApp(prisma.participant, config, Date.now, routes);
+  const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
+    ? participantResults(prisma, config.indianMobiles, undefined, !config.official, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true",reusable,config.official) : undefined;
+  const recovery = (config.official || config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true") ? privateReturningCodes(prisma,reusable,config.official) : undefined;
+  const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline,
+    competitionDb:reusable ? prisma : undefined }, Date.now, routes, results, recovery, openRound);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });
   let sweep: Promise<void> | undefined;
   const cleanup = config.uploads && setInterval(() => {
-    if (sweep || Date.now() >= config.expiresAt) return;
+    if (sweep || (config.demoDeadline === undefined && Date.now() >= config.expiresAt)) return;
     const reconcile = async () => {
       if (submissions) return submissions.reconcileExpired();
+      if (reusable) {
+        const rounds = await prisma.round.findMany({ where:{ submissions:{ some:{ status:"RESERVED",reservationExpiresAt:{ lte:new Date() } } } },
+          select:{ id:true,competitionId:true } });
+        let failures = 0;
+        for (const round of rounds) failures += await serviceFor(round.id,round.competitionId ?? undefined).reconcileExpired();
+        return failures;
+      }
       const rounds = await prisma.round.findMany({ where: { id: { in: config.demoRoundIds }, number: demoWeeks }, select: { id: true } });
       let failed = 0;
       for (const round of rounds) failed += await serviceFor(round.id).reconcileExpired();

@@ -15,6 +15,7 @@ import { createPrivateRegistrationApp, resolvePrivateRegistrationConfiguration }
 import { exercisePrivatePhotoUploads } from "../test-support/private-photo-checks.mjs";
 import { exerciseAdminReads } from "../test-support/admin-read-checks.mjs";
 import { exerciseJudging } from "../test-support/judging-checks.mjs";
+import { exerciseClientWorkflow } from "../test-support/client-workflow-checks.mjs";
 
 const token = randomBytes(32).toString("base64url");
 const fixture = {
@@ -60,7 +61,7 @@ test("private registration authenticates before parsing and rejects non-fixture 
   assert.equal((await register(base, "{malformed")).status, 400);
   assert.equal((await register(base, { ...fixture, address: "x".repeat(9000) })).status, 413);
   assert.equal((await register(base, fixture, { "content-type": "text/plain" })).status, 415);
-  for (const field of Object.keys(fixture)) {
+  for (const field of Object.keys(fixture).filter(field => field !== "relation")) {
     const response = await register(base, { ...fixture, [field]: undefined });
     assert.equal(response.status, 422);
     assert.ok((await response.json()).fields[field]);
@@ -226,6 +227,8 @@ test("private registration succeeds and deduplicates with only the required Post
   await t.test("isolated admin reads actual completed registration and photo data with a read-only role",
     (adminTest) => exerciseAdminReads(adminTest, admin, target, publicId));
   await t.test("separate judges score assigned entries with a restricted PostgreSQL role", (judgeTest) => exerciseJudging(judgeTest, admin, target));
+  await t.test("client workflow publishes three weekly shortlists and a separate final with one prize per participant",
+    (workflowTest) => exerciseClientWorkflow(workflowTest, admin, target));
   await t.test("concurrent registrations allocate distinct IDs across RIO999", async (sequenceTest) => {
     await admin.query("SELECT setval('public.participant_registration_id_seq', 998)");
     const writer = new PrismaClient({ adapter: new PrismaPg({ ...target, user: role, max: 2 }) });

@@ -309,3 +309,16 @@ test("RDS exposes health and readiness only, even when registration flags are se
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("official profiles pin distinct database roles and reject any demo deadline or database", () => {
+  const official = { ...environment,RIO_RDS_STAGE:"official",RIO_RDS_REGION:"ap-southeast-2",RIO_RDS_DATABASE:"rio_kolam",
+    RIO_ADMIN_DB_MODE:"sydney-live",RIO_ADMIN_DB_PASSWORD_FILE:environment.RIO_RDS_RUNTIME_PASSWORD_FILE };
+  const admin = resolveAdminDatabase(official);
+  assert.equal(admin.user,"rio_official_admin_reader");
+  assert.equal(admin.database,"rio_kolam");
+  assert.equal(admin.ssl.rejectUnauthorized,true);
+  assert.throws(() => sydneyRdsDatabase(official,"rio_demo_photo_writer"));
+  assert.throws(() => sydneyRdsDatabase(environment,"rio_official_admin_reader"));
+  assert.throws(() => resolveAdminDatabase({ ...official,RIO_PASSWORDLESS_DEMO_UNTIL:"2026-12-11T16:30:00Z" }));
+  assert.throws(() => resolveAdminDatabase({ ...official,RIO_RDS_DATABASE:"rio_kolam_client_demo" }));
+});

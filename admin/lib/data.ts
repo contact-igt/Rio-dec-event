@@ -1,4 +1,5 @@
-export const competition = "Margazhi Kolam Competition 2026";
+export const competition = "Mangaiyarum Margaliyum";
+export const hospital = "RIO Hospital for Women and Children";
 
 export const imageCredits = [
   { src: "/images/margazhi-kolam.webp", alt: "Intricate Margazhi Kolam on the ground", title: "Margazhikolam", author: "Durgha B", source: "https://commons.wikimedia.org/wiki/File:Margazhikolam.jpg", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/" },

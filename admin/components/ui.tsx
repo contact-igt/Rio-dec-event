@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { imageCredits } from "../lib/data";
 
 export function Brand({ size = "normal" }: { size?: "normal" | "large" }) {
-  return <Image className={`brand-img brand-img--${size}`} src="/images/rio-hospital-logo.png" alt="RIO Children's Hospital" width={195} height={113} priority={size === "large"} />;
+  return <Image className={`brand-img brand-img--${size}`} src="/images/rio-hospital-logo.png" alt="RIO Hospital for Women and Children" width={195} height={113} priority={size === "large"} />;
 }
 
 export function PageHeading({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { Brand, PhotoCredits } from "./ui";
-import { competition, imageCredits } from "../lib/data";
+import { competition } from "../lib/data";
 import { AdminError, adminRequest } from "../lib/api";
 
 const subscribeToHydration = () => () => {};
@@ -70,6 +70,9 @@ export function StaffLogin({ judge = false }: { judge?: boolean }) {
         <PhotoCredits />
       </div>
     </section>
-    <div className="login-photo"><Image src={imageCredits[1].src} alt={imageCredits[1].alt} fill sizes="(max-width: 840px) 0vw, 45vw" priority /></div>
+    <div className="login-photo">
+      <Image src="/images/margazhi-courtyard.webp" alt="Illustrative Margazhi Kolam in a traditional courtyard"
+        fill sizes="(max-width: 840px) 0vw, 45vw" priority />
+    </div>
   </main>;
 }

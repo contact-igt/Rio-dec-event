@@ -1,7 +1,9 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
+import { hasManagedCompetition, lockCompetitionEntry, openCompetitionEntry, sameCompetitionRound } from "./competition-entry.js";
+import { competitionIdPattern } from "./competition-identity.js";
 
-export type Participants = Pick<PrismaClient["participant"], "create" | "findUnique">;
+export type Participants = Pick<PrismaClient["participant"], "create" | "findFirst">;
 type SyntheticFixtureCheck = (fields: {
   name: string;
   relationName: string;
@@ -14,6 +16,8 @@ type SyntheticFixtureCheck = (fields: {
 type PrivateRegistrationPolicy = {
   requireActiveWindow: RequestHandler;
   allowFixture: SyntheticFixtureCheck;
+  clientWorkflow?: boolean;
+  scopedRegistration?: { db: PrismaClient; official?: boolean; now: () => number; deadline(db:Prisma.TransactionClient): Promise<number> };
 };
 
 const textFields = {
@@ -22,7 +26,8 @@ const textFields = {
   locality: ["Locality", 120],
   address: ["Full address", 500],
 } as const;
-const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible"]);
+// Cached forms may send the retired Instagram URL. Accept the field without reading or storing it.
+const requestFields = new Set([...Object.keys(textFields), "age", "whatsapp", "email", "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl", "photoUsageConsent"]);
 
 export function normalizeWhatsApp(value: unknown) {
   if (typeof value !== "string" || value.length > 40) return null;
@@ -91,7 +96,11 @@ export function registrationRouter(
     }
 
     const name = requiredText("fullName");
-    const relationName = requiredText("relation");
+    // The retained historical column is NOT NULL. Older clients may still send a value.
+    const relationName = typeof input.relation === "string" ? input.relation.trim().normalize("NFC") : "";
+    if ((input.relation != null && typeof input.relation !== "string") || relationName.length > 120 || relationName.includes("\0")) {
+      fields.relation = "Enter a valid father's or husband's name or leave it blank (up to 120 characters).";
+    }
     const locality = requiredText("locality");
     const address = requiredText("address");
     const age = input.age;
@@ -106,6 +115,8 @@ export function registrationRouter(
     }
     if (input.accepted !== true) fields.accepted = "Accept the competition rules and consent to saving these details.";
     if (input.eligible !== true) fields.eligible = "Confirm you meet the women-only eligibility requirement.";
+    if (privatePolicy?.clientWorkflow && input.instagramConfirmed !== true) fields.instagramConfirmed = "Confirm that you follow RIO Hospital on Instagram.";
+    if (input.photoUsageConsent !== undefined && typeof input.photoUsageConsent !== "boolean") fields.photoUsageConsent = "Select a valid photo consent choice.";
 
     if (Object.keys(fields).length || !validAge || !whatsapp) {
       response.status(422).json({ code: "INVALID_FIELDS", message: "Check your registration details.", fields });
@@ -119,16 +130,41 @@ export function registrationRouter(
     }
 
     if (participants) {
+      const scoped = privatePolicy?.scopedRegistration;
+      const competitionId = request.get("X-RIO-Competition");
+      const roundId = request.get("X-RIO-Round");
+      if (scoped && (competitionId !== undefined || roundId !== undefined) &&
+          (!competitionIdPattern.test(competitionId ?? "") || !competitionIdPattern.test(roundId ?? ""))) {
+        response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
+        return;
+      }
       try {
-        const { publicId } = await participants.create({
-          data: { ...details, email: email || null, consentAt: new Date() },
-          select: { publicId: true },
-        });
-        response.status(201).json({ publicId });
+        const now = new Date(scoped?.now() ?? Date.now());
+        const args = {
+          data: { ...details, email: email || null, consentAt: now, ...(privatePolicy?.clientWorkflow ? {
+            instagramConfirmedAt: now, photoUsageConsent: input.photoUsageConsent === true, photoUsageRecordedAt: now,
+          } : {}) },
+          select: { publicId: true as const },
+        };
+        const created = scoped ? await scoped.db.$transaction(async (tx) => {
+          await lockCompetitionEntry(tx);
+          if (scoped.now() >= await scoped.deadline(tx)) return;
+          if (competitionId && roundId) {
+            const current = await openCompetitionEntry(tx,scoped.now());
+            if (current?.final || !sameCompetitionRound(current,{ competitionId,id:roundId })) return;
+          } else if (scoped.official || await hasManagedCompetition(tx)) return;
+          return tx.participant.create({ ...args,data:{ ...args.data,competitionId } });
+        }) : await participants.create(args);
+        if (!created) {
+          response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
+          return;
+        }
+        response.status(201).json({ publicId:created.publicId });
         return;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-          const duplicate = await participants.findUnique({ where: { whatsapp }, select: { id: true } }).catch(() => null);
+          const duplicate = await participants.findFirst({ where: { whatsapp, ...(scoped ? { competitionId:competitionId ?? null } : {}) },
+            select: { id: true } }).catch(() => null);
           if (duplicate) {
             response.status(409).json({
               code: "ALREADY_REGISTERED",

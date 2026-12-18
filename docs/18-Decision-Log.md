@@ -238,3 +238,131 @@ Use a PostgreSQL bigint sequence and keep UUID primary keys. Allocate existing r
 ## 2026-12-05 — Independent score and short entry references
 
 Use existing participant, round and slot uniqueness for short entry references while preserving existing idempotency and storage identifiers. Maintain one separate judging database connection. Reuse the existing admin authentication service and give judges distinct password accounts and sessions. Require the roster to be fixed after the first saved review. An entry can show a provisional average from finalized scores and becomes final only after all required judges finalize. Highlight each highest final entry while keeping tied entries visible for later review.
+
+
+## 2026-12-07 -- Preserve the judging storage scale
+
+Present and accept scores out of 10 in tenths. The admin frontend converts at the existing API boundary. Historical 63 points appear as 6.3/10 and an entered 0.1 is stored as one point. Keep integer storage, revisions, server-side limits and exact ranking comparisons to preserve order and ties. No score backfill or database migration is required.
+
+
+## 2026-12-07 -- Review decision needed for weighted totals
+
+The previously approved ten-point display retained whole-number storage. The new raw ten-point criteria with percentage weights need finer precision. Proposed exact numeric totals in existing storage units and versioned raw marks in JSONB. Preserve historical rows and tie order. Client tie-breaking approval is separate from the schema decision.
+
+
+## 2026-12-07 -- Approved precision migration
+
+The user approved numeric totals in the current storage units, plus a coordinated backend and admin update. The API uses an explicit weighted-tenths-v1 contract. Integer products preserve each score and exact sums rank finalist entries sharing the same required roster. Equal entries stay flagged, and the proposed between-participant tie rules remain pending separate approval.
+
+
+## 2026-12-07 -- Verify the named administrator before replacement
+
+Use the existing scrypt and session model with a distinct optional verification account and display name. Keep the original verifier active during testing. Reserve both administrator email addresses from judge creation and require separate replacement approval.
+
+
+## 2026-12-07 -- Exact weekly rankings and protected participant notices
+
+Rank only fully judged entries by exact weighted sum. Keep equal-best entries for review and resolve no ties automatically. A versioned, explicitly approved snapshot is the sole public results source. Public fields are limited to week, place and registration ID pending approval of identified content. Winner count, repeat-winner treatment, publication and certificate eligibility remain configurable. Participant notifications are on-site only, and PDF retrieval uses the existing signed returning proof.
+
+
+## 2026-12-07 — Provisional demo winner and certificate rules
+
+The user approved the five-criterion tie order for the provisional demo and a manual recorded decision if still tied. Repeat weekly winners are allowed. The certificate uses the existing logo, winner name and stable ID derived from publication week, place and registration ID. Downloads are generated on demand. The demo labels and placeholders remain pending final artwork approval.
+
+## 2026-12-11 — Client handover boundaries
+
+Keep Mangaiyarum Margaliyum as the fixed public brand. Internal competition names belong in the Admin workspace. The selected Admin browsing context never activates a public competition. Pause retains the public competition and stops entries; completion requires published results where applicable. Deletion requires the exact name and hides the competition without removing its records. Permanent cleanup is a separate approved exact-ID operation. Store newly uploaded sponsor images privately in S3 and serve visible assets through the existing gateway. Keep the demo disclosure until the separately verified official profile is in service.
+
+## 2026-12-12 — Official profile and cleanup separation
+
+Admin publication safeguards apply to ended competitions with real entries. An operator can instead use named soft deletion of an ended or paused competition. The official app uses dedicated roles and the configured active schedule. An authenticated gateway profile distinguishes official mode from the expired demo. The operator approved the exact two managed demo IDs and the three exact legacy round IDs in the verified inventory, with the official database, Admin accounts and Judge account excluded.
+
+## 2026-12-12 — Historical browsing and publication records
+
+Use the existing authenticated history API and private photo routes. Historical rankings reuse the existing finalized ordering. The shortlist view reads stored publication candidates and scores. The winner view reads the latest published prize positions and the score from the shortlist snapshot available when those prizes were published. If older data lacks a publication score or original rank, leave it unspecified. Historical score and publication routes are read-only, while the existing active workflows and authorized returning-code recovery are preserved.
+
+## 2026-12-12 — Public hero and closed registration form
+
+Separate form visibility from submission authorization. Use the existing public schedule refresh to reopen the workflow after activation. Keep server-side window enforcement, returning-code recovery, participant results and certificate access independent.
+
+## 2026-12-12 — Official contact and draft saves
+
+Treat draft HTTP 401 as a session failure before validation or persistence. Use the normal Admin login and preserve form inputs during retry. Keep unchanged authentication expiry, database roles and registration state.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+The approved sponsor carousel moves for all non-empty sponsor lists. It repeats display elements only, pauses during interaction and shows a static wrapping list for reduced motion. The prize grid uses visible prize settings and actual prize positions. Missing details and unconfigured gift hampers are omitted.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Keep the shortlist approval audit version. Record approval and publication in one transaction when an authorized Admin confirms a valid saved selection. Keep exact scoring, unique participants, limit, round scope and version checks. The final winner save, approval and publication remain separate actions.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Preserve global public recovery responses and rate limits. Prefer the matching active registration. If historical matches are ambiguous, the existing request anchors the queue item and an administrator selects a verified registration before resetting one code. Keep the consent to publish a winner name in the existing publication snapshot. Older awards without recorded consent display registration IDs.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Extend the existing Admin-only history awards response with an opt-in phone and locality projection. Use the publication snapshot for the score and bind certificate links to that version. Reuse the scoped participant detail view. Keep address and email in the existing on-demand details response. Public results are unaffected.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+Confirmed client feedback authorizes bilingual public registration and rules, the approved religious-design and Instagram prize eligibility wording, and a single-column mobile registration form. The existing consent meanings, mandatory Instagram confirmation and optional promotional checkbox are retained.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Use one English-first bilingual text layout. Keep the approved legal and consent meanings, the existing Tamil font and all rules. Use a compact close icon with a bilingual accessible name. Apply bilingual text to the existing update and certificate actions without translating unrelated sections.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Keep bilingual content where it supports participant understanding. Use English for routine actions, transient loading states and technical file labels. Retain bilingual approved rules, consents and Instagram prize eligibility wording.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Use the supplied Tamil wording for the public judging criteria and display each existing weight once. Keep compact cards with full-width descriptions on narrow screens.
+
+## 2026-12-12 - Compact public registration form
+
+List upload formats and the 5 MB limit once by the photo cards and associate it with both file controls. Keep the English and Tamil instructions, consent and validation where they affect participant decisions.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Use the client-approved December 16, 2026 through January 16, 2027 event presentation, with winners announced January 17. Separate three general rounds from the exclusive final round. Each general round can shortlist ten unique eligible participants and overlaps across rounds are allowed. The final uses new entries and selects ten finalists before three prize winners. The landing calendar uses event-scoped fallback dates and the existing API supplies configured general rounds, competition period and availability. Do not infer an official opening or closing hour.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Use a server-side Asia/Kolkata date key per participant and competition. Reserve the key atomically with the entry and release it on failed upload. Final eligibility is derived from published general-round shortlists. The same participant qualifies once across rounds. The final allowance is configurable as daily or once for the entire round pending client choice. The four-criterion rubric is versioned as equal-tenths-v2. Scores are stored in the existing hundred-point format, with previous five-criterion scores untouched. Final shortlist selection, shortlist publication and winner publication have distinct gates. Corrections retain prior snapshots until explicit republication.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+The user confirmed midnight IST, inclusive at opening and exclusive at closing. General rounds run from December 16 to December 27, December 27 to January 3, and January 3 to January 10. The exclusive final runs from January 11 to January 16. The public page shows the last eligible day of each. General shortlist releases are permitted from the closing day. The preset uses January 16 for final judging and shortlist selection/publication, and January 17 for the winner announcement. Editable publication gates default to midnight on the confirmed days and still require explicit Admin action. The final-entry allowance must be confirmed before activation. Preserve the verified 5 MiB production ceiling until the full hosted path and capacity pass verification.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+The client confirmed one final-round entry per shortlisted participant for January 11–15. Set ONCE in the current event preset. Future competitions retain the configurable final policy. Keep default sponsors moving under normal motion preferences, even when four cards fit. Visual repeats carry no accessible actions. Competition-specific sponsors retain priority.
+
+## 2026-12-14 — Participant Updates and PDF hotfix
+The approved hotfix preserves participant authentication, competition ownership, existing publication snapshots and certificate identifiers. Cast only the revised final shortlist membership query parameter and subset the existing certificate fonts. No migrations, grants or official competition changes are required.
+
+## 2026-12-14 — Approved prize and sharing assets
+The client supplied the product artwork and approved Refrigerator (பிரிட்ஜ்), 32-inch LED TV (32″ LED டிவி) and Silk Saree (பட்டுச் சேலை). Use the existing prize settings for the current preset. Preserve the supplied Coming Soon wording in the sharing image and review it before opening registration.
+
+## 2026-12-14 — Associate Partners heading
+
+The client approved Associate Partners as the exact public sponsor heading.
+
+## 2026-12-14 — Production performance and controlled demo
+
+Authorized targeted performance changes, bounded isolated load tests and guarded rollout. The official workflow uses the same active competition for public browsing and guest entry. It has no separate authenticated audience for a test competition. Do not activate a hosted test event under this profile or change the official schedule. Use the retained completed event for authorized review. Cleanup requires separate approval.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+The new request allows a brief public test event, with a mandatory non-destructive way to remove it from the official feed if interrupted. Pause closes entry but still displays the event. Completion requires the end and pending publications to be resolved; archive requires completion. Preserve the prior event and retain the official closed presentation. Keep the global registration rate guard and per-IP Nginx limits; absorb short bursts before multipart parsing.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+Keep Pause distinct from Deactivate. Paused events remain visible with entry closed. A deactivated event frees the public slot without archiving, deleting data, or changing its schedule. Reactivation reuses rounds and judge assignments. The lifecycle transaction uses the existing competition lock and waits for accepted uploads or rejects while reservations remain.
+
+### December 17 — Personal Instagram profile data
+
+Per the client change, the public form retains self-confirmation of following RIO Hospital. Personal profile URLs and past checks stay in the database for compatibility and are excluded from operational Admin displays and ranking, shortlist and award decisions. Legacy browser requests remain compatible during backend-first rollout. Historical shortlist and winner snapshots retain their original contents.

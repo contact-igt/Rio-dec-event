@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { competition, images, navigation } from "./content";
 
-export function Header() {
+export function Header({ publicOnly = false }: { publicOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
 
@@ -22,14 +22,14 @@ export function Header() {
   return (
     <header className="site-header">
       <div className="shell header-inner">
-        <a href="#top" className="header-logo" aria-label="RIO Children's Hospital, competition home">
-          <Image unoptimized src={images.logo} alt={competition.organizer} width={2891} height={1669} />
+        <a href={publicOnly ? "#top" : "/#top"} rel="noreferrer" className="header-logo" aria-label={`${competition.organizer}, competition home`}>
+          <Image unoptimized src={images.displayLogo} alt={competition.organizer} width={2891} height={1669} />
         </a>
         <nav id="main-navigation" aria-label="Competition" className={open ? "navigation is-open" : "navigation"}>
-          {navigation.map(([label, href]) => <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>)}
+          {navigation.map(([label, href]) => <a key={href} href={publicOnly && href === "#winners" ? "/registration#winners" : href} rel="noreferrer" onClick={() => setOpen(false)}>{label}</a>)}
         </nav>
         <div className="header-actions">
-          <a className="button header-cta" href="#registration" onClick={() => setOpen(false)}>Register Now</a>
+          <a className="button header-cta registration-cta" href={publicOnly ? "/registration#registration" : "#registration"} rel="noreferrer" onClick={() => setOpen(false)}>Register Now</a>
           <button type="button" className="menu-toggle" ref={toggle} aria-controls="main-navigation" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? "Close" : "Menu"}
           </button>

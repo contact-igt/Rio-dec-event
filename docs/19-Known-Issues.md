@@ -60,3 +60,51 @@ The EC2 role is denied security-group inspection and the external ACME HTTP endp
 ## 2026-12-05 — Hosted application cutover after trusted TLS
 
 Ingress and certificate renewal now pass. App paths intentionally return 404 at the gateway during preparation. Remaining requirements are the two exact Vercel production origins, the authorized RDS migration window and credentialed DBA session, least-privilege hosted PostgreSQL roles, and a working dedicated hosted admin S3 reader role. Cloud writes and manual Vercel deployment remain pending.
+
+
+## 2026-12-07 -- Event rollout blocked on authorized EC2 access
+
+SSH to the existing instance timed out. A fresh RDS recovery point, read-only database counts and separately authorized migration credential entry are still required before the backend rollout. Both Vercel projects track the feature branch, so the verified commit remains unpushed until the backend is compatible. Final certificate design and localized text, public winner names/photos and client competition settings are still pending.
+
+## 2026-12-11 — Handover limits
+
+The current hosted website is demo-only and retains the existing deadline. The final official dates, production profile and public launch are pending separate approval. The original participant-specific one-chance report was not reproduced on live data. The traced UI did restore the prior returning code automatically; the new code clears it and refreshes the context. Existing and newly normalized sponsor assets coexist until an Admin replaces an older logo. A permanent test-data purge remains pending exact-ID approval.
+
+## 2026-12-12 — Official activation remains a client decision
+
+The isolated demo gate expired as scheduled. The official profile must verify the empty public snapshot and private service readiness before Vercel release. Preserve the three existing official legacy round rows without exposing them as the active schedule. The operator creates and activates the actual competition when dates and details are approved.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+The supplied assets cover four sponsor groups. The final 1200 x 630 share creative and revised prize list were absent. The custom domain returned HTTP 404 on December 14. Local canonical and Open Graph URL use the verified Vercel origin. Image tags and public asset verification are pending the official creative. The proposed January 23 prize event is unapproved.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Hosted capacity and readiness are pending approval and verification. Confirm final entry allowance and exact IST times before configuring the official event. The sharing thumbnail and revised prize list remain pending. The custom domain previously returned 404 and was not retested or changed during this local phase. Use the existing Vercel address.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+Sydney SSH at 13.239.85.156:22 timed out twice before authentication, including a strict known-host attempt with the existing owner key. Verify existing instance reachability and restore access from the authorized current IP. The RDS recovery point and protected-write baseline, hosted 10 MiB capacity and live staff sign-in were unavailable for verification. Pending client work remains the final prize list, official sharing thumbnail and final submission allowance. Custom-domain work is assigned separately. Cleanup, official activation and staff training remain separate.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+The final submission allowance is resolved. The official competition remains inactive, and the prize list and sharing thumbnail remain pending. Production judging, entry and publication mutations are restricted to isolated fixtures.
+
+## 2026-12-14 — Participant Updates and certificate fixes
+PostgreSQL could not infer the registration ID type inside jsonb_build_object (42P18), causing the revised Participant Updates endpoint to return 503. Poppler omitted certificate title and participant name because the embedded font program was WOFF. Both fixes passed local verification. Pending the guarded production rollout, the live release may still exhibit these issues.
+
+## 2026-12-14 — Production performance and controlled demo
+
+Actual Sydney upload capacity is unverified. The isolated PostgreSQL/model/disk test hit upload backpressure at five simultaneous users. Production uses direct HTTPS uploads to Sydney, and the 5 MiB limit remains. EC2 cannot describe the RDS instance or recovery point under its existing role. The official profile cannot simultaneously open a private test competition for guest submissions and keep the event out of the public competition feed.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+The shared registration limit remains 30 requests/minute and the existing direct-upload Nginx rule remains 6 requests/minute per source IP with burst 6. Sydney registration capacity and CPU credit balance are still unverified. An incomplete official-profile event cannot be hidden by Pause or ordinary archival. The existing US fixture phone range is rejected by the official Indian-number validation. No official demo activation was attempted.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+The new hosted test needs approved Indian fixture numbers and permitted photos. The isolated fixture phone range is ineligible on the official profile. The earlier completed hosted event remains available. The official schedule remains inactive.
+
+### December 17 — Instagram profile release cutover
+
+Blocked on fresh Sydney RDS recovery evidence. The 11:55 IST point expired at 12:15 IST, and the EC2 role cannot read the live RDS backup timestamp. The existing production release continues to serve the active Season 2 competition.

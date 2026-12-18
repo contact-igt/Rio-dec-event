@@ -141,3 +141,129 @@ The user authorized the sequential ID correction, non-destructive migration prep
 ## 2026-12-05 — Registration and independent judging workflow
 
 The user authorized implementation and verification of the short submission IDs, restricted live integration, separate admin and judge roles, judge account management, independent scoring and weekly average and highest-entry reporting. Existing live database migration and DBA access gates still apply. The user confirmed ingress had been saved and will configure and deploy Vercel manually. Public registration, final winners, result publication, AI, certificates, notification features and purchases remain outside scope.
+
+
+## 2026-12-07 -- Client judge form and score-scale changes
+
+The user approved independent password visibility controls, ten-point score entry and display, local verification, and delivery to feature/admin-panel. Status is **Implemented — Awaiting Review**. Hosted backend deployment and database changes are outside this release.
+
+
+## 2026-12-07 -- Weighted score precision and tie review
+
+The user requested raw ten-point weighted criteria and documentation of proposed tie-breaking. The required change to the integer totals has been reported before implementation. No database change or hosted migration is authorized by this entry. The tie-breaking policy and winner workflow remain **Pending Approval**.
+
+
+## 2026-12-07 -- Weighted judging correction approved for local implementation
+
+The user approved the scoped precision migration, exact weighted calculations, local migration and verification. Status is **Implemented — Awaiting Review**. Hosted RDS migration, hosted backend rollout, Vercel Production changes, and winner selection remain pending separate approval.
+
+
+## 2026-12-07 -- Participant ordering and local administrator preparation
+
+The user authorized the column order change, secure local preparation of the Rio Hospital candidate, and a local commit. Status is **Implemented — Awaiting Review**. Push, hosted migration or deployment, and replacement of the current administrator require separate approval.
+
+
+## 2026-12-07 -- Local ranking, winner and certificate implementation
+
+The user approved the local ranking, winner approval and publication workflow, on-site updates and private PDF implementation. Status is **Implemented — Awaiting Review locally**. Before hosted deployment, verify SSH access, the recovery point and approved migration window. Public registration, production winner publication, and final competition policy remain gated. No automated external messaging or paid service is authorized.
+
+
+## 2026-12-07 — Final pre-deployment refinements
+
+The user approved local implementation and a local feature branch commit. Hosted writes, public registration activation, live publication and Git push remain outside the current authorization. Vercel automatic deployment settings stay in place.
+
+## 2026-12-11 — Client handover corrections
+
+The user approved final corrections, isolated demo deployment after successful verification and necessary non-destructive demo changes. The cutover remains gated on a fresh RDS recovery point and protected baseline. Official scheduling, activation, destructive cleanup and any IAM expansion remain separately gated. Preserve the current service boundary and official registration lock.
+
+## 2026-12-12 — Official preparation and exact demo cleanup approved
+
+The operator explicitly approved the guarded official cutover, scoped migration and three runtime roles, retention of both Administrators and verifier-only transfer of the existing Judge if needed. The exact cleanup approval covers competition UUIDs `10fb71a6-591c-40ea-9ccc-1d33d98a8231` and `52872577-52c5-40f7-a50e-713f221dad20`, and the legacy round IDs `ac95911b-e341-4ffb-83a0-39ed5c6b0195`, `ef6b71e2-df4d-41fa-9e09-357646a8b863` and `79c3f00f-98c4-49df-9c54-a8ec06fc0a13` in `rio_kolam_client_demo` only. RDS Available and a December 12, 10:07 IST restorable point were reported. Apply the freshness check immediately before changes. Launch approval and official dates remain separate.
+
+## 2026-12-12 — Admin records and usability corrections
+
+The operator approved the scoped Admin redesign, its non-destructive Sydney deployment and the existing GitHub/Vercel workflow. Official competition creation, activation and changes to schedules, scores or cleanup scope were outside this release.
+
+## 2026-12-12 — Public hero and closed registration form
+
+The user approved removal of the Tamil hero subtitle, closed-state form visibility and the existing GitHub/Vercel rollout. Official scheduling and activation remain outside this change.
+
+## 2026-12-12 — Official contact and draft saves
+
+The operator approved the official contact and draft-save fixes and deployment. Official draft mutations were tested only in isolated PostgreSQL. Creating or activating an official competition remains a manual Admin action.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+The user approved the three public UI refinements and the existing GitHub and Vercel rollout. Admin, Judge, schedule, database and AWS changes were outside this scope.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+The user approved the shortlist publication correction, Rankings UI and existing AWS and Vercel deployment workflow. The user will retry official publication. Isolated test mutations do not authorize hosted score, selection, schedule or result changes.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+The user approved the five public and Admin correction groups and the existing guarded Sydney and Vercel rollout. Existing registrations, images, scores, published results, codes, accounts and schedules are excluded from hosted test writes or cleanup.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+The user approved these Admin UI and winner-contact improvements and the guarded Admin API and Vercel rollout. Official data creation, activation, schedule changes and cleanup are outside this task.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+The client feedback attachment authorizes the targeted landing-page implementation and push to rio/feature/admin-panel. Scope is public frontend only. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+The user approved the public bilingual UI refinement and the push to rio/feature/admin-panel. Implemented - Awaiting Review. Hosted data, configuration, APIs and staff interfaces are outside the scope.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+The user approved this public frontend refinement and push to rio/feature/admin-panel. Competition data, workflows and hosted configuration were outside scope.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+The user approved public judging copy, verification of the two registration refinements, and push to rio/feature/admin-panel. Scoring rules and hosted infrastructure are outside scope.
+
+## 2026-12-12 - Compact public registration form
+
+The user approved compacting the public registration UI and pushing to rio/feature/admin-panel. Registration rules, data and backend behavior were outside scope.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+The user authorized a Phase 1 local checkpoint only. Do not push or deploy daily-entry copy, exclusive final round or four-way scoring until the approved, compatible backend and staff workflows are ready. No hosted updates or data changes were made.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+The client approved the revised daily policy, exclusive final workflow, four equal-weight criteria and 10 MB per-photo preparation for local implementation and a local checkpoint. Hosted migration, AWS changes, Git push and deployments remain pending separate approval. No competition was created or activated on the hosted system.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+The user approved the confirmed schedule preset, focused security/regression verification and a coordinated Sydney and Vercel production release, conditional on all deployment gates. Scope includes only the reviewed additive migration and necessary scoped PostgreSQL grants. AWS IAM, billing, infrastructure sizing, DNS, destructive testing, official activation and participant-data cleanup are excluded. Production release paused before any hosted mutation because the existing authorized SSH path is unreachable.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+The user approved the focused final-round policy, sponsor animation, shortlist usability, synthetic workflow verification and both frontend deployments. Official activation and production test writes remain outside scope.
+
+## 2026-12-14 — Participant Updates and certificate hotfix
+User authorized scoped testing and deployment, subject to the existing recovery and protected-data gates. Implementation is awaiting review. Official activation, data deletion, infrastructure/DNS changes and demo teardown are excluded.
+
+## 2026-12-14 — Season 2 prizes and sharing
+User approved the prize preset, public prize cards, supplied social image and Vercel rollout. Existing databases, published results, official activation and infrastructure are outside the approved scope.
+
+## 2026-12-14 — Associate Partners heading
+
+User approved the public heading copy change and its GitHub/Vercel release.
+
+## 2026-12-14 — Production performance and controlled demo
+
+User approved scope-limited performance testing and deployment subject to RDS recovery and protected-data validation. Fictional hosted data were authorized only if the test competition can stay isolated from public visitors. That gate did not pass. No external tunnel, hosted demo activation or cleanup is authorized under the existing public-profile limitations.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+User approved the application-level queue and guarded rollout. The new production test may be briefly visible only if the preflight demonstrates timely restoration without deletion or authorization bypass and uses safe fixture contacts. Cleanup and AWS changes remain unapproved.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+The user approved the dedicated Instagram panel, non-destructive deactivation, guarded rollout and a temporarily visible production test after safe deactivation is deployed. Activation requires approved test contacts and photos, a fresh recovery gate and a verified restoration procedure. Cleanup is excluded.
+
+December 17. Approved for implementation by the user through the attached Season 2 brief. Scope is removal of personal Instagram URL collection and dependent Admin and selection behavior, with production deployment authorized subject to the existing RDS and live-service gates. Implemented — Awaiting Review. No migration, grant, destructive action or competition configuration change is in scope.

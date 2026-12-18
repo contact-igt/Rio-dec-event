@@ -1,9 +1,9 @@
 # Phase 09 — Winner Management
-Authorization: LOCKED — not approved for implementation. Delivery: not started. Read docs/20-Approval-Gates.md and obtain explicit user permission before any work.
+Authorization: approved for local winner selection, approval and publication implementation. Implemented — Awaiting Review locally. Live publication remains separately gated.
 ## Read first
 AGENTS.md and relevant docs: 01-SRS, 08-API-Specification.
 ## Implementation
-Implement human selection from any eligible gallery entry, approval audit and automatic public results.
+Require a closed week, completed judging, approved configurable rules, and explicit saved selection, approval and publication actions. Store a versioned, immutable published snapshot and expose only place and registration ID to the public results section. A tie requires a documented administrator decision. No automatic tie-breaker is active.
 ## Restrictions
 No private fields in public output; no publication without approval.
 ## Acceptance and testing

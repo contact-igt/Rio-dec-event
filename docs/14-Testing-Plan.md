@@ -191,3 +191,14 @@ Admin ESLint, production build, TypeScript and all three Node checks passed. The
 - The scoring integration used a separate PostgreSQL role. It verified two judge accounts, duplicate email rejection, independent login, cross-role and cross-week denial, contact redaction, signed photo authorization, `85/100` and `95/100` averaging to `90.00`, provisional missing-score behavior, score history, immutable finalization, concurrent duplicate review protection, account deactivation/reset and highest-entry selection within the same week.
 - Chromium used the actual built admin UI with controlled local API responses. Judge login opened Scoring, a direct Judges-page URL redirected back, and the 390 px scoring form totaled 85 and displayed the finalized state. The API/database tests verify actual persistence separately.
 - AWS verification covered publicly trusted TLS, the EC2 IP SAN, fail-closed application paths, Certbot renewal simulation and the intact baseline. No live registration, score, photo or migration was executed. Vercel still requires operator deployment.
+
+## 2026-12-11 — Handover regression coverage
+
+PostgreSQL 17 fixtures exercised two-, three- and four-round publication flows, score corrections, participant filtering, sponsor storage references and replacement, Pause and Resume, named draft removal, generic recovery, deduplication and archived-ID routing. Playwright verified fixed public branding, dynamic Week 4, the Admin selector after reload, week filtering and the public recovery form at desktop, tablet and mobile widths using mocked browser responses. Sydney ran a separate probe through the actual S3 SDK and EC2 role. The probe uploaded, read and removed only its own temporary generated logo. No hosted participant or competition was created during verification.
+
+### December 17 — Instagram profile removal
+
+- Public frontend: `node --test test/*.test.mjs` (12 passed), `npm.cmd run lint`, `npm.cmd run typecheck` and the routed production build passed. Admin lint, typecheck and production build passed.
+- Backend: `npm.cmd run build`; `npm.cmd test -- test/competition-ownership.test.mjs test/private-website-adapter.test.mjs` on disposable PostgreSQL 17 (19 passed). The tests cover follow confirmation, two-photo uploads, registration and returning entries, limits, score-ranked pagination for 2,000 participants, manual Top 10, three rounds, final eligibility, winner publication and certificates. Existing legacy Instagram status had no effect on selection and remained stored.
+- Playwright passed at 1366 and 390 px in first-time and returning modes. The browser fixture verified that personal profile URL is absent, mandatory validation remains bilingual, both photos are required, valid fixture submissions get receipts and the form does not overflow. The fixture intercepted all writes.
+- Production candidate smoke tests pending the mandatory recovery gate. No live participant test data was submitted.

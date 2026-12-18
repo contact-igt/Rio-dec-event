@@ -4,20 +4,20 @@ import { isAbsolute, join, resolve } from "node:path";
 import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import { normalizePrivateDemoMobile } from "./registration.js";
-import { readRdsFile } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile } from "./backend-config.js";
 import { isParticipantId, legacyParticipantId } from "./participant-id.js";
+import { boundedPhotoUpload } from "./bounded-photo-upload.js";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const approvedIpGateway = "https://13.239.85.156";
-const maximumPhotoBytes = 5 * 1024 * 1024;
-const maximumMultipartBytes = 11 * 1024 * 1024;
+import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
-  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible",
+  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl", "photoUsageConsent",
 ]);
 
 class AdapterError extends Error {
@@ -36,7 +36,9 @@ export type PrivateWebsiteAdapterConfig = {
   staticDir: string;
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
-  hosted?: { gatewayOrigin: string; token: string; returningKey: string };
+  clientWorkflow?: boolean;
+  largePhotos?: boolean;
+  hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean; official?: boolean };
 };
 
 type ParsedSubmissionForm = {
@@ -128,6 +130,8 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   const gatewayTokenFile = environment.RIO_PRIVATE_WEBSITE_GATEWAY_TOKEN_FILE;
   let hosted: PrivateWebsiteAdapterConfig["hosted"];
   const returningKeyFile = environment.RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE;
+  const demoDeadline = isolatedDemoDeadline(environment);
+  const official = officialCompetitionProfile(environment);
   if (gatewayOrigin !== undefined || gatewayTokenFile !== undefined || returningKeyFile !== undefined) {
     const origin = new URL(gatewayOrigin ?? "");
     const site = new URL(adapterOrigin);
@@ -145,9 +149,13 @@ export function resolvePrivateWebsiteAdapterConfiguration(
         Buffer.from(returningKey, "base64url").toString("base64url") !== returningKey || returningKey === operatorToken) {
       throw new Error("Invalid hosted registration credentials");
     }
-    hosted = { gatewayOrigin, token, returningKey };
+    hosted = { gatewayOrigin, token, returningKey, demoDeadline,official,
+      recovery: official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true" };
   }
+  if (!hosted && (official || demoDeadline !== undefined)) throw new Error("Isolated demo requires the hosted adapter");
   if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
+  const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
+  if (official && !clientWorkflow || clientWorkflow && demoDeadline === undefined && !official) throw new Error("Client workflow requires the isolated demo");
 
   return {
     host: "127.0.0.1",
@@ -159,11 +167,14 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     staticDir,
     participantWorkflow: workflow,
     indianMobiles,
+    clientWorkflow,
+    largePhotos: environment.RIO_LARGE_PHOTO_GATEWAY_READY === "true",
     hosted,
   };
 }
 
-function parseMultipartSubmission(body: Buffer, contentType: string): Promise<ParsedSubmissionForm> {
+function parseMultipartSubmission(body: Buffer, contentType: string, maximumPhotoBytes: number): Promise<ParsedSubmissionForm> {
+  const cap = maximumPhotoBytes / (1024 * 1024);
   return new Promise((resolveForm, rejectForm) => {
     const fail = (status: number, code: string, message: string) => rejectForm(new AdapterError(status, code, message));
     let publicId: string | undefined;
@@ -206,7 +217,7 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
         const chunks: Buffer[] = [];
         let size = 0;
         file.on("limit", () => {
-          rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be 5 MB or smaller.");
+          rejectOnce(413, "PHOTO_TOO_LARGE", `Each photograph must be ${cap} MB or smaller.`);
         });
         file.on("data", (chunk: Buffer) => {
           size += chunk.length;
@@ -215,13 +226,13 @@ function parseMultipartSubmission(body: Buffer, contentType: string): Promise<Pa
         file.on("end", () => {
           if (settled) return;
           if (size === 0 || size > maximumPhotoBytes) {
-            rejectOnce(413, "PHOTO_TOO_LARGE", "Each photograph must be non-empty and 5 MB or smaller.");
+            rejectOnce(413, "PHOTO_TOO_LARGE", `Each photograph must be non-empty and ${cap} MB or smaller.`);
             return;
           }
           const photo = {
             body: Buffer.concat(chunks),
             mimeType,
-            filename: name === "kolam" ? "kolam" : "verification",
+            filename: info.filename ?? "",
           };
           if (name === "kolam") kolam = photo;
           else verification = photo;
@@ -261,7 +272,8 @@ async function readJsonSafe(response: Response) {
   }
 }
 
-function mapSubmissionError(status: number, code: unknown): { status: number; code: string; message: string } {
+function mapSubmissionError(status: number, code: unknown, cap: number): { status: number; code: string; message: string } {
+  if (code === "FINAL_NOT_ELIGIBLE") return { status: 403, code, message: "Only published shortlisted participants may enter the final round." };
   if (status === 401 || status === 403) {
     return {
       status: 401,
@@ -284,6 +296,9 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
         message: "This Kolam photograph was already submitted in the current round. Choose a different Kolam photograph and retry.",
       };
     }
+    if (code === "DAILY_LIMIT_REACHED") return { status: 409, code, message: "You already submitted an entry today. Your allowance resets at midnight IST." };
+    if (code === "FINAL_LIMIT_REACHED") return { status: 409, code, message: "You have already submitted your final-round entry." };
+    if (code === "ENTRY_DATE_CHANGED") return { status: 409, code, message: "The IST date changed during upload. Submit the photos again." };
     if (code === "WEEKLY_LIMIT_REACHED") {
       return {
         status: 409,
@@ -317,7 +332,7 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
     return {
       status: 413,
       code: "PHOTO_TOO_LARGE",
-      message: "Each photograph must be 5 MB or smaller, and both together under 11 MB.",
+      message: `Each photograph must be ${cap} MB or smaller.`,
     };
   }
   if (status === 415 || code === "PHOTO_TYPE_UNSUPPORTED") {
@@ -326,6 +341,16 @@ function mapSubmissionError(status: number, code: unknown): { status: number; co
       code: "PHOTO_TYPE_UNSUPPORTED",
       message: "Only valid JPEG or PNG photographs are accepted.",
     };
+  }
+  if (code === "IDENTICAL_PHOTOS") {
+    return { status: 422, code, message: "Choose different images for Kolam Photo and Person with Kolam." };
+  }
+  if (code === "PERSON_NOT_DETECTED") {
+    return { status: 422, code, message: "No person detected. Please upload a photo of yourself with your Kolam." };
+  }
+  if (code === "PERSON_CHECK_INCONCLUSIVE" || code === "PERSON_CHECK_UNAVAILABLE") {
+    return { status: code === "PERSON_CHECK_UNAVAILABLE" ? 503 : 422, code,
+      message: "Could not verify this photo. Retry or choose a clearer Person with Kolam photo." };
   }
   if (status === 422 || code === "PHOTO_INVALID") {
     return {
@@ -365,35 +390,77 @@ export function createPrivateWebsiteAdapterApp(
 
   let expectedOrigin = config.adapterOrigin;
   const hosted = config.hosted;
+  const photoBytes = hosted && !config.largePhotos ? standardPhotoBytes : maximumPhotoBytes;
+  const cap = photoBytes / (1024 * 1024);
+  const submissionError = (status: number, code: unknown) => mapSubmissionError(status, code, cap);
   function equalSecret(actual: string, expected: string) {
     const input = Buffer.from(actual);
     const secret = Buffer.from(expected);
     return input.length === secret.length && timingSafeEqual(input, secret);
   }
   function uploadTicket(deadline: number) {
-    const signature = createHmac("sha256", hosted!.token).update(`RIO registration upload:${deadline}`).digest("base64url");
+    const realm = hosted?.demoDeadline === undefined ? "registration" : "isolated client demo";
+    const signature = createHmac("sha256", hosted!.token).update(`RIO ${realm} upload:${deadline}`).digest("base64url");
     return `${deadline}.${signature}`;
   }
-  const codeSecret = createHmac("sha256", hosted?.returningKey ?? config.operatorToken).update("RIO fictional participant returning proof").digest();
+  const demoDeadline = hosted?.demoDeadline;
+  const codeSecret = createHmac("sha256", hosted?.returningKey ?? config.operatorToken)
+     .update(hosted?.official ? "RIO official participant returning proof" : demoDeadline === undefined ? "RIO fictional participant returning proof" : "RIO isolated client demo returning proof").digest();
+  async function currentDemoDeadline() {
+    if (hosted?.official) {
+      try {
+        const response = await fetchImpl(`${config.upstreamBaseUrl}/api/official-profile`, {
+          headers:{ Authorization:`Bearer ${config.operatorToken}` },redirect:"error",signal:AbortSignal.timeout(3000),
+        });
+        return response.ok && (await readJsonSafe(response))?.official === true ? Infinity : undefined;
+      } catch { return undefined; }
+    }
+    if (demoDeadline === undefined) return Infinity;
+    if (!config.clientWorkflow && Date.now() >= demoDeadline) return demoDeadline;
+    try {
+      const response = await fetchImpl(`${config.upstreamBaseUrl}/api/client-demo`, {
+        headers: { Authorization: `Bearer ${config.operatorToken}` },
+        redirect: "error", signal: AbortSignal.timeout(3000),
+      });
+      const state = await readJsonSafe(response);
+      if (response.ok && state && Number.isSafeInteger(state.expiresAt) &&
+          (state.clientWorkflow === true) === (config.clientWorkflow === true) &&
+          (state.expiresAt === demoDeadline || config.clientWorkflow && state.dynamicSchedule === true)) return state.expiresAt as number;
+    } catch {
+      return undefined;
+    }
+  }
   function codeFor(publicId: string, phone: string) {
     const proof = createHmac("sha256", codeSecret).update(publicId + ":" + phone).digest("base64url");
     return `${publicId}.${proof}`;
   }
-  function authorizedReference(input: unknown, phone: string) {
+  async function returningRequest(operation: "request" | "verify", body: object) {
+    return fetchImpl(`${config.upstreamBaseUrl}/api/returning-codes/${operation}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}` },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(5000), redirect: "error",
+    });
+  }
+  async function authorizedReference(input: unknown, phone: string) {
     if (typeof input !== "string" || input.length > 84) return undefined;
     const [reference, proof, extra] = input.split(".");
     if (extra !== undefined || !isParticipantId(reference) || !/^[a-zA-Z0-9_-]{43}$/.test(proof ?? "")) return undefined;
-    return equalSecret(input, codeFor(reference, phone)) ? reference : undefined;
+    const legacy = equalSecret(input, codeFor(reference, phone));
+    if (!hosted?.recovery) return legacy ? reference : undefined;
+    const response = await returningRequest("verify", { code: input, publicId: reference, whatsapp: phone, legacy });
+    if (response.status !== 204 && response.status !== 401) throw new AdapterError(503, "RECOVERY_UNAVAILABLE", "Could not verify your returning code.");
+    return response.status === 204 ? reference : undefined;
   }
   const requireParticipant = "Check the WhatsApp number and its private returning code.";
   const mobileInputMessage = config.indianMobiles
     ? "Enter a valid 10-digit Indian mobile number, with or without +91."
     : "Use a fictional test mobile number in the +1 202 555 0100–0199 range.";
   const normalizeMobile = (value: unknown) => normalizePrivateDemoMobile(value, config.indianMobiles === true);
-  async function memberStatus(phone: string, reference?: string) {
+  async function memberStatus(phone: string, reference?: string, profile?: unknown, competitionId?: unknown, roundId?: unknown) {
     return fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/member-status`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-      body: JSON.stringify({ whatsapp: phone, publicId: reference }), signal: AbortSignal.timeout(8_000),
+      body: JSON.stringify({ whatsapp: phone, publicId: reference,
+        ...(config.clientWorkflow && reference ? { profile,competitionId,roundId } : {}) }),
+      redirect: "error", signal: AbortSignal.timeout(8_000),
     });
   }
   function expectedRequestOrigin(request: Request) {
@@ -402,11 +469,15 @@ export function createPrivateWebsiteAdapterApp(
     return hostHeader ? `http://${hostHeader}` : undefined;
   }
 
-  const requireSameOrigin: RequestHandler = (request, response, next) => {
+  const requireSameOrigin: RequestHandler = async (request, response, next) => {
     response.set("Cache-Control", "no-store");
     response.set("X-Content-Type-Options", "nosniff");
     if (hosted && !equalSecret(request.get("Authorization") ?? "", `Bearer ${hosted.token}`)) {
       response.status(401).json({ code: "TEST_ACCESS_REQUIRED" });
+      return;
+    }
+    if (request.method === "POST" && ((request.get("X-RIO-Client-Demo") === "true") !== (demoDeadline !== undefined))) {
+      response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
     }
     const fetchSite = request.get("Sec-Fetch-Site");
@@ -421,11 +492,21 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
     }
+    const deadline = await currentDemoDeadline();
+    if (deadline === undefined) {
+      response.status(503).json({ code: "DEMO_UNAVAILABLE" });
+      return;
+    }
+    if (Date.now() >= deadline) {
+      response.status(403).json({ code: "DEMO_ENDED", demoDeadline:deadline });
+      return;
+    }
+    response.locals.demoDeadline = deadline;
     next();
   };
 
   const uploadPath = "/api/private-test/submissions";
-  const allowHostedUpload: RequestHandler = (request, response, next) => {
+  const allowHostedUpload: RequestHandler = async (request, response, next) => {
     if (!hosted) return requireSameOrigin(request, response, next);
     response.vary("Origin").set("Cache-Control", "no-store");
     if (request.get("Origin") !== expectedOrigin) {
@@ -433,9 +514,10 @@ export function createPrivateWebsiteAdapterApp(
       return;
     }
     response.set("Access-Control-Allow-Origin", expectedOrigin!);
+    response.set("Access-Control-Expose-Headers", "Retry-After");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
-      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket");
+      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket, X-RIO-Competition, X-RIO-Round");
       response.status(204).end();
       return;
     }
@@ -445,6 +527,11 @@ export function createPrivateWebsiteAdapterApp(
     const now = Date.now();
     if (!match || deadline <= now || deadline > now + 300_000 || !equalSecret(ticket, uploadTicket(deadline))) {
       response.status(401).json({ code: "TEST_ACCESS_REQUIRED", message: "Demo access expired. Try again." });
+      return;
+    }
+    const authorizedUntil = await currentDemoDeadline();
+    if (authorizedUntil === undefined || Date.now() >= authorizedUntil || deadline > authorizedUntil) {
+      response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
     }
     next();
@@ -459,28 +546,72 @@ export function createPrivateWebsiteAdapterApp(
   });
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
-    response.json({ enabled: true, ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+    const deadline = response.locals.demoDeadline as number;
+    const advertiseLargePhotos = hosted ? config.largePhotos : config.participantWorkflow;
+    response.json({ enabled: true, ...(advertiseLargePhotos ? { maxPhotoBytes: photoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
-      ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Date.now() + 300_000) } : {}) });
+      ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
+      ...(hosted?.official ? { official:true } : demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
   });
 
-  if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
+  if (hosted?.recovery) app.post("/api/private-test/recovery", requireSameOrigin,
     express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+      const result = await returningRequest("request", request.body ?? {});
+      return response.sendStatus([202, 429].includes(result.status) ? result.status : 503);
+    });
+
+  if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
+    express.json({ limit: "4kb", inflate: false }), async (request, response) => {
       const phone = normalizeMobile(request.body?.whatsapp);
       if (!phone) {
         return response.status(422).json({ code: "INVALID_PARTICIPANT_INPUT", message: mobileInputMessage });
       }
       const code: unknown = request.body?.returningCode;
-      const reference = code === undefined ? undefined : authorizedReference(code, phone);
-      if (code !== undefined && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+      const authenticated = code === undefined ? undefined : await authorizedReference(code, phone);
+      const suppliedId = request.body?.registrationId;
+      const reference = suppliedId === undefined || typeof suppliedId === "string" && authenticated === suppliedId.trim().toUpperCase()
+        ? authenticated : undefined;
+      if ((code !== undefined || suppliedId !== undefined) && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
       try {
-        const upstream = await memberStatus(phone, reference);
+        if (request.body?.profile !== undefined && (!config.clientWorkflow || !reference)) return response.sendStatus(401);
+        const upstream = await memberStatus(phone, reference, request.body?.profile,request.body?.competitionId,request.body?.roundId);
         const payload = await readJsonSafe(upstream);
         if (upstream.ok && payload) return response.json(payload);
-        if (upstream.status === 409) return response.status(409).json(mapSubmissionError(409, payload?.code));
+        if (upstream.status === 409 || upstream.status === 403) return response.status(upstream.status).json(submissionError(upstream.status, payload?.code));
         if (upstream.status === 401) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+        if (upstream.status === 422 && payload?.code === "PROFILE_REQUIRED") return response.status(422).json(payload);
       } catch { /* The upstream may be stopped while the private site is open. */ }
       return response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Could not check the current competition week. Try again shortly." });
+    });
+
+  if (config.participantWorkflow) app.post(["/api/private-test/updates", "/api/private-test/certificate"], requireSameOrigin,
+    express.json({ limit: "1kb", inflate: false }), async (request, response) => {
+      const phone = normalizeMobile(request.body?.whatsapp);
+      const reference = phone && await authorizedReference(request.body?.returningCode, phone);
+      if (!phone || !reference) return response.sendStatus(401);
+      const operation = request.path.endsWith("/certificate") ? "certificate" : "updates";
+      const competitionId: unknown = request.body?.competitionId;
+      if (competitionId !== undefined && (!config.clientWorkflow || operation !== "certificate" ||
+          typeof competitionId !== "string" || !uuidV4Pattern.test(competitionId))) return response.sendStatus(404);
+      try {
+        const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-results/${operation}`, {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
+          body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week, competitionId }),
+          redirect: "error", signal: AbortSignal.timeout(8000),
+        });
+        if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
+        if (operation === "certificate") {
+          const disposition = upstream.headers.get("content-disposition") ?? "";
+          const file = /^attachment; filename=("?)(RIO-(?:DEMO-)?(2026|[0-9a-f-]{36})-(W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)\1$/i.exec(disposition);
+          if (!file || (typeof competitionId === "string" ? file[3] !== competitionId.toLowerCase() || file[4] !== "FINAL"
+            : file[3] !== "2026")) return response.sendStatus(503);
+          return response.type("application/pdf").set("Content-Disposition", `attachment; filename="${file[2]}"`)
+            .send(Buffer.from(await upstream.arrayBuffer()));
+        }
+        return response.json(await readJsonSafe(upstream));
+      } catch {
+        return response.sendStatus(503);
+      }
     });
 
   app.post(
@@ -497,9 +628,15 @@ export function createPrivateWebsiteAdapterApp(
     async (request, response) => {
       const body: unknown = request.body;
       if (!body || typeof body !== "object" || Array.isArray(body) ||
-          Object.keys(body).some((key) => !registrationAllowedFields.has(key))) {
+          Object.keys(body).some((key) => !registrationAllowedFields.has(key) &&
+            !(config.clientWorkflow && (key === "competitionId" || key === "roundId")))) {
         response.status(400).json({ code: "INVALID_REQUEST", message: "The registration request is invalid." });
         return;
+      }
+      const { competitionId,roundId,...registration } = body as Record<string,unknown>;
+      if ((competitionId !== undefined || roundId !== undefined) &&
+          (typeof competitionId !== "string" || typeof roundId !== "string" || !uuidV4Pattern.test(competitionId) || !uuidV4Pattern.test(roundId))) {
+        return response.status(400).json({ code:"INVALID_REQUEST",message:"The competition registration context is invalid." });
       }
 
       const normalizedPhone = config.participantWorkflow ? normalizeMobile((body as Record<string, unknown>).whatsapp) : null;
@@ -508,11 +645,12 @@ export function createPrivateWebsiteAdapterApp(
       }
       let upstream: Response;
       try {
-        if (normalizedPhone) {
+        // The official writer rechecks an explicitly scoped round inside the registration transaction.
+        if (normalizedPhone && !(hosted?.official && competitionId && roundId)) {
           const status = await memberStatus(normalizedPhone);
           if (!status.ok) {
             const failure = await readJsonSafe(status);
-            const mapped = mapSubmissionError(status.status, failure?.code);
+            const mapped = submissionError(status.status, failure?.code);
             return response.status(mapped.status).json(mapped);
           }
         }
@@ -522,9 +660,10 @@ export function createPrivateWebsiteAdapterApp(
             "Content-Type": "application/json",
             Authorization: `Bearer ${config.operatorToken}`,
             Origin: config.upstreamOrigin,
+            ...(typeof competitionId === "string" && typeof roundId === "string" ? { "X-RIO-Competition":competitionId,"X-RIO-Round":roundId } : {}),
           },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify(registration),
+          redirect: "error", signal: AbortSignal.timeout(10_000),
         });
       } catch {
         response.status(503).json({
@@ -558,9 +697,11 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
       if (upstream.status === 409) {
+        if (payload?.code === "ROUND_CLOSED") return response.status(409).json(submissionError(409,payload.code));
         response.status(409).json({
-          code: "ALREADY_REGISTERED",
-          message: config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
+          code: (demoDeadline !== undefined || hosted?.official) ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
+          message: (demoDeadline !== undefined || hosted?.official) ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
+            : config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
             : "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
         });
         return;
@@ -595,10 +736,28 @@ export function createPrivateWebsiteAdapterApp(
     },
   );
 
+  app.post(uploadPath, (request, _response, next) => {
+    if (request.query.check !== "person") return next("route");
+    next();
+  }, allowHostedUpload, (request, response, next) => {
+    if (!request.is(["image/jpeg", "image/png"])) return response.sendStatus(415);
+    next();
+  }, boundedPhotoUpload(photoBytes, async (request, response) => {
+    if (!Buffer.isBuffer(request.body)) return response.sendStatus(422);
+    const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/check-person`, {
+      method: "POST", headers: { "Content-Type": request.get("Content-Type")!,
+        Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
+      body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(12_000),
+    }).catch(() => undefined);
+    if (upstream?.status === 204) return response.sendStatus(204);
+    const result = submissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
+    return response.status(result.status).json(result);
+  }, ["image/jpeg", "image/png"]));
+
   app.post(
     uploadPath,
     allowHostedUpload,
-    (request, response, next) => {
+    async (request, response, next) => {
       if (!uuidV4Pattern.test(request.get("Idempotency-Key") ?? "")) {
         response.status(400).json({ code: "UPLOAD_KEY_REQUIRED", message: "Missing or invalid upload retry key." });
         return;
@@ -607,22 +766,31 @@ export function createPrivateWebsiteAdapterApp(
         response.status(415).json({ code: "MULTIPART_REQUIRED", message: "Send the two photographs as multipart form data." });
         return;
       }
+      if (config.participantWorkflow) {
+        const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
+        try {
+          const reference = phone && await authorizedReference(request.get("X-RIO-Participant-Code"), phone);
+          if (!phone || !reference) {
+            response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+            return;
+          }
+          response.locals.photoParticipant = { phone, reference };
+        } catch {
+          response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
+          return;
+        }
+      }
       next();
     },
-    express.raw({ type: "multipart/form-data", limit: maximumMultipartBytes, inflate: false }),
-    async (request, response) => {
+    boundedPhotoUpload(multipartPhotoLimit(photoBytes), async (request, response) => {
       if (!Buffer.isBuffer(request.body)) {
         response.status(400).json({ code: "TWO_PHOTOS_REQUIRED", message: "Upload both required photographs." });
         return;
       }
       const idempotencyKey = request.get("Idempotency-Key")!;
-      const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "");
+      const parsed = await parseMultipartSubmission(request.body, request.get("Content-Type") ?? "", photoBytes);
       if (config.participantWorkflow) {
-        const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
-        const reference = phone && authorizedReference(request.get("X-RIO-Participant-Code"), phone);
-        if (!phone || !reference) {
-          return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
-        }
+        const { phone, reference } = response.locals.photoParticipant as { phone: string; reference: string };
         if (reference !== parsed.publicId) {
           if (!legacyParticipantId.test(reference)) {
             return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
@@ -630,7 +798,7 @@ export function createPrivateWebsiteAdapterApp(
           const status = await memberStatus(phone, reference).catch(() => null);
           const member = status && await readJsonSafe(status);
           if (!status?.ok && status?.status !== 401) {
-            const failure = mapSubmissionError(status?.status === 409 ? 409 : 503, member?.code);
+            const failure = submissionError(status?.status === 409 ? 409 : 503, member?.code);
             return response.status(failure.status).json(failure);
           }
           if (!status?.ok || member?.publicId !== parsed.publicId) {
@@ -648,28 +816,28 @@ export function createPrivateWebsiteAdapterApp(
             Authorization: `Bearer ${config.operatorToken}`,
             Origin: config.upstreamOrigin,
           },
-          body: JSON.stringify({ publicId: parsed.publicId }),
-          signal: AbortSignal.timeout(8_000),
+          body: JSON.stringify({ publicId: parsed.publicId,competitionId:request.get("X-RIO-Competition"),roundId:request.get("X-RIO-Round") }),
+          redirect: "error", signal: AbortSignal.timeout(8_000),
         });
       } catch {
-        response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
+        response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
         return;
       }
 
       const grantPayload = await readJsonSafe(grantResponse);
       const uploadGrant = typeof grantPayload?.uploadGrant === "string" ? grantPayload.uploadGrant : undefined;
       if (grantResponse.status !== 200 || !uploadGrant) {
-        const mapped = mapSubmissionError(grantResponse.status, grantPayload?.code);
+        const mapped = submissionError(grantResponse.status, grantPayload?.code);
         response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
         return;
       }
 
       const upstreamForm = new FormData();
-      upstreamForm.append("kolam", new Blob([new Uint8Array(parsed.kolam.body)], { type: parsed.kolam.mimeType }), "kolam");
+      upstreamForm.append("kolam", new Blob([new Uint8Array(parsed.kolam.body)], { type: parsed.kolam.mimeType }), parsed.kolam.filename);
       upstreamForm.append(
         "verification",
         new Blob([new Uint8Array(parsed.verification.body)], { type: parsed.verification.mimeType }),
-        "verification",
+        parsed.verification.filename,
       );
 
       let uploadResponse: Response;
@@ -683,10 +851,10 @@ export function createPrivateWebsiteAdapterApp(
             "Idempotency-Key": idempotencyKey,
           },
           body: upstreamForm,
-          signal: AbortSignal.timeout(25_000),
+          redirect: "error", signal: AbortSignal.timeout(25_000),
         });
       } catch {
-        response.status(503).json(mapSubmissionError(503, "UPLOAD_UNAVAILABLE"));
+        response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
         return;
       }
 
@@ -701,9 +869,10 @@ export function createPrivateWebsiteAdapterApp(
         });
         return;
       }
-      const mapped = mapSubmissionError(uploadResponse.status, uploadPayload?.code);
+      const mapped = submissionError(uploadResponse.status, uploadPayload?.code);
+      if (mapped.status === 429) response.set("Retry-After", "2");
       response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
-    },
+    }, "multipart/form-data", { capacity: 3, timeoutMs: 4000 }),
   );
 
   const handleApiError: ErrorRequestHandler = (error, request, response, next) => {
@@ -722,7 +891,7 @@ export function createPrivateWebsiteAdapterApp(
     if (status === 413) {
       response.status(413).json({
         code: "PHOTO_TOO_LARGE",
-        message: "The request is too large. Each photograph must be 5 MB or smaller.",
+        message: `The request is too large. Each photograph must be ${cap} MB or smaller.`,
       });
       return;
     }

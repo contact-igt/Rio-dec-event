@@ -11,11 +11,14 @@ type Draft = {
   values: Partial<Record<FieldName, string>>;
   photos: [PhotoSelection?, PhotoSelection?];
   accepted: boolean;
+  instagramConfirmed?: boolean;
+  photoUsageConsent?: boolean;
 };
 
 type SharedRegistration = {
   returning: boolean;
   toggleMode: () => void;
+  clearDrafts: () => void;
   draft: Draft;
   setDraft: Dispatch<SetStateAction<Draft>>;
 };
@@ -44,6 +47,10 @@ export function RegistrationDraftProvider({ children }: { children: ReactNode })
     <RegistrationContext.Provider value={{
       returning,
       toggleMode: () => setReturning((current) => !current),
+      clearDrafts: () => {
+        setFirstDraft({ values:{},photos:[],accepted:false });
+        setReturningDraft({ values:{},photos:[],accepted:false });
+      },
       draft: returning ? returningDraft : firstDraft,
       setDraft: returning ? setReturningDraft : setFirstDraft,
     }}>

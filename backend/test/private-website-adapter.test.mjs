@@ -6,14 +6,20 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import sharp from "sharp";
+import express from "express";
+import { boundedPhotoUpload } from "../src/bounded-photo-upload.ts";
 import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
-import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
+import { privatePhotoRoutes, requirePerson } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
 import { createPrivateRegistrationApp, privateCompetitionRound } from "../src/private-registration-server.ts";
+import { createAdminApp } from "../src/admin-server.ts";
+import { createAdminAccount } from "../src/admin-auth.ts";
+import { participantResults } from "../src/participant-results.ts";
 import {
   createPrivateWebsiteAdapterApp,
   resolvePrivateWebsiteAdapterConfiguration,
@@ -38,6 +44,101 @@ async function listen(t, app) {
   const { port } = server.address();
   return { port, origin: `http://127.0.0.1:${port}` };
 }
+
+test("upload capacity survives a client disconnect and leaves lookups available", async (t) => {
+  const app = express();
+  const reached = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let entered = 0;
+  app.get("/status", (_request, response) => response.sendStatus(200));
+  app.post("/", boundedPhotoUpload("1kb", async (_request, response) => {
+    if (++entered === 2) reached.resolve();
+    await release.promise;
+    if (!response.destroyed) response.sendStatus(200);
+  }));
+  const { origin } = await listen(t, app);
+  const retry = new AbortController();
+  const send = (signal) => fetch(origin, { method: "POST", signal, body: new FormData() });
+  const first = send();
+  const second = send(retry.signal);
+  void second.catch(() => {});
+  try {
+    await Promise.race([reached.promise, first.then(() => assert.fail("An upload returned before processing"))]);
+    retry.abort();
+    await assert.rejects(second, { name: "AbortError" });
+    const busy = await send();
+    assert.equal(busy.status, 429);
+    assert.equal(busy.headers.get("retry-after"), "2");
+    assert.equal((await fetch(origin + "/status")).status, 200);
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await first).status, 200);
+  assert.equal((await send()).status, 200);
+});
+
+test("photo bursts queue without increasing the number of active bodies", { timeout: 8000 }, async (t) => {
+  const app = express();
+  const busy = Promise.withResolvers();
+  const drained = Promise.withResolvers();
+  const starts = [];
+  let active = 0;
+  let peak = 0;
+  app.post("/:id", boundedPhotoUpload("1kb", async (request, response) => {
+    starts.push(request.params.id);
+    peak = Math.max(peak, ++active);
+    if (starts.length === 2) busy.resolve();
+    await drained.promise;
+    active--;
+    response.sendStatus(201);
+  }, "multipart/form-data", { capacity: 3, timeoutMs: 4000 }));
+  const { origin } = await listen(t, app);
+  const post = (id, signal) => fetch(origin+"/"+id,{ method:"POST",body:new FormData(),signal });
+  const first = post(1);
+  const second = post(2);
+  try {
+    await busy.promise;
+    const overflow = await Promise.race([3,4,5,6].map((id) => post(id)));
+    assert.equal(overflow.status,429);
+    assert.equal(overflow.headers.get("retry-after"),"2");
+    assert.deepEqual(starts.slice().sort(),["1","2"]);
+  } finally {
+    drained.resolve();
+    await Promise.all([first,second]);
+  }
+  while (starts.length < 5) await new Promise((resolve) => setTimeout(resolve,10));
+  assert.equal(peak,2);
+});
+
+test("queued uploads release their place on disconnect or timeout", { timeout: 8000 }, async (t) => {
+  const app = express();
+  const full = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let entered = 0;
+  app.post("/", boundedPhotoUpload("1kb", async (_request, response) => {
+    if (++entered===2) full.resolve();
+    await release.promise;
+    response.sendStatus(201);
+  }, "multipart/form-data", { capacity: 1, timeoutMs: 120 }));
+  const { origin } = await listen(t, app);
+  const post = (signal) => fetch(origin,{ method:"POST",body:new FormData(),signal });
+  const active = [post(),post()];
+  try {
+    await full.promise;
+    const aborter = new AbortController();
+    const waiting = post(aborter.signal);
+    setTimeout(() => aborter.abort(),40);
+    await assert.rejects(waiting,{ name:"AbortError" });
+    assert.equal((await post()).status,429);
+    assert.equal(entered,2);
+    const retry = post();
+    release.resolve();
+    assert.equal((await retry).status,201);
+  } finally {
+    release.resolve();
+    assert.deepEqual((await Promise.all(active)).map((result)=>result.status),[201,201]);
+  }
+});
 
 test("hosted demo requires its proxy bearer and an origin-bound unexpired upload request", async (t) => {
   const site = "https://registration.example.invalid";
@@ -72,6 +173,40 @@ test("hosted demo requires its proxy bearer and an origin-bound unexpired upload
   assert.equal((await submit(`${deadline}.${expiredSignature}`)).status, 401);
   assert.equal((await submit(uploadTicket)).status, 400);
   assert.equal((await fetch(`${origin}/`)).status, 404);
+});
+
+test("guest status and upload tickets require the isolated photo backend and expire together", async (t) => {
+  const site = "https://registration.example.invalid";
+  const proxyToken = randomBytes(32).toString("hex");
+  let now = Date.now();
+  const demoDeadline = now + 30_000;
+  t.mock.method(Date, "now", () => now);
+  let upstreamDeadline = demoDeadline + 1;
+  const { app } = createPrivateWebsiteAdapterApp({
+    adapterOrigin: site, upstreamBaseUrl: "http://127.0.0.1:4001", upstreamOrigin: "http://127.0.0.1:4401",
+    operatorToken: token, staticDir: ".", indianMobiles: true, participantWorkflow: true,
+    hosted: { gatewayOrigin: "https://gateway.example.invalid", token: proxyToken,
+      returningKey: randomBytes(32).toString("base64url"), demoDeadline },
+  }, async (url, options) => {
+    assert.equal(url, "http://127.0.0.1:4001/api/client-demo");
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    return Response.json({ expiresAt: upstreamDeadline });
+  });
+  const { origin } = await listen(t, app);
+  const status = () => fetch(`${origin}/api/private-test/status`, { headers: { Authorization: `Bearer ${proxyToken}` } });
+  assert.equal((await status()).status, 503);
+  upstreamDeadline = demoDeadline;
+  const ready = await status();
+  assert.equal(ready.status, 200);
+  const proof = await ready.json();
+  assert.equal(proof.demoDeadline, demoDeadline);
+  assert.equal(Number(proof.uploadTicket.split(".")[0]), demoDeadline);
+  const submit = await fetch(`${origin}/api/private-test/registrations`, {
+    method: "POST", headers: { Origin: site, Authorization: `Bearer ${proxyToken}` },
+  });
+  assert.equal(submit.status, 503);
+  now = demoDeadline;
+  assert.equal((await status()).status, 403);
 });
 
 test("adapter configuration fails closed and rejects unsafe ports, origins, and tokens", async (t) => {
@@ -183,7 +318,7 @@ test("adapter enforces same-origin security, keeps tokens server-side, and suppo
       participants.set(row.publicId, row);
       return { publicId: row.publicId };
     },
-    async findUnique({ where }) {
+    async findFirst({ where }) {
       return participants.get(where.whatsapp ?? where.publicId) ?? null;
     },
   };
@@ -246,7 +381,7 @@ test("adapter enforces same-origin security, keeps tokens server-side, and suppo
     mockParticipants,
     { token, fixtures: new Set([fixture.whatsapp, "+12025550101"]), expiresAt },
     () => Date.now(),
-    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now }),
+    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now, personDetector: async () => "present" }),
   );
   const upstream = await listen(t, upstreamApp);
 
@@ -521,7 +656,7 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     prisma.participant,
     access,
     Date.now,
-    privatePhotoRoutes(submissions, { ...access, roundId, origin: upstreamOrigin, now: Date.now }),
+    privatePhotoRoutes(submissions, { ...access, roundId, origin: upstreamOrigin, now: Date.now, personDetector: async () => "present" }),
   );
   const backend = await listen(t, backendApp);
 
@@ -534,14 +669,17 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
   const local = await listen(t, adapter.app);
   adapter.setListeningPort(local.port);
 
+  const { relation: _legacyRelation, email: _legacyEmail, ...currentForm } = fixture;
   const regRes = await fetch(`${local.origin}/api/private-test/registrations`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: local.origin },
-    body: JSON.stringify(fixture),
+    body: JSON.stringify(currentForm),
   });
   assert.equal(regRes.status, 201);
   const { publicId } = await regRes.json();
   assert.equal(publicId, "RIO002");
+  const participant = await prisma.participant.findUniqueOrThrow({ where: {publicId}, select: {relationName:true,email:true} });
+  assert.deepEqual(participant,{relationName:"",email:null});
 
   const png = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#303573" } }).png().toBuffer();
   const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#94522d" } }).jpeg().toBuffer();
@@ -559,7 +697,7 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     headers: { Origin: local.origin, "Idempotency-Key": retryKey },
     body: makeForm(),
   });
-  assert.equal(firstAttempt.status, 503);
+  assert.equal(firstAttempt.status, 503, await firstAttempt.clone().text());
   assert.equal(objects.size, 1);
 
   const retryAttempt = await fetch(`${local.origin}/api/private-test/submissions`, {
@@ -594,15 +732,28 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const boundary = nowMs + 120_000;
     await admin.query("UPDATE public.rounds SET closes_at=$2 WHERE id=$1", [roundId, new Date(boundary)]);
     await admin.query(`INSERT INTO public.rounds (id, number, opens_at, closes_at, status, updated_at)
-      VALUES ($1, 2, $3, $4, 'OPEN', $3), ($2, 3, $4, $5, 'PLANNED', $3)`,
+      VALUES ($1, 2, $3, $4, 'PLANNED', $3), ($2, 3, $4, $5, 'PLANNED', $3)`,
     [roundTwo, roundThree, new Date(boundary), new Date(boundary + 120_000), new Date(boundary + 240_000)]);
     let instant = nowMs;
     const clock = () => instant;
     const openRound = privateCompetitionRound(prisma, [roundId, roundTwo, roundThree], (id) =>
-      createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true }), clock);
-    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true });
+      createPrivatePhotoSubmissions({ prisma, storage, roundId: id, now: clock, allowParticipant: () => true, scheduled: true }), clock, true);
+    const routes = privatePhotoRoutes(undefined, { token, expiresAt: Infinity, origin: upstreamOrigin, now: clock, openRound, indianMobiles: true, privateMemberLookup: true, personDetector: async () => "present" });
+    await admin.query(await readFile(new URL("../prisma/migrations/20261205010000_judging/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207000000_weighted_judge_score_precision/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207010000_weekly_publication/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207020000_demo_recovery_and_score_review/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261207030000_demo_review_safeguards/migration.sql", import.meta.url), "utf8"));
+    await admin.query(await readFile(new URL("../prisma/migrations/20261209000000_photo_match_review/migration.sql", import.meta.url), "utf8"));
+    await admin.query(`GRANT SELECT ON public.published_weekly_results TO ${role};
+      GRANT SELECT (sha256,perceptual_hash,filename_hash), UPDATE (filename_hash) ON public.submission_images TO ${role};
+      GRANT SELECT (photo_check_status), UPDATE (photo_check_status) ON public.submissions TO ${role};
+      GRANT SELECT, INSERT, UPDATE ON public.photo_matches TO ${role};
+      GRANT EXECUTE ON FUNCTION public.check_submission_photos(uuid) TO ${role}`);
+
+    await admin.query("GRANT INSERT (sha256,perceptual_hash) ON public.submission_images TO rio_private_photo_test");
     const workflowBackend = await listen(memberTest, createPrivateRegistrationApp(
-      prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes));
+      prisma.participant, { ...access, expiresAt: Infinity, flexibleSynthetic: true, indianMobiles: true }, clock, routes, participantResults(prisma, true)));
     const workflowAdapter = createPrivateWebsiteAdapterApp({
       upstreamBaseUrl: workflowBackend.origin, upstreamOrigin, operatorToken: token, staticDir, participantWorkflow: true, indianMobiles: true,
     });
@@ -632,9 +783,19 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
     const member = await registered.json();
     assert.equal((await register({ age: 60, whatsapp: "+916000000160" })).status, 201);
     assert.equal((await register({ whatsapp: "+91 60000 00018" })).status, 409);
-    assert.deepEqual(await lookup(), { registered: true, remaining: null, week: 1 });
+    assert.deepEqual(await lookup(), { registered: false, remaining: 2, week: 1 });
     assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 1 });
     assert.equal((await json("member-status", { whatsapp: "6000000160", returningCode: member.returningCode })).status, 401);
+    assert.equal((await json("updates", { whatsapp: phone })).status, 401);
+    assert.equal((await json("certificate", { whatsapp: "6000000160", returningCode: member.returningCode, week: 1 })).status, 401);
+    const deadline = await fetch(workflowBackend.origin + "/api/private-photo-submissions/grants", {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, Origin: upstreamOrigin, "Content-Type": "application/json" },
+      body: JSON.stringify({ publicId: member.publicId }),
+    });
+    assert.equal(Number((await deadline.json()).uploadGrant.split(".")[2]), boundary);
+    const updates = await json("updates", { whatsapp: phone, returningCode: member.returningCode });
+    assert.equal(updates.status, 200);
+    assert.deepEqual(await updates.json(), { registered: true, submissions: 0, weeks: [] });
     const codeSecret = createHmac("sha256", token).update("RIO fictional participant returning proof").digest();
     const legacyCode = `${legacyReference}.${createHmac("sha256", codeSecret).update(`${legacyReference}:${legacyMobile}`).digest("base64url")}`;
     const migrated = await json("member-status", { whatsapp: legacyMobile, returningCode: legacyCode });
@@ -698,7 +859,80 @@ test("adapter completes end-to-end registration, partial failure retry, and RDS 
       JOIN public.rounds r ON s.round_id=r.id JOIN public.submission_images i ON i.submission_id=s.id
       WHERE p.public_id=$1 AND s.status='SUBMITTED' GROUP BY r.number ORDER BY r.number`, [member.publicId]);
     assert.deepEqual(rows.rows, [{ number: 1, completed: 2, images: 4 }, { number: 2, completed: 1, images: 2 }]);
+    assert.ok((await admin.query("SELECT 1 FROM public.submission_images WHERE length(sha256)=64 AND length(perceptual_hash)=16")).rowCount >= 6);
     instant = boundary + 120_000;
+    assert.deepEqual(await lookup(member.returningCode), { registered: true, publicId: member.publicId, remaining: 2, week: 3 });
+    const third = await submit(member.returningCode);
+    assert.equal(third.status, 201);
+    assert.equal((await third.json()).submissionId, `${member.publicId}-W3-01`);
+    const evidence = await admin.query(`SELECT m.*,a.kind=b.kind AS "sameKind",
+      sa.round_id<>sb.round_id AS "crossWeek"
+      FROM public.photo_matches m JOIN public.submission_images a ON a.id=m.first_image_id
+      JOIN public.submission_images b ON b.id=m.second_image_id
+      JOIN public.submissions sa ON a.submission_id=sa.id JOIN public.submissions sb ON b.submission_id=sb.id`);
+    assert.ok(evidence.rows.some(match => match.crossWeek && match.exact && match.sameKind));
+    assert.ok(evidence.rows.some(match => match.filename && !match.exact));
+    const completed = (await admin.query("SELECT id FROM public.submissions WHERE photo_check_status='COMPLETE' LIMIT 1")).rows[0];
+    await admin.query("SELECT public.check_submission_photos($1)", [completed.id]);
+    assert.equal((await admin.query("SELECT count(*)::int AS total FROM public.photo_matches")).rows[0].total, evidence.rowCount);
+
+    const reviewDb = new PrismaClient({ adapter: new PrismaPg({ ...target, user: "rio_test_owner" }) });
+    memberTest.after(() => reviewDb.$disconnect());
+    const origin = "http://127.0.0.1:3001";
+    const password = randomBytes(24).toString("hex");
+    const account = await createAdminAccount("admin@example.invalid", password);
+    const review = await listen(memberTest, createAdminApp({ db: reviewDb, judging: reviewDb, origin, account,
+      demoDeadline: Date.now() + 600_000, reviewSafeguards: true, resultsPolicy: { count: 1, repeatWinners: "allow", publish: true, certificates: "winners" } }));
+    let cookie;
+    async function staff(path, body) {
+      return fetch(review.origin + "/api/admin" + path, {
+        headers: { origin, cookie: cookie ?? "", "Content-Type": "application/json" },
+        ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+      });
+    }
+    async function signIn(path, email) {
+      const response = await staff(path, { email, password });
+      assert.equal(response.status, 200);
+      return response.headers.get("set-cookie").split(";")[0];
+    }
+    const adminCookie = await signIn("/auth/login", account.email);
+    cookie = adminCookie;
+    const judgeEmail = "judge@example.invalid";
+    const judge = await (await staff("/judges", { name: "Fixture Judge", email: judgeEmail, password, confirmPassword: password, active: true })).json();
+    const entryPath = week => "/judging/entries/" + member.publicId + "-W" + week + "-01";
+    for (const week of [1, 2, 3]) assert.equal((await staff("/judging/weeks/" + week, { judgeIds: [judge.id] })).status, 204);
+    assert.equal((await staff(entryPath(1) + "/correction", {})).status, 403);
+    const mark = (points, version) => ({ scale: "weighted-tenths-v1", marks: Object.fromEntries(
+      ["creativity","precision","symmetry","skill","appeal"].map(key=>[key,points])), comments: "", finalize: true, version,
+      reason: "Reviewed the image again" });
+    assert.equal((await staff(entryPath(1), mark(80, 0))).status, 403);
+    cookie = undefined;
+    cookie = await signIn("/auth/judge-login", judgeEmail);
+    const judgeCookie = cookie;
+    for (const week of [1, 2, 3]) {
+      assert.equal((await staff(entryPath(week), mark(80, 0))).status, 200);
+      assert.equal((await staff(entryPath(week), mark(90, 1))).status, 200);
+      assert.equal((await staff(entryPath(week), mark(70, 1))).status, 409);
+      const read = await (await staff(entryPath(week))).json();
+      assert.equal(read.mine.total, 9);
+      assert.equal(read.canEditFinalized, true);
+    }
+    const detailPath = "/submissions/" + member.publicId + "-W2-01";
+    const judgeDetail = await (await staff(detailPath)).json();
+    cookie = adminCookie;
+    const adminDetail = await (await staff(detailPath)).json();
+    assert.deepEqual(judgeDetail.photoMatches, adminDetail.photoMatches);
+    assert.ok(judgeDetail.photoMatches.some(match => match.week !== 2 && match.exact));
+    assert.ok((await admin.query("SELECT 1 FROM public.judge_score_revisions WHERE reason IS NOT NULL")).rowCount >= 3);
+
+    const snapshot = [{ submissionId: member.publicId + "-W3-01", participantId: member.publicId, rank: 1 }];
+    await admin.query(`INSERT INTO public.weekly_publications (round_id,version,state,winners,resolution,approved_by,published_at)
+      VALUES ($1,1,'PUBLISHED',$2::jsonb,'','admin@example.invalid',now())`, [roundThree, JSON.stringify(snapshot)]);
+    cookie = judgeCookie;
+    assert.equal((await staff(entryPath(3), mark(75, 2))).status, 200);
+    assert.deepEqual((await admin.query("SELECT winners FROM public.published_weekly_results WHERE round_id=$1", [roundThree])).rows[0].winners, snapshot);
+    assert.equal((await admin.query("SELECT state FROM public.weekly_publication_amendments WHERE round_id=$1", [roundThree])).rows[0].state, "DRAFT");
+    await admin.query("UPDATE public.rounds SET status='CLOSED' WHERE id=$1", [roundThree]);
     assert.equal((await json("member-status", { whatsapp: phone, returningCode: member.returningCode })).status, 409);
   });
 });
@@ -731,7 +965,7 @@ test("adapter works with flexible demo mode for varied fictional participant det
       participants.set(row.publicId, row);
       return { publicId: row.publicId };
     },
-    async findUnique({ where }) {
+    async findFirst({ where }) {
       return participants.get(where.whatsapp ?? where.publicId) ?? null;
     },
   };
@@ -766,7 +1000,7 @@ test("adapter works with flexible demo mode for varied fictional participant det
     mockParticipants,
     { token, fixtures: new Set(), expiresAt, flexibleSynthetic: true },
     () => Date.now(),
-    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now }),
+    privatePhotoRoutes(fakeSubmissions, { token, roundId, expiresAt, origin: upstreamOrigin, now: Date.now, personDetector: async () => "present" }),
   );
   const upstream = await listen(t, upstreamApp);
 
@@ -832,4 +1066,98 @@ test("adapter works with flexible demo mode for varied fictional participant det
   const third = await submitWith(png3);
   assert.equal(third.status, 409);
   assert.equal((await third.json()).code, "WEEKLY_LIMIT_REACHED");
+});
+
+test("real person validation rejects bypassed and identical uploads before storage", async (t) => {
+  const demoPhoto = name => sharp(fileURLToPath(new URL("../../frontend/public/images/" + name, import.meta.url))).jpeg().toBuffer();
+  const kolam = await demoPhoto("kolam-demonstration.webp");
+  const person = await demoPhoto("kolam-with-participant-demonstration.webp");
+  const roundId = randomUUID();
+  const origin = "http://127.0.0.1:4401";
+  const expiresAt = Date.now() + 600_000;
+  let submissions = 0;
+  const service = { checkParticipant: async () => {}, submit: async () => {
+    submissions++;
+    return { created: true, publicId: "fixture" };
+  } };
+  const api = await listen(t, createPrivateRegistrationApp(undefined,
+    { token, fixtures: new Set(), expiresAt }, Date.now, privatePhotoRoutes(service, { token, expiresAt, origin, now: Date.now, roundId, maximumFileBytes:5*1024*1024 })));
+  const headers = { Origin: origin, Authorization: `Bearer ${token}` };
+  const check = (body, supplied = headers) => fetch(api.origin + "/api/private-photo-submissions/check-person", {
+    method: "POST", headers: { ...supplied, "Content-Type": "image/jpeg" }, body,
+  });
+  assert.equal((await check(person, { Origin: origin })).status, 401);
+  assert.equal((await check(person)).status, 204);
+  assert.equal((await check(Buffer.alloc(5*1024*1024+1))).status,413);
+  assert.equal((await (await check(kolam)).json()).code, "PERSON_NOT_DETECTED");
+  const grant = await fetch(api.origin + "/api/private-photo-submissions/grants", {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ publicId: "RIO001" }),
+  });
+  const { uploadGrant } = await grant.json();
+  const submit = (first, second) => {
+    const body = new FormData();
+    body.set("kolam", new Blob([first], { type: "image/jpeg" }), "main.jpg");
+    body.set("verification", new Blob([second], { type: "image/jpeg" }), "person.jpg");
+    return fetch(api.origin + "/api/private-photo-submissions", { method: "POST", body,
+      headers: { ...headers, "Idempotency-Key": randomUUID(), "X-RIO-Upload-Grant": uploadGrant } });
+  };
+  assert.equal((await (await submit(person, kolam)).json()).code, "PERSON_NOT_DETECTED");
+  assert.equal((await (await submit(kolam, kolam)).json()).code, "IDENTICAL_PHOTOS");
+  assert.equal((await submit(Buffer.alloc(5*1024*1024+1),person)).status,413);
+  assert.equal(submissions, 0);
+  assert.equal((await submit(kolam, person)).status, 201);
+  assert.equal(submissions, 1);
+  await assert.rejects(requirePerson(Buffer.alloc(0), async () => "uncertain"), { code: "PERSON_CHECK_INCONCLUSIVE" });
+  await assert.rejects(requirePerson(Buffer.alloc(0), async () => { throw Error("fixture failure"); }), { code: "PERSON_CHECK_UNAVAILABLE" });
+});
+
+test("official adapter requires the authenticated official photo profile and never emits a demo deadline", async (t) => {
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  let verified = false;
+  const competitionId = randomUUID();
+  const roundId = randomUUID();
+  let registrationChecks = 0;
+  const { app } = createPrivateWebsiteAdapterApp({
+    host:"127.0.0.1",port:4300,adapterOrigin:"https://registration.example.test",
+    upstreamBaseUrl:"http://127.0.0.1:4001",upstreamOrigin:"http://127.0.0.1:4401",
+    operatorToken:token,staticDir:tmpdir(),participantWorkflow:true,indianMobiles:true,clientWorkflow:true,
+    hosted:{ gatewayOrigin:"https://13.239.85.156",token:proxyToken,returningKey,recovery:true,official:true },
+  },async (url,options) => {
+    if (url === "http://127.0.0.1:4001/api/registrations") {
+      assert.equal(options.headers["X-RIO-Competition"],competitionId);
+      assert.equal(options.headers["X-RIO-Round"],roundId);
+      registrationChecks++;
+      return Response.json({code:"ROUND_CLOSED"},{status:409});
+    }
+    assert.equal(url,"http://127.0.0.1:4001/api/official-profile");
+    assert.equal(options.headers.Authorization,"Bearer "+token);
+    return Response.json(verified ? { official:true } : { clientWorkflow:true,expiresAt:Date.now()+60_000 });
+  });
+  const { origin } = await listen(t,app);
+  const endpoint = origin+"/api/private-test/status";
+  assert.equal((await fetch(endpoint)).status,401);
+  const headers = { Authorization:"Bearer "+proxyToken };
+  assert.equal((await fetch(endpoint,{ headers })).status,503);
+  verified = true;
+  const response = await fetch(endpoint,{ headers });
+  assert.equal(response.status,200);
+  const status = await response.json();
+  assert.equal(status.official,true);
+  assert.equal(status.demoDeadline,undefined);
+  assert.equal(status.maxPhotoBytes,undefined);
+  assert.match(status.uploadTicket,/^\d{13}\.[A-Za-z0-9_-]{43}$/);
+  const closed = await fetch(origin+"/api/private-test/registrations",{
+    method:"POST",headers:{...headers,Origin:"https://registration.example.test","Content-Type":"application/json"},
+    body:JSON.stringify({...fixture,whatsapp:"+916000000160",competitionId,roundId}),
+  });
+  assert.equal(closed.status,409);
+  assert.equal((await closed.json()).code,"ROUND_CLOSED");
+  assert.equal(registrationChecks,1);
+  const oversized = await fetch(origin+"/api/private-test/submissions?check=person",{
+    method:"POST",headers:{ Origin:"https://registration.example.test","X-RIO-Demo-Ticket":status.uploadTicket,
+      "Content-Type":"image/jpeg" },body:Buffer.alloc(5*1024*1024+1),
+  });
+  assert.equal(oversized.status,413);
+  assert.match((await oversized.json()).message,/5 MB/);
 });

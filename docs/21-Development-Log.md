@@ -602,3 +602,174 @@ The tested implementation commit is 2ce638d636ce0ab989396720161e33757d152a4f. Bo
 - Added a role-aware admin and judge workspace, individual scrypt accounts, explicit weekly rosters, a five-criterion rubric, score drafts, immutable finalization and append-only revisions. The admin gets individual score details and weekly summaries; a judge receives only the assigned rounds and their own review.
 - Passed 36 backend tests, 3 admin tests and the frontend test. Backend Prisma validation, builds, type checks, both app lint checks, public/hosted registration builds and admin build passed. All migrations applied on disposable PostgreSQL 17 with current ledger status and no Prisma schema drift. Mobile Chromium verified the mock-backed Next judge form and restricted navigation. Chromium also inspected the official site's loaded fonts and computed styles at 1280 px and 390 px.
 - Trusted HTTPS on the existing Sydney IP and Certbot renewal dry run passed. The IP SAN matched and app API routes returned 404 during preflight. Port 4000 remained healthy. Read-only TLS verification showed no sequential ID sequence or judge tables on RDS and no hosted reader/photo/judging roles. No live migration, judge creation, demo write, Vercel deployment or purchase was performed.
+
+
+## 2026-12-07 -- Judge password visibility and ten-point scoring
+
+- Added independent password visibility buttons to both fields in Create Judge and Reset Password. Retained validation, autocomplete and authentication. Controls start masked for each new form.
+- Converted scores at the admin frontend API boundary and preserved the fixed integer database scale. Field limits are 2.5, 2.5, 2, 1.5 and 1.5. Historical 63 points display as 6.3/10. Inputs use tenths and the existing server validation and exact ranking comparison still operate on integer points.
+- Admin lint, typecheck, production build and five tests passed. All 36 backend tests passed on disposable PostgreSQL. Playwright with a mocked local API verified independent toggles at 1280 and 390 px, historical score display, decimal validation and the exact unscaled API payload. No database rows, schema, AWS services, or deployments changed.
+
+
+## 2026-12-07 -- Weighted scoring feasibility and ranking proposal
+
+- Reviewed the judging SQL, Prisma models, server inputs and aggregation, and admin score conversion. Ran an exact integer-product check: 0.1 at 25% yields 0.025/10, and 0.1 at 15% yields 0.015/10. Neither fits the existing whole-number columns. Maximum marks resolve exactly to 10/10.
+- Documented the required precision change, historical score and draft safeguards, exact comparison rules and the proposed tie policy. Scoring code, migrations, database contents and hosted services were not changed. Application regression and browser checks await the implementation.
+
+
+## 2026-12-07 -- Exact weighted scoring and local migration
+
+- Added the approved precision migration and applied it to loopback PostgreSQL with a masked local administrator prompt. Verified migration history, both numeric(5,2) columns and unchanged counts of 7 participants, 0 submissions, 0 scores and 0 revisions. Restarted the local admin API and frontend. Port 4000 remained ready.
+- Added a versioned score payload with raw criterion tenths, server-side weights, null for missing draft marks, and full-precision aggregation before formatting. Historical totals and revisions remain intact. The existing finalized-review lock, role and roster checks, optimistic versioning and same-participant equal-entry handling remain enforced.
+- Prisma validation, both type checks and production builds, admin lint, 36 backend tests and five admin tests passed. Disposable PostgreSQL tests exercised pre-migration finalized data, fractional totals, multiple judges, equal entries, missing marks, drafts and locks. Desktop and mobile browser checks verified weighted inputs, exact preview, draft and finalization behavior. Hosted systems and winner logic were not changed.
+
+
+## 2026-12-07 -- Participant ordering and Rio Hospital administrator preparation
+
+- Reordered the participant and recent submission tables and aligned the pending rankings header. Kept existing query and mobile scroll behavior. Playwright verified ID-first order and ID search at 1280 and 390 pixels on the active local panel.
+- Added an optional protected candidate verifier with a display name, distinct email protection and both-role email checks. The existing account verifier remains in place. Opened local email and masked password prompts. Synthetic verification confirmed both administrator credentials and the candidate display name. Official credential entry and verification are tracked separately.
+- Admin lint, admin and backend type checks and builds, Prisma validation, 37 backend tests including disposable PostgreSQL scoring and five admin tests passed. Port 4000 remained ready. No migration, push, or hosted change was performed.
+
+
+## 2026-12-07 -- Weekly event features and deployment gate
+
+- Implemented exact ranking, unique participant selection, explicit manual tie review, approval and immutable publication. Published results expose only approved snapshot registration IDs and places. Added on-site updates and pdf-lib downloads protected by the existing returning proof and database identity check.
+- Verified ranking, provisional scores, approval order, concurrent publish retries, public output and private certificate authorization with synthetic data on disposable PostgreSQL. Preserved weighted scoring, judge form controls, existing registration and admin authentication. Checked the protected official candidate verifier without reading values into logs.
+- Existing gateway and Vercel sign-in probes responded as expected. EC2 SSH timed out. No hosted migration, permissions change, Vercel settings change, or push was performed. Deployment requires the approved cutover checks above.
+
+
+## 2026-12-07 — Final local release verification
+
+- Implemented the provisional three-prize policy and exact criterion comparisons, including legacy scores. Fully unresolved ties still require recorded admin review. Ranking responses page at 40 rows and shortlist only eligible prize positions and cutoff ties. The 4,500-participant and 9,000-entry ranking regression passed. This is a ranking check, not a hosted load test.
+- Reused the existing RIO logo in the on-demand demo PDF. Admin and identity-verified participant downloads share a stable issuance ID. Verified Tamil/Latin name rendering, certificate denial for unauthorized users and absent prizes, exact publication concurrency, and the existing registration, upload, judging and revision protections using disposable PostgreSQL and fictional data.
+- Passed 39 backend, five admin and one frontend tests, Prisma validation, lint for both frontend applications, and backend, Admin and hosted-profile website production builds with TypeScript checks. Browser checks at 1280 and 390 px verified all three prize labels, congratulations and the certificate control against local fixtures.
+- Checked the existing protected Rio Hospital candidate verifier metadata without printing secrets. No persistent database migration, hosted changes, production publication, registration activation or push was performed. The previous SSH timeout remains the hosted cutover blocker.
+
+## 2026-12-11 — Client handover fixes and deployment preparation
+
+The live sponsor gateway had a 16 KiB Admin body cap and the old sponsor editor/API capped inputs at 256 KiB, rejecting common images before a useful error. The previous sponsor route stored inline bytes. The candidate accepts actual JPEG/JFIF, PNG and WebP input up to 2 MiB, normalizes it and stores new logos in private S3. The existing metadata row stores a unique scoped object key. Sydney's candidate build and a synthetic S3 round trip passed. The Admin recovery list failed on a competition ownership column unavailable to its PostgreSQL role. The scoped grant and revised request/list flow supply ownership and contact metadata, keep public acknowledgements generic and avoid duplicate requests. Re-entering the flow no longer restores a private code. The original participant-specific quota was not verified from live evidence; the fixture confirms owned-scope counts and round isolation.
+
+Added competition-scoped Admin browsing, compact Dashboard, week-wise participant counts, lifecycle protections and a read-only developer cleanup inventory. Backend regression run passed 48 tests, with the expanded competition scenario passing again after correcting its synthetic phone fixture. Prisma validation and production builds passed, including the hosted registration build, and browser checks passed at 1440, 768 and 390 px. The Sydney demo candidate was staged before the guarded cutover.
+
+The deployed Sydney candidate passed the demo-only migration, TLS role checks and before/after fingerprints with the 17:17 IST recovery point. The authenticated gateway probe passed, port 4001 denied anonymous traffic and port 4000 retained PID 81646. A nested Nginx sponsor path initially returned 404; adding its explicit loopback upstream corrected it. The route accepts a 32 KiB request up to Admin authentication while the ordinary Admin cap still returns 413. The Admin and Registration unit suites passed 5 and 2 tests respectively. No official changes or test-data purge ran.
+
+Both Vercel Production checks succeeded for the Sydney-compatible release. Hosted Registration, Admin and Judge passed the browser checks at 1440, 768 and 390 px. Registration readiness and the public result feed returned 200; anonymous competition and recovery APIs returned 401. The final frontend follow-up accepts formatted Indian mobile numbers, normalizes older UUID-based registration IDs, and shows validation errors before sending a recovery request. Its frontend lint, production build and two unit tests passed.
+
+## 2026-12-12 — Official handover and verified demo inventory
+
+Confirmed that the ended demo competition still stored ACTIVE and had one entry each in Weeks 1 and 2, an assigned active judge in all three weeks, and zero published shortlists. The previous completion guard also required publication for the empty third week. The revised API skips empty weeks and names pending publication, unfinished uploads or final results. The expired draft had no scheduled submission window remaining, so it now shows Edit, Sponsors & Prizes and Delete only. The competitions UI lists each competition separately with IST dates and grouped actions.
+
+SSH, private RDS TLS and the baseline port 4000 check passed. The approved exact demo scopes contain 10 participants, 13 submissions, 26 photos, 5 sponsor logos, 10 legacy scores, 2 published shortlist versions and 3 recovery requests. The 31 private source keys were verified and copied to protected recovery objects. No cross-scope key reference was found. The official database remained separate with three retained rounds and zero participant, submission and photo rows at preflight. Local verification included a 49-test backend regression run, three Registration and five Admin tests, Prisma validation, TypeScript, lint, production builds, PostgreSQL lifecycle and exact-ID cleanup, and desktop/mobile browser checks for closed official registration and the competition action matrix.
+
+Sydney official migration and scoped grants passed at the 10:07 IST recovery point. The first round comparison included new ownership columns, and the first activation inherited the demo round list. Comparing only the original round columns, clearing demo-only variables, and resetting the two affected systemd start counters allowed verified activation without rerunning the migration. The Judge verifier matched, original official round values matched and port 4000 retained PID 81646. The official readiness probe passed on port 4001 and through HTTPS, and the official public snapshot had no active competition.
+
+## 2026-12-12 — Admin weekly records redesign
+
+Replaced history text lists with five record views, real private photo thumbnails and scoped links back from the existing participant and submission details. Week filters derive from stored rounds, registered participants are counted only when they have entries in that week, and published result views use snapshots instead of rebuilding historical results. Added separate historical rankings and shortlists, latest final prize order, and the existing certificate authorization. Historical workflow writes are rejected.
+
+Dashboard progress now shows submitted, reviewed and pending counts alongside the IST timeline. Rounds & Schedule uses compact sections, links to the existing authorized editor and opens the correct week's entries. The disposable PostgreSQL regression exercised 2-, 3- and 4-week publications, scoped counts, historical image routes, read-only enforcement and stored winner scores. The Sydney candidate built with the same dependency lockfile. Final browser checks passed on desktop, tablet and mobile. The confirmed 10:37 IST recovery point passed the guard, and Sydney verified the Admin-only cutover.
+
+## 2026-12-12 — Public hero and closed registration form
+
+Updated frontend/app/page.tsx and frontend/app/registration.tsx. Removed only the Tamil hero subtitle. Retained all form controls when closed and blocked registration, photo checks and uploads from the closed form. Lint, TypeScript, the official-profile production build and all three access regression tests passed.
+
+Playwright verified desktop, tablet and mobile layouts. Closed first-time and returning submissions sent no POST requests with sample files selected. A simulated opening restored form validation through the existing schedule refresh without reloading.
+
+## 2026-12-12 — Official contact and draft saves
+
+The operator reported HTTP 401 on POST /api/admin/competitions. Authentication rejects missing, expired or invalidated sessions before the draft handler. Admin sessions are process-local, and a service restart was observed. The reported workflow HTTP 404 is expected with no active competition. The official role, round constraints and retained legacy rows passed a TLS-verified read-only preflight. The isolated official-role fixture verified 2-, 3- and 4-round create, edit, sponsor listing and manual activation with dynamic prize counts and hamper details. Browser retry after a simulated 401 retained exactly the same form payload. The existing 16 KiB gateway limit also rejected larger drafts with HTTP 413. A scoped gateway reload fixed that limit and passed auth, readiness and unchanged PID checks. Both frontend lint and TypeScript production builds, five Admin tests, three registration access tests, backend build and Prisma validation passed.
+
+## 2026-12-12 — Sponsor, prize and contact presentation
+
+Updated the public page, sponsor component, sponsor section, styles, content and public configuration types. Verified one, two and four sponsors in Playwright on desktop, tablet and mobile, including hover, click, tap, keyboard, optional links, reduced motion, configuration refresh, visible prizes and no overflow. Frontend lint, TypeScript, three access tests and the official profile production build passed. Live verification follows deployment.
+
+## 2026-12-12 — Shortlist confirmation and Rankings
+
+Read-only TLS review confirmed both saved Week 1 entries exactly matched the finalized scores and current recommendations. The limit was two, the participants were distinct, judging was complete, publication was open and the writer had SELECT and INSERT. The saved state was REVIEW, while the publish API required APPROVED and the UI never sent that step. The confirmation now writes both audited versions atomically. Isolated PostgreSQL regression passed two-, three- and four-week workflows, real Admin authentication for shortlist and final publication, duplicate retries, selection persistence, stale limits and score revisions, participant status, public results and final rankings.
+
+The Admin production build, TypeScript, lint and five Admin tests passed. The backend build and Prisma validation passed. The general suite passed 40 tests with three PostgreSQL suites skipped in that run; the affected PostgreSQL ownership suite passed separately. Playwright verified the action spacing, confirmation dialog, duplicate-click prevention and stale-limit refresh at desktop, tablet and mobile widths.
+
+## 2026-12-12 — Recovery and final UI corrections
+
+Parent mobile input was not passed to the recovery component, whose validation read separate state. Some controls lacked the standard field wrapper. Dashboard recovery loaded only the selected competition. The Judges summary queried a legacy publication table unavailable to the official role. The replacement keeps scoped assignment and reassignment controls and uses the weekly scoring store. Isolated PostgreSQL with official role grants passed recovery through the real adapter, persistence, generic unknown and invalid responses, duplicate requests, active preference, historical ambiguity, password-confirmed reset, old-code rejection and certificate download. It also passed weekly and final publication and consented name projection. Admin and frontend lint, TypeScript builds, Prisma validation, five Admin and three site tests, and desktop/tablet/mobile browser fixtures passed.
+
+## 2026-12-12 — Admin winner contacts and layout
+
+Added winner cards with the published prize position, score, submission and week, plus scoped contact, certificate and details actions. Removed the empty assignment column after publication and preserved saved assignment states and review controls. Grouped schedule information and aligned Dashboard progress with the timeline. Added official-role coverage for contact privacy, historical association, correct certificate downloads and rejection of stale PDF links.
+
+## 2026-12-12 - Public landing page registration and Tamil copy
+
+Updated frontend/app/registration.tsx, returning-code-recovery.tsx, registration-copy.tsx, competition-rules.tsx, content.ts and globals.css. Added a self-hosted Noto Sans Tamil subset and its OFL. Verified with frontend lint, typecheck, official-profile production build, three demo-access tests and Chromium checks at 320, 360, 375, 390, 414, 768 and 1440 px. Browser fixtures covered form layout, Tamil font loading, rules link and Escape dismissal, unchecked optional consent, mandatory Instagram validation and the closed-window response. The tested validation paths sent no write requests. Implemented - Awaiting Review. Client review is requested for the Tamil consent and prize eligibility wording.
+
+## 2026-12-12 - Bilingual public landing page refinement
+
+Updated frontend/app/registration.tsx, registration-copy.tsx, participant-updates.tsx, competition-rules.tsx and globals.css. Frontend lint, TypeScript, all three access regression tests and the official-profile production build passed. Chromium screenshots at 320, 360, 375, 390, 414, 768, 1024 and 1440 px were reviewed. Isolated browser requests covered a long filename and preview, closed and invalid submission, a successful receipt, recovery loading, participant update and certificate actions, and rules dialog opening, keyboard dismissal, and scrolling. No production data was written.
+
+## 2026-12-12 - Compact bilingual registration controls
+
+Updated public registration, registration copy, recovery, participant updates, competition rules and styles. Frontend lint, TypeScript, three access regression tests and the official-profile production build passed. Chromium checks at 320, 390, 768, 1024 and 1440 px covered card sizing, picker and file-status alignment, filename wrapping, image preview and removal, closed-registration feedback, returning-code labels and all 14 rules. Screenshot review confirmed stacked mobile and tablet cards and aligned desktop cards.
+
+## 2026-12-12 - Bilingual public judging criteria
+
+Edited frontend/app/content.ts, page.tsx and globals.css for bilingual judging copy. Frontend lint, TypeScript, three access regression tests and the official-profile production build passed. Reviewed Chromium screenshots at 320, 390, 768, 1024 and 1440 px. Verified five bilingual cards and their weights, rules and consent translations, English-only routine controls, and responsive photo alignment with a long filename.
+
+## 2026-12-12 - Compact public registration form
+
+Changed frontend/app/registration.tsx, registration-copy.tsx and globals.css. Frontend lint, TypeScript, three access regression tests and the production build passed. Reviewed full registration screenshots at 320, 390, 768, 1024 and 1440 px. Compared initial form heights at 390, 768 and 1440 px against 66424c6: 2081 to 1804, 1805 to 1549 and 1339 to 1079 px. Isolated Chromium checks verified closed-registration feedback, returning fields, required flags, upload alignment, recovery validation and a mocked recovery response.
+
+## 2026-12-14 - Client revision phase 1 public landing page
+
+Updated public content, page, rules, registration copy, sponsor rendering and metadata in frontend/app and added approved artwork to frontend/public/images/sponsors. The Toyota PDF was rendered to WebP with all marks intact. Only surplus outer whitespace was trimmed from the Theni variants to improve legibility. Verified 8b9f43d on the remote deployment branch with a successful public Vercel status. Lint, TypeScript, three access regression tests and production build passed. Chromium checked 320, 390, 768, 1024 and 1440 px, sponsor fallback and configured precedence, a full four-group rotation and reduced motion, rules, schedule, four weights, metadata and mobile registration. No production writes were performed.
+
+## 2026-12-14 - Phase 2 revised competition workflow
+
+Added the revised-competition migration and restricted grants, transactional IST entry limits, final qualification and explicit result snapshots, coordinated Registration/Admin/Judge UI and route-specific upload limits. Ran Prisma validation, backend TypeScript and production build, Admin and Registration lint, TypeScript, production builds and their regression suites (5 and 3 tests). Backend: 51 passed on disposable PostgreSQL 17. The direct adapter accepted a 10,055,767-byte JPEG and a 10,278,393-byte PNG in one entry and rejected a photo over 10 MiB. Fixtures exercised midnight rollover, concurrent requests, failure cleanup, final-round access and scoring, approval and publication, winner-only certificates, historical scores and legacy flows. A restricted legacy recovery fixture also caught a redundant phone-column read by the judging role. Legacy recovery now reads the recipient through the existing Admin reader, with official identity checks preserved. Chromium at 390, 768 and 1440 px exercised revised criteria, upload limit guidance, responsive registration and final returning-participant access with mock public endpoints, and the legacy five-criteria/5 MB fallback. Staff Chromium checks at the same widths covered draft controls, dashboard counts, round 53 / entry 03 routing, final shortlist endpoints, and four-criterion weighted scoring and finalization through the Admin proxy. No production data or settings were changed.
+
+## 2026-12-14 - Phase 3 final verification and coordinated release
+
+Added the Admin schedule preset and backend/DB pending-policy activation guard. Corrected the public exclusive-midnight date display and enforced the 5 MiB hosted default in both upload services with matching error responses. Ran npm run prisma:validate, typecheck and build for backend and npm test with disposable PostgreSQL 17 (51 passed). Admin/site lint, type checks, production builds and regression tests (5 and 3 passed) completed. Production npm audit reported zero advisories in all three projects. Mocked Chromium at 390, 768 and 1440 px verified exact date ranges, Tamil title, sponsor fallback/grouping/override and mobile rotation, the 5 MB form, Admin preset and four-criterion Judge finalization. Isolated tests covered access and recovery, legacy scores, IST daily concurrency, shortlist and award publication, winner certificates, explicit opt-in 10 MiB support and rejection over 5 MiB under the hosted default, without live test writes. Registration, Admin and Judge URLs and public status returned HTTP 200, while anonymous Admin access returned 401. The public API reported no active official competition. Strict SSH attempts timed out before auth. No hosted migration or deployment ran.
+
+## 2026-12-14 - Final-round allowance and sponsor marquee
+
+Added the ONCE preset and final form gating, improved final-round gallery labels, dashboard submission counts and Select Top N. The 51 backend tests on disposable PostgreSQL 17 include three general round Top 10 publications, cross-round deduplication, unpublished selection exclusion, distinct final submissions, final failure recovery and concurrent/same-day/next-day rejection, independent four-way scores, a published final Top 10, three awards and winner-only PDFs. Five Admin and three frontend tests, Prisma validation, both frontend lint/type checks and production builds passed. Isolated Chromium at 390, 768 and 1440 px exercised sponsor movement, hold on hover, reduced motion, fallback/override, final eligibility, 5 MB guidance, final confirmation, shortlist controls and Judge scoring. Local screenshot files are in output/playwright/rio-final-policy.
+
+## 2026-12-14 — Participant Updates and certificate hotfix
+- Reused the verified text cast in backend/src/participant-results.ts. Weekly snapshots, final eligibility and award lookup stay scoped and authenticated.
+- Updated backend/src/winner-certificate.ts to embed a TrueType subset. Checked English and Tamil in Poppler and MuPDF and preserved certificate IDs.
+- Ran the PostgreSQL 17 competition fixture and event-results tests covering published weekly shortlists, private final eligibility and Top 10, published winner results, and certificate access. Registration and Admin lint, type checks and production builds and backend TypeScript and build passed.
+- Built the verified source candidate on Sydney. Existing official TLS and protected-data fingerprints checked; production remains recovery-gated. The isolated registration and staff demo pages returned HTTP 200.
+
+## 2026-12-14 — Season 2 prizes and sharing preview
+Updated the landing cards and the Admin season preset. Extracted the product crops from the supplied mobile creative and placed the supplied social creative on a landscape JPEG without cropping. Frontend and Admin lint, type checks and production builds passed. A focused preset comparison confirmed that all three positions, English names and Tamil details match the public page, and the final-round ONCE setting remains in place.
+
+## 2026-12-14 — Associate Partners heading
+
+Changed only the sponsor heading in frontend/app/optional-sections.tsx to Associate Partners.
+
+## 2026-12-14 — Production performance and controlled demo
+
+- Confirmed the deployment baseline at 10f6449 and Sydney Admin/photo release at 60a8905. SSH observed a two-vCPU t3.micro, 909 MiB RAM (376 MiB available), 87% disk usage and healthy services. The official TLS session showed 3 active database connections including the audit session, max_connections=79 and a database of 10,557,107 bytes. CPU credits and RDS Console metrics were unavailable under the existing read-only role.
+- Chromium verified image selection and no horizontal overflow at 1440 px and 390 px. Cold image resource sizes before and after: display logo 343,784 → 30,406 bytes, mobile hero 247,452 → 90,300, mobile About 317,982 → 194,910. The production baseline and localhost candidate navigation times used different delivery paths and are not a latency A/B.
+- On the read-only completed local demo the median Dashboard, weekly shortlist, participant page, gallery API and Judge entry detail calls were 35, 34, 32, 34 and 55 ms. The gallery previously pulled full originals. Twelve representative local originals were 779,637 bytes versus 280,238 for previews, with a 40 ms median cold generation time. A staged Sydney S3 probe read a retained synthetic original (266,250 bytes, 277 ms) and generated a private preview (46,750 bytes, 143 ms cold, under 1 ms warm). These are not browser next-entry latency claims.
+- Ran backend TypeScript, Prisma validation, build and PostgreSQL regression with the opt-in load profile, 54 passing tests. Registration and Admin lint, TypeScript and builds passed. The isolated load profile used the actual model, PostgreSQL, duplicate checks and temporary disk storage. At one user, 1/1 succeeded in 420 ms. At five users, 2/5 completed (3.74 completed/s in a short burst) and three received 429. p50/p95/p99 were 223/535/535 ms, including failures. Peak test-process RSS was 596,484 KiB across the fixture. Counts reconciled with no extra completed submissions or photo objects. Stopped before the next tier. No S3-backed registration capacity was measured.
+- Preserved the earlier completed test event and the isolated local demo. The former has 8 participants, 12 entries, 24 image keys and 3 final award rows. Saved the exact-ID inventory in protected local storage. No hosted test records were created and no cleanup was executed.
+
+## 2026-12-14 — Concurrent photo submissions and production test preflight
+
+- Reproduced the registration guard with 31 distinct fixture numbers. Request 31 returned RATE_LIMITED with Retry-After. The earlier two PHOTO_UPLOAD_BUSY responses came from the two-slot website adapter. The third 429 happened during registration and had been recorded without its payload; the shared registration window was already partially consumed by the lifecycle fixture. The benchmark now starts with an independent registration router window.
+- Added a FIFO queue capped at three waiters and four seconds, before multipart parsing. Queued disconnects release their place. The two processing slots, model concurrency, 5 MiB limit, participant reservations, idempotency and Nginx limits are unchanged. The official adapter skips one redundant status lookup for requests already pinned to a round; the database writer still checks that round inside the transaction.
+- The actual detector, duplicate check, temporary PostgreSQL and disk-object fixture completed 1/1 at 512 ms and 5/5 at p50/p95 1056/1313 ms (3.81/s burst, 0 failures). At ten, 5/10 completed and five hit PHOTO_UPLOAD_BUSY; stopped escalation. Five-user upload p95 1120 ms. Fixture snapshots saw 11 DB sessions, 3047 CPU ms, max RSS 684960 KiB, Admin gallery JSON 99 ms and authorized Judge fixture preview 29 ms. These local bursts are not sustained AWS capacity estimates.
+- Backend TypeScript, Prisma validation, build and 56 tests passed. Registration frontend lint, TypeScript and official Vercel build passed. Sydney at preflight had 387 MiB available, 234 MiB swap in use, 2.5 GB disk free, load average 0.00 and a t3.micro configuration. RDS was db.t4g.micro per the previous console and had 1 observed session of 79. CloudWatch denied credit metrics. Reclaimable review candidates include the 230 MiB npm cache and old staging directories after dependency and rollback checks; no deletion was performed.
+- Production still had only the earlier completed named test event. Pause leaves the competition publicly visible and archive requires completion, so an interrupted new event cannot be hidden with the supported non-destructive controls. No test event or participant records were created. The prior exact-ID inventory stays valid subject to a fresh cleanup recheck.
+
+## 2026-12-14 — Instagram and safe competition deactivation
+
+Added the bilingual Instagram panel and unchanged independent required confirmation and optional photo consent. Chromium at 1440, 768 and 390 px verified the official link in a new tab, retained form values, default unchecked boxes, independent choices and no overflow. Added confirmed ADMIN-only deactivation and reactivation using migration 20261214050000_competition_deactivation, which expands only the existing status constraint. Exercised public fallback, submission closure, reactivation, published records and certificates, completion and archive in disposable PostgreSQL. Frontend lint, TypeScript and production build, backend TypeScript/build and Prisma validation passed. Sydney staging reused the existing dependency lockfile. No hosted writes or uploads were made in preflight.
+
+### December 17 — Remove personal Instagram profile collection
+
+Removed the bilingual form field and its validation and submission dependency, plus profile-based Admin, shortlist and award checks. Retained the required official-page follow confirmation, score ordering, manual selection, Top 10, exclusive final and certificate hold. A stale registration client may still send the old key, which is ignored, and a stale Admin client receives an empty profile array. No database migration or S3 changes are needed.
+
+Backend build and the two targeted test suites passed (19 tests). Public frontend passed 12 tests, lint, typecheck and the official production build. Admin lint, typecheck and production build passed. Four Playwright fixture cases passed (desktop and mobile, new and returning); they intercepted all participant writes. The production custom domain returned HTTP 200. The stable Vercel URL redirected to it. Both official snapshot endpoints reported open registration, and both staff sign-in URLs returned HTTP 200. Sydney SSH, port 4000 readiness, and all four running service statuses passed. Compiled Sydney candidate files were uploaded to an inactive staging directory and all four SHA-256 sums matched. The 11:55 IST Sydney recovery point expired at 12:15 IST. The EC2 role cannot call DescribeDBInstances. Cutover, Git push and live candidate checks await fresh recovery evidence.
+
+Sydney candidate directories were prepared without switching services. Their JavaScript syntax, staged-file integrity and the cutover script’s read-only preflight passed. The rollback keeps the prior Admin and photo releases and restores only those services. Protected fingerprints use a fixed cutoff so later registrations and submissions do not change the comparison.

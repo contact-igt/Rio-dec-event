@@ -3,7 +3,7 @@ import { adminCookie, adminUpstream } from "./lib/server-api";
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  if (process.env.RIO_ADMIN_DEPLOYMENT !== "demo" && /^\/(dashboard|judges|rankings|rounds|settings|winners)(?:\/|$)/.test(path)) {
+  if (process.env.RIO_ADMIN_DEPLOYMENT !== "demo" && /^\/(competitions|dashboard|judges|rankings|rounds|settings|winners)(?:\/|$)/.test(path)) {
     const cookie = adminCookie(request.cookies.get("rio_admin_session")?.value);
     if (cookie) {
       try {

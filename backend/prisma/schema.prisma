@@ -26,9 +26,10 @@ enum ImageKind {
 
 model Participant {
   id             String       @id @default(uuid()) @db.Uuid
+  competitionId  String?      @map("competition_id") @db.Uuid
   publicId       String       @unique @default(dbgenerated("('RIO'::text || to_char(nextval('participant_registration_id_seq'::regclass), 'FM9999999999999999000'::text))")) @map("public_id")
   legacyPublicId String?      @unique @map("legacy_public_id")
-  whatsapp       String       @unique @db.VarChar(16)
+  whatsapp       String       @db.VarChar(16)
   name           String
   relationName   String       @map("relation_name")
   age            Int
@@ -36,16 +37,29 @@ model Participant {
   locality       String
   address        String
   consentAt      DateTime     @map("consent_at") @db.Timestamptz(3)
+  instagramConfirmedAt DateTime? @map("instagram_confirmed_at") @db.Timestamptz(3)
+  instagramProfileUrl String? @map("instagram_profile_url")
+  instagramUsername String? @map("instagram_username")
+  instagramStatus String @default(dbgenerated("'PENDING'::text")) @map("instagram_status")
+  instagramReviewedBy String? @map("instagram_reviewed_by")
+  instagramReviewedAt DateTime? @map("instagram_reviewed_at") @db.Timestamptz(3)
+  instagramNotes String? @map("instagram_notes")
+  photoUsageConsent Boolean? @map("photo_usage_consent")
+  photoUsageRecordedAt DateTime? @map("photo_usage_recorded_at") @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   submissions    Submission[]
+  returningCodeRequests ReturningCodeRequest[]
+  returningCodeReplacement ReturningCodeReplacement?
 
   @@map("participants")
 }
 
 model Round {
+  exclusiveFinal Boolean        @default(false) @map("exclusive_final")
   id          String       @id @default(uuid()) @db.Uuid
-  number      Int          @unique
+  competitionId String?    @map("competition_id") @db.Uuid
+  number      Int
   opensAt     DateTime     @map("opens_at") @db.Timestamptz(3)
   closesAt    DateTime     @map("closes_at") @db.Timestamptz(3)
   status      RoundStatus  @default(PLANNED)
@@ -53,16 +67,36 @@ model Round {
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   submissions Submission[]
   judgingWeek JudgingWeek?
+  publication WeeklyPublication?
+  scoreCorrectionRequests PublishedScoreCorrectionRequest[]
+  judgeReassignments JudgeReassignment[]
+  scoreAmendments PublishedScoreAmendment[]
+  publicationAmendments WeeklyPublicationAmendment[]
 
   @@map("rounds")
 }
 
+model WeeklyPublication {
+  roundId     String    @id @map("round_id") @db.Uuid
+  state       String
+  version     Int
+  winners     Json
+  resolution  String
+  approvedBy  String?   @map("approved_by")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+  round       Round     @relation(fields: [roundId], references: [id], onDelete: Restrict)
+
+  @@map("weekly_publications")
+}
+
 model Submission {
   id                   String           @id @default(uuid()) @db.Uuid
+  competitionId        String?          @map("competition_id") @db.Uuid
   publicId             String           @unique @map("public_id")
   participantId        String           @map("participant_id") @db.Uuid
   roundId              String           @map("round_id") @db.Uuid
   slot                 Int
+  entryKey             String?          @map("entry_key")
   status               SubmissionStatus @default(RESERVED)
   reservationExpiresAt DateTime?        @map("reservation_expires_at") @db.Timestamptz(3)
   submittedAt          DateTime?        @map("submitted_at") @db.Timestamptz(3)
@@ -90,6 +124,8 @@ model Judge {
   updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   assignments    JudgingAssignment[]
   scores         JudgeScore[]
+  replacedAssignments JudgeReassignment[] @relation("PreviousJudge")
+  replacementAssignments JudgeReassignment[] @relation("ReplacementJudge")
 
   @@map("judges")
 }
@@ -119,7 +155,7 @@ model JudgeScore {
   submissionId String               @map("submission_id") @db.Uuid
   judgeId      String               @map("judge_id") @db.Uuid
   marks        Json
-  total        Int
+  total        Decimal              @db.Decimal(5, 2)
   comments     String
   version      Int
   finalizedAt  DateTime?            @map("finalized_at") @db.Timestamptz(3)
@@ -127,6 +163,8 @@ model JudgeScore {
   submission   Submission           @relation(fields: [submissionId], references: [id], onDelete: Restrict)
   judge        Judge                @relation(fields: [judgeId], references: [id], onDelete: Restrict)
   revisions    JudgeScoreRevision[]
+  correctionRequests PublishedScoreCorrectionRequest[]
+  amendments PublishedScoreAmendment[]
 
   @@unique([submissionId, judgeId])
   @@index([judgeId, finalizedAt])
@@ -137,14 +175,51 @@ model JudgeScoreRevision {
   scoreId    String     @map("score_id") @db.Uuid
   version    Int
   marks      Json
-  total      Int
+  total      Decimal    @db.Decimal(5, 2)
   comments   String
   finalized  Boolean
+  reason     String?
   recordedAt DateTime   @default(now()) @map("recorded_at") @db.Timestamptz(3)
   score      JudgeScore @relation(fields: [scoreId], references: [id], onDelete: Restrict)
 
   @@id([scoreId, version])
   @@map("judge_score_revisions")
+}
+
+model ReturningCodeRequest {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  participantId    String      @map("participant_id") @db.Uuid
+  requestedAt      DateTime    @default(now()) @map("requested_at") @db.Timestamptz(6)
+  resolvedAt       DateTime?   @map("resolved_at") @db.Timestamptz(6)
+  resolvedBy       String?     @map("resolved_by")
+  verificationNote String?     @map("verification_note")
+  participant      Participant @relation(fields: [participantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([participantId, requestedAt(sort: Desc)], map: "returning_code_requests_recent_idx")
+  @@map("returning_code_requests")
+}
+
+model ReturningCodeReplacement {
+  participantId String      @id @map("participant_id") @db.Uuid
+  codeHash      Bytes       @map("code_hash")
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@map("returning_code_replacements")
+}
+
+model PublishedScoreCorrectionRequest {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roundId      String     @map("round_id") @db.Uuid
+  scoreId      String     @map("score_id") @db.Uuid
+  scoreVersion Int        @map("score_version")
+  requestedBy  String     @map("requested_by")
+  reason       String
+  requestedAt  DateTime   @default(now()) @map("requested_at") @db.Timestamptz(6)
+  round        Round      @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  score        JudgeScore @relation(fields: [scoreId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([scoreId, scoreVersion], map: "published_score_correction_requests_score_id_score_version_key")
+  @@map("published_score_correction_requests")
 }
 
 model SubmissionImage {
@@ -154,10 +229,60 @@ model SubmissionImage {
   objectKey    String     @unique @map("object_key")
   contentType  String     @map("content_type")
   sizeBytes    Int        @map("size_bytes")
+  sha256       String?
+  perceptualHash String?  @map("perceptual_hash")
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
 
   @@unique([submissionId, kind])
+  @@index([sha256], map: "submission_images_sha256_idx")
   @@map("submission_images")
+}
+
+model JudgeReassignment {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roundId            String   @map("round_id") @db.Uuid
+  previousJudgeId    String   @map("previous_judge_id") @db.Uuid
+  replacementJudgeId String   @map("replacement_judge_id") @db.Uuid
+  assignedBy         String   @map("assigned_by")
+  reason             String
+  assignedAt         DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  round              Round    @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  previousJudge      Judge    @relation("PreviousJudge", fields: [previousJudgeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  replacementJudge   Judge    @relation("ReplacementJudge", fields: [replacementJudgeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@map("judge_reassignments")
+}
+
+model PublishedScoreAmendment {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roundId     String     @map("round_id") @db.Uuid
+  scoreId     String     @map("score_id") @db.Uuid
+  proposedBy  String     @map("proposed_by")
+  proposedAt  DateTime   @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  reason      String
+  marks       Json
+  total       Decimal    @db.Decimal(5, 2)
+  approvedBy  String?    @map("approved_by")
+  approvedAt  DateTime?  @map("approved_at") @db.Timestamptz(6)
+  round       Round      @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  score       JudgeScore @relation(fields: [scoreId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([roundId], map: "published_score_amendments_round_idx")
+  @@map("published_score_amendments")
+}
+
+model WeeklyPublicationAmendment {
+  roundId     String    @map("round_id") @db.Uuid
+  version     Int
+  state       String
+  winners     Json
+  resolution  String
+  approvedBy  String?   @map("approved_by")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  round       Round     @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([roundId, version])
+  @@map("weekly_publication_amendments")
 }

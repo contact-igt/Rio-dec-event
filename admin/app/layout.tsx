@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "RIO Kolam | Administration",
-  description: "Private administration workspace for the RIO Margazhi Kolam Competition.",
+  description: "Private administration workspace for Mangaiyarum Margaliyum.",
   referrer: "no-referrer",
   icons: { icon: "/images/rio-hospital-logo.png" },
   robots: { index: false, follow: false },
