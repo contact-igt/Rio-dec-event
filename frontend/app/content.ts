@@ -11,18 +11,18 @@ export const competition = {
 
 export const rio2026 = {
   tamilTitle: "மங்கையரும் மார்கழியும்",
-  startsOn: "2026-12-16",
+  startsOn: "2026-12-19",
   endsOn: "2027-01-16",
   shortlistLimit: 10,
   rounds: [
-    { opensOn: "2026-12-16", closesOn: "2026-12-26", shortlistOn: "2026-12-27" },
+    { opensOn: "2026-12-19", closesOn: "2026-12-26", shortlistOn: "2026-12-27" },
     { opensOn: "2026-12-27", closesOn: "2027-01-02", shortlistOn: "2027-01-03" },
     { opensOn: "2027-01-03", closesOn: "2027-01-09", shortlistOn: "2027-01-10" },
   ],
   finalOpensOn: "2027-01-11",
   finalClosesOn: "2027-01-15",
   finalistsOn: "2027-01-16",
-  winnersOn: "2027-01-17",
+  winnersOn: "2027-01-18",
 } as const;
 
 export const weeks = rio2026.rounds.map((_, index) => `Week ${index + 1}`);

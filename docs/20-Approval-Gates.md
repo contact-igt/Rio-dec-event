@@ -267,3 +267,7 @@ User approved the application-level queue and guarded rollout. The new productio
 The user approved the dedicated Instagram panel, non-destructive deactivation, guarded rollout and a temporarily visible production test after safe deactivation is deployed. Activation requires approved test contacts and photos, a fresh recovery gate and a verified restoration procedure. Cleanup is excluded.
 
 December 17. Approved for implementation by the user through the attached Season 2 brief. Scope is removal of personal Instagram URL collection and dependent Admin and selection behavior, with production deployment authorized subject to the existing RDS and live-service gates. Implemented — Awaiting Review. No migration, grant, destructive action or competition configuration change is in scope.
+
+## 2026-12-18 — Competition start and winner announcement date update
+
+The user authorized updating the competition start date to December 19, 2026 (with period December 19, 2026 to January 16, 2027) and the final winner announcement date from January 17, 2027 to January 18, 2027 on `feature/admin-panel`. Implemented — Awaiting Review locally (`frontend/app/content.ts`, `admin/lib/rio-event-schedule.ts`, and `backend/test/competition-ownership.test.mjs`). Hosted database, AWS resources, and deployments are outside this local change.
