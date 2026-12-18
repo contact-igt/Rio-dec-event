@@ -242,6 +242,8 @@ async function uploadTarget(): Promise<{ url: string; headers: Record<string, st
   return { url: origin.origin + path, headers: { "X-RIO-Demo-Ticket": payload.uploadTicket }, credentials: "omit" as const };
 }
 
+const registrationUnconfirmed = "We could not confirm your registration. Try again. If your number is already registered and you did not receive a code, request code recovery below.";
+const uploadUnconfirmed = "We could not confirm that your entry was submitted. Both photos are still selected. Retry the upload to confirm.";
 const checkRetry = "Could not verify this photo. Retry or choose a clearer Person with Kolam photo.";
 const photoBusy = "Photo uploads are busy. Your photos are still selected. Wait a moment and retry.";
 const hostedPhotoGateway = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
@@ -288,6 +290,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [workflow, setWorkflow] = useState(false);
   const [indianMobiles, setIndianMobiles] = useState(false);
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
+  const [registrationUncertain, setRegistrationUncertain] = useState(false);
   const [maximumPhotoBytes, setMaximumPhotoBytes] = useState(previousPhotoLimit);
   const [registrationId, setRegistrationId] = useState("");
   const [dayRefresh, refreshDay] = useState(0);
@@ -397,6 +400,10 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     confirmation.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [local, privateSubmission, publicId, submissionId]);
 
+  useEffect(() => {
+    if (!submitting && error) partialConfirmation.current?.focus();
+  }, [submitting, error]);
+
   function clearIssue(field: keyof FormIssues) {
     setFormIssues((current) => {
       if (!current[field]) return current;
@@ -492,6 +499,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     setRegistrationId("");
     setFormIssues({});
     setError("");
+    setRegistrationUncertain(false);
     heading.current?.focus();
   }
 
@@ -551,6 +559,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           participantProof.current = { mobile:verifiedMember.mobile,code:returningCode.trim(),context:verifiedMember.context };
         } else {
           setSubmitPhase("registering");
+          setRegistrationUncertain(false);
           let regResponse: Response;
           try {
             regResponse = await fetch("/api/private-test/registrations", {
@@ -562,17 +571,21 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               signal: AbortSignal.timeout(12_000),
             });
           } catch {
-            setError("Could not confirm registration. Verify the private adapter and backend are running and try again.");
+            setRegistrationUncertain(workflow);
+            setError(registrationUnconfirmed);
             return;
           }
           const regResult = await readJsonSafely(regResponse);
-          if (regResponse.status === 201 && typeof regResult?.publicId === "string" &&
-              participantIdPattern.test(regResult.publicId)) {
+          const newCode = typeof regResult?.returningCode === "string" ? regResult.returningCode : "";
+          const registered = regResponse.status === 201 && typeof regResult?.publicId === "string" &&
+            participantIdPattern.test(regResult.publicId) &&
+            (!workflow || (completeReturningCode(newCode) && newCode.startsWith(regResult.publicId + ".")));
+          if (registered && typeof regResult?.publicId === "string") {
             registeredParticipantRef.current = regResult.publicId;
             setRegisteredParticipantId(regResult.publicId);
-            if (typeof regResult.returningCode === "string") {
-              participantProof.current = { mobile:values.whatsapp ?? "",code:regResult.returningCode,context:verifiedMember?.context };
-              setIssuedCode(regResult.returningCode);
+            if (newCode) {
+              participantProof.current = { mobile:values.whatsapp ?? "",code:newCode,context:verifiedMember?.context };
+              setIssuedCode(newCode);
             }
             uploadIdempotencyKeyRef.current ??= crypto.randomUUID();
           } else if (regResponse.status === 422 && regResult?.fields && typeof regResult.fields === "object") {
@@ -583,9 +596,14 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             return;
           } else if (regResponse.status === 409 && (!workflow || regResult?.code === "ALREADY_REGISTERED")) {
             if (workflow) {
+              setRegistrationUncertain(true);
               setMember((current) => current && current.mobile === mobile ? { ...current, registered: true, remaining: null } : current);
             }
             setError(workflow ? "This WhatsApp number is registered. Use your private returning code." : "This WhatsApp number is already registered.");
+            return;
+          } else if (regResponse.ok || regResponse.status >= 500) {
+            setRegistrationUncertain(workflow);
+            setError(registrationUnconfirmed);
             return;
           } else if (typeof regResult?.message === "string") {
             setError(regResult.message);
@@ -639,13 +657,17 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           crossOrigin: hostedPhotoGateway, onWait: waiting => setSubmitPhase(waiting ? "retrying" : "uploading"),
         }));
       } catch {
-        setError("Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.");
-        partialConfirmation.current?.focus();
+        setError(uploadUnconfirmed);
         return;
       }
 
-      if ((uploadResponse.status === 201 || uploadResponse.status === 200) &&
-          typeof uploadResult?.publicId === "string" && uploadResult.publicId.startsWith("RIO-")) {
+      const entryReference = uploadResult?.submissionId;
+      const confirmedEntry = typeof entryReference === "string" &&
+        /^RIO\d{3,19}-W[1-9]\d{0,3}-(?:0[1-9]|[1-9]\d{1,9})$/.test(entryReference);
+      const submitted = (uploadResponse.status === 201 || uploadResponse.status === 200) &&
+        typeof uploadResult?.publicId === "string" && uploadResult.publicId.startsWith("RIO-") &&
+        (!(workflow && official) || (confirmedEntry && entryReference.startsWith(registeredParticipantRef.current + "-W")));
+      if (submitted && uploadResult && typeof uploadResult.publicId === "string") {
         submissionLock.current = "saved";
         setSubmissionId(typeof uploadResult.submissionId === "string" ? uploadResult.submissionId : uploadResult.publicId);
         setPublicId(registeredParticipantRef.current);
@@ -677,9 +699,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           : uploadResult?.code === "WEEKLY_LIMIT_REACHED" ? weeklyLimitMessage
           : typeof uploadResult?.message === "string"
             ? uploadResult.message
-            : "Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.",
+            : uploadUnconfirmed,
       );
-      partialConfirmation.current?.focus();
     } finally {
       if (submissionLock.current === "saving") submissionLock.current = "idle";
       setSubmitting(false);
@@ -818,11 +839,20 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     );
   }
 
+  const savedReturningCode = workflow && issuedCode && registeredParticipantId ? (
+    <div className="registration-reference">
+      <p><RegistrationText text="Registration ID" /> <strong>{registeredParticipantId}</strong></p>
+      <p><RegistrationText text="Save this private returning code before closing or refreshing this page." /></p>
+      <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
+    </div>
+  ) : null;
+
   if (submitting) return (
     <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
       <h2 id={headingId}>Submitting…</h2>
       <p role="status">{submitPhase === "registering" || local ? "Saving registration…"
         : submitPhase === "retrying" ? "Photo uploads are busy. Retrying your photos…" : "Uploading photos…"}</p>
+      {savedReturningCode}
     </section></RegistrationLayout>
   );
 
@@ -884,7 +914,13 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           <RegistrationText text={verifiedMember.finalEligible === false ? "You have not qualified for the exclusive final round." : verifiedMember.remaining === 0
             ? limitReachedMessage : finalOpen ? "You qualified for the exclusive final round." : "Entries are open."} />
         </p>}
-        {finalOpen && activeLookupError && <p className="form-status" role="status"><RegistrationText text={activeLookupError.message} /></p>}
+        {activeLookupError && !awaitingPhotoRetry && <div role="status">
+          <p className="form-status"><RegistrationText text={activeLookupError.message} /></p>
+          {activeLookupError.reason !== "ROUND_CLOSED" && <button type="button" className="text-button" onClick={() => {
+            setLookupError(undefined);
+            refreshDay((attempt) => attempt + 1);
+          }}><RegistrationText text="Retry checking entry availability" /></button>}
+        </div>}
         {finalOpen && verifiedMember?.allowance === "FINAL_ONCE" && <p><RegistrationText text={finalAllowanceMessage} /></p>}
         {showEntryFields && <>
         {awaitingPhotoRetry && (
@@ -894,7 +930,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               <dd>{registeredParticipantId}</dd>
             </dl>
             <p className="registration-partial-note">
-              <RegistrationText text="Registration saved. Retry your photo upload below." />
+              <RegistrationText text="Your registration is saved. Your entry is not confirmed yet. Retry both photo uploads below." />
             </p>
             {workflow && issuedCode && <p className="registration-partial-note">
               <Bilingual tamil="மீண்டும் சமர்ப்பிப்பதற்கான தனிப்பட்ட குறியீட்டைப் பத்திரமாக வைத்துக்கொள்ளுங்கள்.">Save your private returning code:</Bilingual> <code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code>
@@ -978,7 +1014,9 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         </>}
         {error && <p className="form-status" role="alert"><RegistrationText text={error} /></p>}
       </form>
-      {recoveryEnabled && isReturning && <ReturningCodeRecovery mobile={draft.values.whatsapp} />}
+      {recoveryEnabled && (isReturning || registrationUncertain || currentMember?.registered) && !awaitingPhotoRetry && (
+        <ReturningCodeRecovery mobile={draft.values.whatsapp} />
+      )}
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
       }}>{returning ? "Back to first-time registration" : "Registered? Submit another Kolam"}</button>

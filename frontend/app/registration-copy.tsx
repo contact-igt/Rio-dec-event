@@ -14,6 +14,10 @@ export const tamilFields: Record<keyof typeof registrationFields, string> = {
 };
 
 const tamilCopy: Record<string, string> = {
+  "We could not confirm your registration. Try again. If your number is already registered and you did not receive a code, request code recovery below.": "உங்கள் பதிவை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள். உங்கள் எண் ஏற்கெனவே பதிவாகி, குறியீடு கிடைக்கவில்லை என்றால் கீழே குறியீடு மீட்பைக் கோருங்கள்.",
+  "We could not confirm that your entry was submitted. Both photos are still selected. Retry the upload to confirm.": "உங்கள் கோலம் சமர்ப்பிக்கப்பட்டதா என்பதை உறுதிசெய்ய முடியவில்லை. இரண்டு புகைப்படங்களும் தேர்வில் உள்ளன. உறுதிப்படுத்த மீண்டும் பதிவேற்றுங்கள்.",
+  "Save this private returning code before closing or refreshing this page.": "இந்தப் பக்கத்தை மூடும் அல்லது புதுப்பிக்கும் முன் இந்தத் தனிப்பட்ட மறுபதிவுக் குறியீட்டைச் சேமியுங்கள்.",
+  "Retry checking entry availability": "சமர்ப்பிக்கும் வாய்ப்பை மீண்டும் சரிபார்க்கவும்",
   "Register for the Competition": "போட்டிப் பதிவு",
   "Submit Another Kolam": "மற்றொரு கோலத்தை அனுப்புங்கள்",
   "Private Returning Code": "தனிப்பட்ட மறுபதிவுக் குறியீடு",
@@ -38,7 +42,7 @@ const tamilCopy: Record<string, string> = {
   "Your entry has been submitted successfully.": "உங்கள் கோலம் வெற்றிகரமாகச் சமர்ப்பிக்கப்பட்டது.",
   "Registration ID": "பதிவு எண்",
   "Submission ID": "சமர்ப்பிப்பு எண்",
-  "Registration saved. Retry your photo upload below.": "பதிவு சேமிக்கப்பட்டது. கீழே உங்கள் புகைப்படங்களை மீண்டும் பதிவேற்றுங்கள்.",
+  "Your registration is saved. Your entry is not confirmed yet. Retry both photo uploads below.": "உங்கள் பதிவு சேமிக்கப்பட்டது. உங்கள் கோலப் பதிவு இன்னும் உறுதிசெய்யப்படவில்லை. இரண்டு புகைப்படங்களையும் கீழே மீண்டும் பதிவேற்றுங்கள்.",
   "Please keep your registration ID for future reference.": "பதிவு எண்ணைப் பின்னர் பயன்படுத்தப் பத்திரமாக வைத்துக்கொள்ளுங்கள்.",
   "Save your Registration ID, Submission ID and Returning Code for future entries.": "அடுத்த முறை சமர்ப்பிக்க, பதிவு எண், சமர்ப்பிப்பு எண் மற்றும் மீண்டும் சமர்ப்பிப்பதற்கான தனிப்பட்ட குறியீட்டைப் பத்திரமாக வைத்துக்கொள்ளுங்கள்.",
   "Save your Registration ID and Submission ID.": "உங்கள் பதிவு எண்ணையும் சமர்ப்பிப்பு எண்ணையும் பத்திரமாக வைத்துக்கொள்ளுங்கள்.",
@@ -86,7 +90,6 @@ const tamilCopy: Record<string, string> = {
   "The private registration service is unavailable. Try again shortly.": "தற்போது பதிவுச் சேவையைப் பயன்படுத்த முடியவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.",
   "This WhatsApp number is already registered. Returning-participant verification is not available yet.": "இந்த வாட்ஸ்அப் எண் ஏற்கெனவே பதிவாகியுள்ளது. மறுபதிவுச் சரிபார்ப்பு இன்னும் கிடைக்கவில்லை.",
   "Could not confirm registration. Check that the local backend is running and try again.": "பதிவை உறுதிசெய்ய முடியவில்லை. உள்ளூர்ச் சேவை இயங்குகிறதா என்று சரிபார்த்து மீண்டும் முயலுங்கள்.",
-  "Could not confirm registration. Verify the private adapter and backend are running and try again.": "பதிவை உறுதிசெய்ய முடியவில்லை. தனிப்பட்ட பதிவுச் சேவையும் இணைப்புச் சேவையும் இயங்குகின்றனவா என்று சரிபார்த்து மீண்டும் முயலுங்கள்.",
   "Too many requests. Please wait and try again.": "அதிகமான கோரிக்கைகள் அனுப்பப்பட்டுள்ளன. சிறிது நேரம் காத்திருந்து மீண்டும் முயலுங்கள்.",
   "Could not send the request now. Please try again later.": "கோரிக்கையை அனுப்ப முடியவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.",
 };
