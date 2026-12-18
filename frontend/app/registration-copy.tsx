@@ -14,6 +14,8 @@ export const tamilFields: Record<keyof typeof registrationFields, string> = {
 };
 
 const tamilCopy: Record<string, string> = {
+  "Too many attempts. Please wait and try again.": "அதிக முயற்சிகள் செய்யப்பட்டுள்ளன. சிறிது நேரம் காத்திருந்து மீண்டும் முயலுங்கள்.",
+  "Enter your 8-digit code or your existing private returning code.": "உங்கள் 8 இலக்கக் குறியீட்டை அல்லது ஏற்கெனவே உள்ள தனிப்பட்ட மறுபதிவுக் குறியீட்டை உள்ளிடுங்கள்.",
   "We could not confirm your registration. Try again. If your number is already registered and you did not receive a code, request code recovery below.": "உங்கள் பதிவை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள். உங்கள் எண் ஏற்கெனவே பதிவாகி, குறியீடு கிடைக்கவில்லை என்றால் கீழே குறியீடு மீட்பைக் கோருங்கள்.",
   "We could not confirm that your entry was submitted. Both photos are still selected. Retry the upload to confirm.": "உங்கள் கோலம் சமர்ப்பிக்கப்பட்டதா என்பதை உறுதிசெய்ய முடியவில்லை. இரண்டு புகைப்படங்களும் தேர்வில் உள்ளன. உறுதிப்படுத்த மீண்டும் பதிவேற்றுங்கள்.",
   "Save this private returning code before closing or refreshing this page.": "இந்தப் பக்கத்தை மூடும் அல்லது புதுப்பிக்கும் முன் இந்தத் தனிப்பட்ட மறுபதிவுக் குறியீட்டைச் சேமியுங்கள்.",

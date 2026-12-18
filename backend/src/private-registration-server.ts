@@ -12,6 +12,7 @@ import { participantResults } from "./participant-results.js";
 import { privateReturningCodes } from "./returning-code-recovery.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
+import { shortReturningKey } from "./short-returning-code.js";
 
 const port = 4001;
 const host = "127.0.0.1";
@@ -118,10 +119,11 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
 
 export function createPrivateRegistrationApp(
   participants: Participants,
-  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false, readDeadline, competitionDb, official = false }: {
+  { token, fixtures, expiresAt, demoDeadline, flexibleSynthetic = false, indianMobiles = false, clientWorkflow = false, readDeadline, competitionDb, official = false, shortCodeKey }: {
     token: string; fixtures: ReadonlySet<string>; expiresAt: number; demoDeadline?: number; flexibleSynthetic?: boolean; indianMobiles?: boolean;
     clientWorkflow?: boolean;
     official?: boolean;
+    shortCodeKey?: Buffer;
     readDeadline?: () => Promise<number>;
     competitionDb?: PrismaClient;
   },
@@ -158,7 +160,7 @@ export function createPrivateRegistrationApp(
         try { await registrationOpen(); } catch { response.status(409).json({ code: "ROUND_CLOSED" }); return; }
       }
       await requireActiveWindow(request, response, next);
-    }, clientWorkflow, ...(competitionDb ? { scopedRegistration:{ db:competitionDb,now,official,
+    }, clientWorkflow, ...(competitionDb ? { scopedRegistration:{ db:competitionDb,now,official,shortCodeKey,
       deadline:async (db) => demoDeadline!==undefined && !await hasManagedCompetition(db) ? demoAccessDeadline(db,demoDeadline) : expiresAt } } : {}),
     allowFixture: (details) => allowDemoParticipant(fixtures, official || flexibleSynthetic, indianMobiles, details),
   }));
@@ -211,6 +213,7 @@ export function privateCompetitionRound(
 
 function start() {
   const config = resolvePrivateRegistrationConfiguration();
+  const shortCodeKey = config.official ? shortReturningKey(process.env) : undefined;
   const clientWorkflow = process.env.RIO_CLIENT_WORKFLOW === "true";
   const reusable = process.env.RIO_REUSABLE_COMPETITION_ENABLED === "true";
   if (clientWorkflow && (config.demoDeadline === undefined && !config.official || !config.dynamicRounds || !config.uploads)) {
@@ -259,9 +262,9 @@ function start() {
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
     ? participantResults(prisma, config.indianMobiles, undefined, !config.official, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true",reusable,config.official) : undefined;
-  const recovery = (config.official || config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true") ? privateReturningCodes(prisma,reusable,config.official) : undefined;
+  const recovery = (config.official || config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true") ? privateReturningCodes(prisma,reusable,config.official,shortCodeKey) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline,
-    competitionDb:reusable ? prisma : undefined }, Date.now, routes, results, recovery, openRound);
+    competitionDb:reusable ? prisma : undefined, shortCodeKey }, Date.now, routes, results, recovery, openRound);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });

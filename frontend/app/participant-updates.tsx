@@ -104,7 +104,8 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
           <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40}
             value={mobileInput} onChange={(event) => setMobileInput(event.target.value)} /></div>
         <div className="field full"><label htmlFor="updates-code">Private returning code</label>
-          <input id="updates-code" name="returningCode" type="password" autoComplete="new-password" required maxLength={84} /></div>
+          <input id="updates-code" name="returningCode" type="password" autoComplete="new-password" required maxLength={84} />
+          <p className="field-hint"><RegistrationText text="Enter your 8-digit code or your existing private returning code." /></p></div>
         <button type="submit" className="button" disabled={busy}>Check Updates</button>
       </form>}
       {!credentials && <ReturningCodeRecovery mobile={mobileInput} />}

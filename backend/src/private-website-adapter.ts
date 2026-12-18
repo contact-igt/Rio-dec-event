@@ -13,11 +13,12 @@ const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const approvedIpGateway = "https://13.239.85.156";
+const officialPhotoOrigins = new Set(["https://event.riochildrenshospital.com", "https://rio-dec-event.vercel.app"]);
 import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
-  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl", "photoUsageConsent",
+  "fullName", "relation", "age", "whatsapp", "email", "locality", "address", "accepted", "eligible", "instagramConfirmed", "instagramProfileUrl", "photoUsageConsent", "shortReturningCode",
 ]);
 
 class AdapterError extends Error {
@@ -442,6 +443,15 @@ export function createPrivateWebsiteAdapterApp(
   }
   async function authorizedReference(input: unknown, phone: string) {
     if (typeof input !== "string" || input.length > 84) return undefined;
+    if (/^[0-9]{8}$/.test(input)) {
+      if (!hosted?.official || !hosted.recovery) return undefined;
+      const response = await returningRequest("verify", { code: input, whatsapp: phone });
+      if (response.status === 401) return undefined;
+      if (response.status === 429) throw new AdapterError(429,"RATE_LIMITED","Too many attempts. Please wait and try again.");
+      const payload = await readJsonSafe(response);
+      if (!response.ok || !isParticipantId(payload?.publicId)) throw new AdapterError(503,"RECOVERY_UNAVAILABLE","Could not verify your returning code.");
+      return payload.publicId;
+    }
     const [reference, proof, extra] = input.split(".");
     if (extra !== undefined || !isParticipantId(reference) || !/^[a-zA-Z0-9_-]{43}$/.test(proof ?? "")) return undefined;
     const legacy = equalSecret(input, codeFor(reference, phone));
@@ -509,11 +519,14 @@ export function createPrivateWebsiteAdapterApp(
   const allowHostedUpload: RequestHandler = async (request, response, next) => {
     if (!hosted) return requireSameOrigin(request, response, next);
     response.vary("Origin").set("Cache-Control", "no-store");
-    if (request.get("Origin") !== expectedOrigin) {
+    const origin = request.get("Origin");
+    const alternateOfficialOrigin = hosted.official && expectedOrigin && officialPhotoOrigins.has(expectedOrigin) &&
+      origin && officialPhotoOrigins.has(origin);
+    if (!origin || (origin !== expectedOrigin && !alternateOfficialOrigin)) {
       response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
       return;
     }
-    response.set("Access-Control-Allow-Origin", expectedOrigin!);
+    response.set("Access-Control-Allow-Origin", origin);
     response.set("Access-Control-Expose-Headers", "Retry-After");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
@@ -633,7 +646,7 @@ export function createPrivateWebsiteAdapterApp(
         response.status(400).json({ code: "INVALID_REQUEST", message: "The registration request is invalid." });
         return;
       }
-      const { competitionId,roundId,...registration } = body as Record<string,unknown>;
+      const { competitionId,roundId,shortReturningCode,...registration } = body as Record<string,unknown>;
       if ((competitionId !== undefined || roundId !== undefined) &&
           (typeof competitionId !== "string" || typeof roundId !== "string" || !uuidV4Pattern.test(competitionId) || !uuidV4Pattern.test(roundId))) {
         return response.status(400).json({ code:"INVALID_REQUEST",message:"The competition registration context is invalid." });
@@ -660,6 +673,7 @@ export function createPrivateWebsiteAdapterApp(
             "Content-Type": "application/json",
             Authorization: `Bearer ${config.operatorToken}`,
             Origin: config.upstreamOrigin,
+            ...(hosted?.official && shortReturningCode === true ? { "X-RIO-Short-Code":"1" } : {}),
             ...(typeof competitionId === "string" && typeof roundId === "string" ? { "X-RIO-Competition":competitionId,"X-RIO-Round":roundId } : {}),
           },
           body: JSON.stringify(registration),
@@ -675,8 +689,11 @@ export function createPrivateWebsiteAdapterApp(
 
       const payload = await readJsonSafe(upstream);
       if (upstream.status === 201 && isParticipantId(payload?.publicId)) {
+        if (hosted?.official && shortReturningCode === true && (typeof payload.returningCode !== "string" || !/^[0-9]{8}$/.test(payload.returningCode))) {
+          return response.status(503).json({ code:"REGISTRATION_UNAVAILABLE", message:"Could not confirm registration. Use returning-code recovery if already registered." });
+        }
         response.status(201).json({ publicId: payload.publicId,
-          ...(normalizedPhone ? { returningCode: codeFor(payload.publicId, normalizedPhone) } : {}) });
+          ...(normalizedPhone ? { returningCode: hosted?.official && typeof payload.returningCode === "string" && /^[0-9]{8}$/.test(payload.returningCode) ? payload.returningCode : codeFor(payload.publicId, normalizedPhone) } : {}) });
         return;
       }
       if (upstream.status === 422) {
@@ -775,7 +792,11 @@ export function createPrivateWebsiteAdapterApp(
             return;
           }
           response.locals.photoParticipant = { phone, reference };
-        } catch {
+        } catch (error) {
+          if (error instanceof AdapterError && error.status === 429) {
+            response.set("Retry-After","900").status(429).json({code:error.code,message:error.message});
+            return;
+          }
           response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
           return;
         }
@@ -882,6 +903,7 @@ export function createPrivateWebsiteAdapterApp(
     }
     response.set("Cache-Control", "no-store");
     if (error instanceof AdapterError) {
+      if (error.status === 429) response.set("Retry-After","900");
       response.status(error.status).json({ code: error.code, message: error.message });
       return;
     }

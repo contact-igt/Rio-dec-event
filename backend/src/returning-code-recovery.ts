@@ -4,6 +4,7 @@ import { verifyAdminPassword, type AdminAccount, type StaffIdentity } from "./ad
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { isParticipantId } from "./participant-id.js";
 import { normalizePrivateDemoMobile } from "./registration.js";
+import { issueShortCode, shortCodeHash, shortReturningCode } from "./short-returning-code.js";
 
 const hash = (code: string) => createHash("sha256").update(code).digest();
 type RecoveryMatch = {
@@ -38,8 +39,10 @@ function limiter(maximum: number, duration: number, capacity: number) {
   };
 }
 
-export function privateReturningCodes(db: PrismaClient, reusable = false, official = false) {
+export function privateReturningCodes(db: PrismaClient, reusable = false, official = false, shortCodeKey?: Buffer) {
   const router = Router();
+  const shortNumberAttempts = limiter(20, 15 * 60_000, 4096);
+  const shortTrafficAttempts = limiter(120, 60_000, 1);
   const allowNumber = limiter(3, 15 * 60_000, 1024);
   const allowTraffic = limiter(45, 60_000, 1);
   router.post("/request", json({ limit: "1kb", inflate: false }), async (request, response) => {
@@ -81,7 +84,18 @@ export function privateReturningCodes(db: PrismaClient, reusable = false, offici
   router.post("/verify", json({ limit: "1kb", inflate: false }), async (request, response) => {
     const { publicId, code, legacy, whatsapp } = request.body ?? {};
     const phone = normalizePrivateDemoMobile(whatsapp, true);
-    if (!phone || !isParticipantId(publicId) || typeof code !== "string" || code.length > 84) return response.sendStatus(401);
+    if (!phone || typeof code !== "string" || code.length > 84) return response.sendStatus(401);
+    if (shortReturningCode.test(code)) {
+      if (!official || !shortCodeKey) return response.sendStatus(401);
+      if (!shortTrafficAttempts("all") || !shortNumberAttempts(phone)) {
+        return response.set("Retry-After", "900").sendStatus(429);
+      }
+      const [match] = await db.$queryRaw<{ publicId: string }[]>`SELECT p.public_id AS "publicId"
+        FROM public.participants p JOIN public.returning_code_replacements c ON c.participant_id=p.id
+        WHERE c.code_hash=${shortCodeHash(shortCodeKey,code)} AND p.whatsapp=${phone} AND p.competition_id IS NOT NULL`;
+      return match ? response.json({ publicId: match.publicId }) : response.sendStatus(401);
+    }
+    if (!isParticipantId(publicId)) return response.sendStatus(401);
     const [participant] = await db.$queryRaw<{ replacement: Uint8Array | null }[]>`SELECT c.code_hash AS replacement
       FROM public.participants p LEFT JOIN public.returning_code_replacements c ON c.participant_id=p.id
       WHERE p.whatsapp=${phone} AND (p.public_id=${publicId} OR p.legacy_public_id=${publicId})
@@ -93,7 +107,7 @@ export function privateReturningCodes(db: PrismaClient, reusable = false, offici
   return router;
 }
 
-export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: AdminAccount[], scoped = false, official = false) {
+export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: AdminAccount[], scoped = false, official = false, shortCodeKey?: Buffer) {
   const router = Router();
   const allowReverify = limiter(5, 15 * 60_000, accounts.length);
   router.use("/recovery", (_request, response, next) => {
@@ -158,10 +172,13 @@ export function recoveryAdmin(db: PrismaClient, reader: PrismaClient, accounts: 
       }
       const recipient = await reader.participant.findUnique({ where: { publicId: target.publicId }, select: { whatsapp: true } });
       if (!recipient || (official && recipient.whatsapp !== match.phone)) return undefined;
-      const code = target.publicId + "." + randomBytes(32).toString("base64url");
-      const digest = hash(code);
-      await tx.$executeRaw`INSERT INTO public.returning_code_replacements (participant_id,code_hash) VALUES (${target.id}::uuid,${digest})
-        ON CONFLICT (participant_id) DO UPDATE SET code_hash=${digest}`;
+      const code = official && shortCodeKey ? await issueShortCode(tx,shortCodeKey,target.id,true)
+        : target.publicId + "." + randomBytes(32).toString("base64url");
+      if (!shortReturningCode.test(code)) {
+        const digest = hash(code);
+        await tx.$executeRaw`INSERT INTO public.returning_code_replacements (participant_id,code_hash) VALUES (${target.id}::uuid,${digest})
+          ON CONFLICT (participant_id) DO UPDATE SET code_hash=${digest}`;
+      }
       await tx.$executeRaw`UPDATE public.returning_code_requests SET resolved_at=now(),resolved_by=${actor},verification_note=${official ? `Registration ${target.publicId}: ${verification.trim()}` : verification.trim()}
         WHERE id=${String(request.params.id)}::uuid`;
       return { code, whatsapp: recipient.whatsapp };

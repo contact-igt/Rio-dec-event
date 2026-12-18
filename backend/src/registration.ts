@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler, type RequestHandler } from "express"
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { hasManagedCompetition, lockCompetitionEntry, openCompetitionEntry, sameCompetitionRound } from "./competition-entry.js";
 import { competitionIdPattern } from "./competition-identity.js";
+import { issueShortCode } from "./short-returning-code.js";
 
 export type Participants = Pick<PrismaClient["participant"], "create" | "findFirst">;
 type SyntheticFixtureCheck = (fields: {
@@ -17,7 +18,7 @@ type PrivateRegistrationPolicy = {
   requireActiveWindow: RequestHandler;
   allowFixture: SyntheticFixtureCheck;
   clientWorkflow?: boolean;
-  scopedRegistration?: { db: PrismaClient; official?: boolean; now: () => number; deadline(db:Prisma.TransactionClient): Promise<number> };
+  scopedRegistration?: { db: PrismaClient; official?: boolean; shortCodeKey?: Buffer; now: () => number; deadline(db:Prisma.TransactionClient): Promise<number> };
 };
 
 const textFields = {
@@ -133,6 +134,9 @@ export function registrationRouter(
       const scoped = privatePolicy?.scopedRegistration;
       const competitionId = request.get("X-RIO-Competition");
       const roundId = request.get("X-RIO-Round");
+      if (scoped?.official && request.get("X-RIO-Short-Code") === "1" && !scoped.shortCodeKey) {
+        return response.status(503).json({ code:"REGISTRATION_UNAVAILABLE", message:"Registration is temporarily unavailable. Please try again." });
+      }
       if (scoped && (competitionId !== undefined || roundId !== undefined) &&
           (!competitionIdPattern.test(competitionId ?? "") || !competitionIdPattern.test(roundId ?? ""))) {
         response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
@@ -153,13 +157,18 @@ export function registrationRouter(
             const current = await openCompetitionEntry(tx,scoped.now());
             if (current?.final || !sameCompetitionRound(current,{ competitionId,id:roundId })) return;
           } else if (scoped.official || await hasManagedCompetition(tx)) return;
+          if (scoped.official && scoped.shortCodeKey && request.get("X-RIO-Short-Code") === "1") {
+            const participant = await tx.participant.create({ ...args, data: { ...args.data, competitionId },
+              select: { id: true, publicId: true } });
+            return { publicId: participant.publicId, returningCode: await issueShortCode(tx, scoped.shortCodeKey, participant.id) };
+          }
           return tx.participant.create({ ...args,data:{ ...args.data,competitionId } });
         }) : await participants.create(args);
         if (!created) {
           response.status(409).json({ code:"ROUND_CLOSED", message:"The competition or round changed. Refresh the form and try again." });
           return;
         }
-        response.status(201).json({ publicId:created.publicId });
+        response.status(201).json({ publicId: created.publicId, ...("returningCode" in created && typeof created.returningCode === "string" ? { returningCode: created.returningCode } : {}) });
         return;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

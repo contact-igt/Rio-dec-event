@@ -13,6 +13,7 @@ import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js"
 import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
 import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { shortReturningKey } from "./short-returning-code.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { judgeAuthentication, judgeReadScope, judgingApi } from "./judging.js";
@@ -80,6 +81,7 @@ export function createAdminApp(options: {
   reusable?: boolean;
   official?: boolean;
   officialCompetitionId?: string | null;
+  shortCodeKey?: Buffer;
   sponsorStore?:SponsorStorage;
 }) {
   const app = express();
@@ -120,7 +122,7 @@ export function createAdminApp(options: {
   app.use("/api/admin", adminAuth(options.account, options.origin, options.now, options.judging && judgeAuthentication(options.judging), options.candidate,
     options.clientWorkflow,options.weeklyScoring));
   const recovery = options.corrections && options.judging ? recoveryAdmin(options.judging,options.db,
-    options.candidate ? [options.account,options.candidate] : [options.account],options.reusable,options.official) : undefined;
+    options.candidate ? [options.account,options.candidate] : [options.account],options.reusable,options.official,options.shortCodeKey) : undefined;
   if (recovery && (!options.reusable || options.official)) app.use("/api/admin",recovery);
   if (options.judging) {
     if (options.clientWorkflow) {
@@ -244,7 +246,7 @@ async function start(environment: NodeJS.ProcessEnv) {
   const corrections = official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
   const officialCompetitionId = official ? environment.RIO_OFFICIAL_COMPETITION_ID || null : undefined;
   if (officialCompetitionId && !competitionIdPattern.test(officialCompetitionId)) throw new Error("Invalid official competition ID");
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,officialCompetitionId,
+  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,officialCompetitionId,shortCodeKey: official ? shortReturningKey(environment) : undefined,
     demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true,
     sponsorStore:reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
       sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined });

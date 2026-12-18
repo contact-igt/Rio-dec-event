@@ -17,6 +17,7 @@ type EntryContext = { competitionId: string; roundId: string };
 const entryIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function completeReturningCode(value: string) {
+  if (/^[0-9]{8}$/.test(value)) return true;
   const [reference, proof, extra] = value.split(".");
   return extra === undefined && participantIdPattern.test(reference) && /^[a-zA-Z0-9_-]{43}$/.test(proof ?? "");
 }
@@ -570,7 +571,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ ...values, ...verifiedMember?.context,age:Number(values.age),accepted,eligible,...(clientWorkflow ? {
-                instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent,
+                instagramConfirmed: profile.instagramConfirmed, photoUsageConsent: profile.photoUsageConsent, ...(official ? { shortReturningCode: true } : {}),
               } : {}) }),
               signal: AbortSignal.timeout(12_000),
             });
@@ -583,7 +584,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           const newCode = typeof regResult?.returningCode === "string" ? regResult.returningCode : "";
           const registered = regResponse.status === 201 && typeof regResult?.publicId === "string" &&
             participantIdPattern.test(regResult.publicId) &&
-            (!workflow || (completeReturningCode(newCode) && newCode.startsWith(regResult.publicId + ".")));
+            (!workflow || (completeReturningCode(newCode) && (/^[0-9]{8}$/.test(newCode) || newCode.startsWith(regResult.publicId + "."))));
           if (registered && typeof regResult?.publicId === "string") {
             registeredParticipantRef.current = regResult.publicId;
             setRegisteredParticipantId(regResult.publicId);
@@ -698,7 +699,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         registeredParticipantRef.current = undefined;
       }
       setError(
-        uploadResponse.status === 429 ? photoBusy : uploadResult?.code === "ROUND_CLOSED"
+        uploadResult?.code === "RATE_LIMITED" ? "Too many attempts. Please wait and try again." : uploadResponse.status === 429 ? photoBusy : uploadResult?.code === "ROUND_CLOSED"
           ? registrationClosedMessage
           : uploadResult?.code === "FINAL_LIMIT_REACHED" ? finalSubmittedMessage
           : uploadResult?.code === "WEEKLY_LIMIT_REACHED" ? weeklyLimitMessage
@@ -907,6 +908,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               aria-describedby={formIssues["returning-code"] ? `${id}-returning-code-error` : undefined}
               maxLength={84} autoComplete="new-password" onChange={(event) => { setReturningCode(event.target.value); setError(""); }} />
             <FieldError id={`${id}-returning-code`} message={formIssues["returning-code"]} />
+            <p className="field-hint"><RegistrationText text="Enter your 8-digit code or your existing private returning code." /></p>
           </div>}
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking entry availability…</p>}

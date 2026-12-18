@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX returning_code_replacements_code_hash_key ON public.returning_code_replacements(code_hash);

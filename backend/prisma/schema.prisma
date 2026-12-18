@@ -201,7 +201,7 @@ model ReturningCodeRequest {
 
 model ReturningCodeReplacement {
   participantId String      @id @map("participant_id") @db.Uuid
-  codeHash      Bytes       @map("code_hash")
+  codeHash      Bytes       @unique(map: "returning_code_replacements_code_hash_key") @map("code_hash")
   participant   Participant @relation(fields: [participantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@map("returning_code_replacements")
