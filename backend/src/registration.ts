@@ -134,8 +134,15 @@ export function registrationRouter(
       const scoped = privatePolicy?.scopedRegistration;
       const competitionId = request.get("X-RIO-Competition");
       const roundId = request.get("X-RIO-Round");
-      if (scoped?.official && request.get("X-RIO-Short-Code") === "1" && !scoped.shortCodeKey) {
-        return response.status(503).json({ code:"REGISTRATION_UNAVAILABLE", message:"Registration is temporarily unavailable. Please try again." });
+      if (scoped?.official) {
+        const acceptsShortCode = request.get("X-RIO-Short-Code") === "1";
+        if (acceptsShortCode && !scoped.shortCodeKey) {
+          return response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Registration is temporarily unavailable. Please try again." });
+        }
+        // Cached forms only understand long receipts. Require a refresh before creating a participant.
+        if (!acceptsShortCode && scoped.shortCodeKey) {
+          return response.status(409).json({ code: "REGISTRATION_REFRESH_REQUIRED" });
+        }
       }
       if (scoped && (competitionId !== undefined || roundId !== undefined) &&
           (!competitionIdPattern.test(competitionId ?? "") || !competitionIdPattern.test(roundId ?? ""))) {
@@ -157,7 +164,7 @@ export function registrationRouter(
             const current = await openCompetitionEntry(tx,scoped.now());
             if (current?.final || !sameCompetitionRound(current,{ competitionId,id:roundId })) return;
           } else if (scoped.official || await hasManagedCompetition(tx)) return;
-          if (scoped.official && scoped.shortCodeKey && request.get("X-RIO-Short-Code") === "1") {
+          if (scoped.official && scoped.shortCodeKey) {
             const participant = await tx.participant.create({ ...args, data: { ...args.data, competitionId },
               select: { id: true, publicId: true } });
             return { publicId: participant.publicId, returningCode: await issueShortCode(tx, scoped.shortCodeKey, participant.id) };

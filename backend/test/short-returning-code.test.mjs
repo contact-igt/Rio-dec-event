@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 import express from "express";
 import { issueShortCode, shortCodeHash, shortReturningCode } from "../src/short-returning-code.ts";
+import { registrationRouter } from "../src/registration.ts";
 import { privateReturningCodes } from "../src/returning-code-recovery.ts";
 
 test("short codes use eight digits, keyed hashes, and retry a detected collision", async () => {
@@ -50,6 +51,30 @@ test("short code verification binds to the mobile, throttles guesses, and preser
   assert.equal((await verify({whatsapp:phone,code:"99999999"})).status,429);
 });
 
+
+test("an official cached form is asked to refresh before any registration write", async t => {
+  const origin = "https://event.riochildrenshospital.com";
+  const rejectWrite = () => assert.fail("A stale form must not reach a database write");
+  const app = express();
+  app.use(registrationRouter(origin, { create: rejectWrite }, {
+    requireActiveWindow: (_request, _response, next) => next(),
+    allowFixture: () => true,
+    scopedRegistration: { official: true, shortCodeKey: randomBytes(32), db: { $transaction: rejectWrite } },
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+  const response = await fetch("http://127.0.0.1:" + server.address().port, {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "RIO Synthetic Participant", age: 30, whatsapp: "+919876543210",
+      locality: "RIO Test Locality", address: "RIO Test Address", accepted: true, eligible: true,
+    }),
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "REGISTRATION_REFRESH_REQUIRED");
+});
 
 test("short code reservation and rotation use a real isolated unique index and transactional rollback", {
   skip: !process.env.RIO_PRIVATE_TEST_PG_BIN, timeout: 90000,
@@ -124,6 +149,9 @@ test("gateway accepts short proof for returning lookup and forwards verified ide
       calls.push(path);return Response.json({registered:true,publicId:"RIO123",week:1,remaining:1});
     }
     if(path==="/api/registrations"){
+      if (!options.headers["X-RIO-Short-Code"]) {
+        return Response.json({code:"REGISTRATION_REFRESH_REQUIRED"},{status:409});
+      }
       assert.equal(options.headers["X-RIO-Short-Code"],"1");
       assert.equal(Object.hasOwn(JSON.parse(options.body),"shortReturningCode"),false);
       return Response.json({publicId:"RIO124",returningCode:"00009999"},{status:201});
@@ -153,7 +181,13 @@ test("gateway accepts short proof for returning lookup and forwards verified ide
   assert.equal(good.status,200);assert.equal((await good.json()).publicId,"RIO123");
   assert.equal((await post("member-status",{whatsapp:"9876543211",returningCode:"00001234"})).status,401);
   assert.equal((await post("member-status",{whatsapp:"9876543210",returningCode:"00001234",registrationId:"RIO124"})).status,401);
-  const registration=await post("registrations",{whatsapp:"9876543210",competitionId:"11111111-1111-4111-8111-111111111111",roundId:"22222222-2222-4222-8222-222222222222",shortReturningCode:true});
+  const registrationInput = {whatsapp:"9876543210",competitionId:"11111111-1111-4111-8111-111111111111",roundId:"22222222-2222-4222-8222-222222222222"};
+  const stale = await post("registrations", registrationInput);
+  assert.equal(stale.status, 409);
+  const refresh = await stale.json();
+  assert.equal(refresh.code, "REGISTRATION_REFRESH_REQUIRED");
+  assert.match(refresh.message, /Refresh.*[\u0B80-\u0BFF]/);
+  const registration=await post("registrations",{...registrationInput,shortReturningCode:true});
   assert.equal(registration.status,201);assert.equal((await registration.json()).returningCode,"00009999");
   assert.ok(calls.includes("/api/private-photo-submissions/member-status"));
   const status=await (await fetch(origin+"/api/private-test/status",{headers:{Authorization:"Bearer "+proxyToken}})).json();

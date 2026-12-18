@@ -714,6 +714,12 @@ export function createPrivateWebsiteAdapterApp(
         return;
       }
       if (upstream.status === 409) {
+        if (payload?.code === "REGISTRATION_REFRESH_REQUIRED") {
+          return response.status(409).json({
+            code: "REGISTRATION_REFRESH_REQUIRED",
+            message: "Refresh the page before registering. பதிவு செய்வதற்கு முன் பக்கத்தைப் புதுப்பிக்கவும்.",
+          });
+        }
         if (payload?.code === "ROUND_CLOSED") return response.status(409).json(submissionError(409,payload.code));
         response.status(409).json({
           code: (demoDeadline !== undefined || hosted?.official) ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
