@@ -2,10 +2,10 @@ const midnight = (date: string) => `${date}T00:00:00+05:30`;
 
 export const rioEventSchedule = {
   name: "Mangaiyarum Margaliyum",
-  startsAt: midnight("2026-12-18"),
+  startsAt: midnight("2026-12-19"),
   endsAt: midnight("2027-01-16"),
   weeks: [
-    ["2026-12-18", "2026-12-27"],
+    ["2026-12-19", "2026-12-27"],
     ["2026-12-27", "2027-01-03"],
     ["2027-01-03", "2027-01-10"],
   ].map(([opens, closes], index) => ({

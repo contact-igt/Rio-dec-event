@@ -11,11 +11,11 @@ export const competition = {
 
 export const rio2026 = {
   tamilTitle: "மங்கையரும் மார்கழியும்",
-  startsOn: "2026-12-18",
+  startsOn: "2026-12-19",
   endsOn: "2027-01-16",
   shortlistLimit: 10,
   rounds: [
-    { opensOn: "2026-12-18", closesOn: "2026-12-26", shortlistOn: "2026-12-27" },
+    { opensOn: "2026-12-19", closesOn: "2026-12-26", shortlistOn: "2026-12-27" },
     { opensOn: "2026-12-27", closesOn: "2027-01-02", shortlistOn: "2027-01-03" },
     { opensOn: "2027-01-03", closesOn: "2027-01-09", shortlistOn: "2027-01-10" },
   ],

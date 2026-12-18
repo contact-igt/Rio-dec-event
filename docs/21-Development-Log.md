@@ -779,3 +779,9 @@ Sydney candidate directories were prepared without switching services. Their Jav
 Updated `frontend/app/content.ts` (`rio2026.startsOn` and `rio2026.rounds[0].opensOn` to `2026-12-19`, `rio2026.winnersOn` to `2027-01-18`, keeping `endsOn` as `2027-01-16`), `admin/lib/rio-event-schedule.ts` (`rioEventSchedule.startsAt` and `weeks[0]` open to `2026-12-19`, `resultsAt` to `2027-01-18`, keeping `endsAt` as `2027-01-16`), and `backend/test/competition-ownership.test.mjs` (updated Round 1 opening, 22-day general-round count, and test clock dates).
 
 Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12 passed) succeeded; `frontend/out/index.html` contains `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks could not run because `admin/node_modules` and `backend/node_modules` are not installed in this workspace.
+
+## 2026-12-18 — Re-apply December 19 starting date after 79c1bab
+
+After `79c1bab` restored December 18 openings, updated `frontend/app/content.ts` (`rio2026.startsOn` and `rio2026.rounds[0].opensOn` to `2026-12-19`), `admin/lib/rio-event-schedule.ts` (`rioEventSchedule.startsAt` and `weeks[0]` open to `2026-12-19`), and `backend/test/competition-ownership.test.mjs` (updated December 18 references to December 19 and 23-day count to 22).
+
+Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12 passed) succeeded; `frontend/out/index.html` contains `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run (`node_modules` not installed).
