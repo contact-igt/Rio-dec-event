@@ -14,8 +14,8 @@ export type PublicCompetition = {
   winners:{ participantId:string;name?:string;position?:number;prizeTitle?:string;prizeDetails?:string }[];
 };
 
-export function usePublicCompetition() {
-  const hosted = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO==="true";
+export function usePublicCompetition(enabled = true) {
+  const hosted = enabled && process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO==="true";
   const [state,setState] = useState<PublicCompetition>();
   const [loading,setLoading] = useState(hosted);
   const [failed,setFailed] = useState(false);
