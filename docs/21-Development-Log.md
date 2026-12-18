@@ -773,3 +773,15 @@ Removed the bilingual form field and its validation and submission dependency, p
 Backend build and the two targeted test suites passed (19 tests). Public frontend passed 12 tests, lint, typecheck and the official production build. Admin lint, typecheck and production build passed. Four Playwright fixture cases passed (desktop and mobile, new and returning); they intercepted all participant writes. The production custom domain returned HTTP 200. The stable Vercel URL redirected to it. Both official snapshot endpoints reported open registration, and both staff sign-in URLs returned HTTP 200. Sydney SSH, port 4000 readiness, and all four running service statuses passed. Compiled Sydney candidate files were uploaded to an inactive staging directory and all four SHA-256 sums matched. The 11:55 IST Sydney recovery point expired at 12:15 IST. The EC2 role cannot call DescribeDBInstances. Cutover, Git push and live candidate checks await fresh recovery evidence.
 
 Sydney candidate directories were prepared without switching services. Their JavaScript syntax, staged-file integrity and the cutover script’s read-only preflight passed. The rollback keeps the prior Admin and photo releases and restores only those services. Protected fingerprints use a fixed cutoff so later registrations and submissions do not change the comparison.
+
+## 2026-12-18 — Competition start and winner announcement date update (feature/admin-panel)
+
+Updated `frontend/app/content.ts` (`rio2026.startsOn` and `rio2026.rounds[0].opensOn` to `2026-12-19`, `rio2026.winnersOn` to `2027-01-18`, keeping `endsOn` as `2027-01-16`), `admin/lib/rio-event-schedule.ts` (`rioEventSchedule.startsAt` and `weeks[0]` open to `2026-12-19`, `resultsAt` to `2027-01-18`, keeping `endsAt` as `2027-01-16`), and `backend/test/competition-ownership.test.mjs` (updated Round 1 opening, 22-day general-round count, and test clock dates).
+
+Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12 passed) succeeded; `frontend/out/index.html` contains `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks could not run because `admin/node_modules` and `backend/node_modules` are not installed in this workspace.
+
+## 2026-12-18 — Re-apply December 19 starting date after 79c1bab
+
+After `79c1bab` restored December 18 openings, updated `frontend/app/content.ts` (`rio2026.startsOn` and `rio2026.rounds[0].opensOn` to `2026-12-19`), `admin/lib/rio-event-schedule.ts` (`rioEventSchedule.startsAt` and `weeks[0]` open to `2026-12-19`), and `backend/test/competition-ownership.test.mjs` (updated December 18 references to December 19 and 23-day count to 22).
+
+Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12 passed) succeeded; `frontend/out/index.html` contains `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run (`node_modules` not installed).

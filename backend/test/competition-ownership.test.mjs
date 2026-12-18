@@ -190,7 +190,8 @@ test("competition ownership enforces same-competition references and protects hi
   await assert.rejects(award(2,first),{ code:"23505" });
   const app = express();
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = Date.now() + 60_000;
+  // Keep the legacy fixture live until the full ownership regression reaches its certificate checks.
+  const expiresAt = Date.now() + 180_000;
   app.use(createPrivateRegistrationApp(photoDb.participant,{ token,fixtures:new Set(),expiresAt,demoDeadline:expiresAt,clientWorkflow:true },
     Date.now,undefined,participantResults(photoDb,false,{ certificates:"winners" },true,true,true,true)));
   let clock = Date.parse("2030-01-01T12:00:00Z");
@@ -806,7 +807,7 @@ test("competition ownership enforces same-competition references and protects hi
     const pendingDraft = await command(pendingPath);
     assert.equal(pendingDraft.finalEntryPolicy,"PENDING");
     assert.deepEqual(pendingDraft.weeks.map(({ opensAt,closesAt }) => [opensAt,closesAt]), [
-      ["2026-12-15T18:30:00.000Z","2026-12-26T18:30:00.000Z"],
+      ["2026-12-18T18:30:00.000Z","2026-12-26T18:30:00.000Z"],
       ["2026-12-26T18:30:00.000Z","2027-01-02T18:30:00.000Z"],
       ["2027-01-02T18:30:00.000Z","2027-01-09T18:30:00.000Z"],
     ]);
@@ -1088,7 +1089,7 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await command(lifecyclePath,{ action:"archive",revision:6 })).status,"ARCHIVED");
   });
   await t.test("2,000 participants support ranked pagination and manual Top 10 without profile verification", async () => {
-    clock=Date.parse("2026-12-16T09:00:00+05:30");
+    clock=Date.parse("2026-12-19T09:00:00+05:30");
     const name="Large ranked shortlist fixture";
     const event=await command("/official/competitions",{...rioEventSchedule,revised:true,name},201);
     const lifecycle="/official/competitions/"+event.id+"/lifecycle";
@@ -1099,7 +1100,7 @@ test("competition ownership enforces same-competition references and protects hi
       SELECT gen_random_uuid(),$1,'RIO'||(50000+n),'+1202555'||(1000+n),'Synthetic '||n,'Fixture',30,'Fixture','Fixture',
         now(),now(),now() FROM generate_series(1,2000) n`,[event.id]);
     await owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,entry_key,submitted_at,updated_at)
-      SELECT ref,$1,'RIO-DEMO-'||ref,p.id,$2,1,'SUBMITTED','2026-12-16',now(),now()
+      SELECT ref,$1,'RIO-DEMO-'||ref,p.id,$2,1,'SUBMITTED','2026-12-19',now(),now()
       FROM participants p CROSS JOIN LATERAL (SELECT gen_random_uuid() AS ref WHERE p.id IS NOT NULL) ids
       WHERE p.competition_id=$1`,[event.id,round.id]);
     await owner.query(`INSERT INTO weekly_score_revisions(submission_id,judge_id,version,marks,total,comments,finalized)
@@ -1141,11 +1142,14 @@ test("competition ownership enforces same-competition references and protects hi
     const at = (value) => { clock = Date.parse(value); };
     at("2026-12-15T22:00:00+05:30");
     const setup = { ...rioEventSchedule, name: "Isolated official edit audit", revised:true };
-    const { id } = await command("/official/competitions", setup, 201);
+    const oldStart = "2026-12-16T00:00:00+05:30";
+    const original = { ...setup, startsAt: oldStart, resultsAt: "2027-01-17T00:00:00+05:30",
+      weeks: setup.weeks.map(week => week.week === 1 ? { ...week, opensAt: oldStart } : week) };
+    const { id } = await command("/official/competitions", original, 201);
     const path = "/official/competitions/"+id;
     const lifecycle = path+"/lifecycle";
-    const draft = await command(path, { ...setup, revision:1, finalEntryPolicy:"DAILY" });
-    const ready = await command(path, { ...setup, revision:draft.revision });
+    const draft = await command(path, { ...original, revision:1, finalEntryPolicy:"DAILY" });
+    const ready = await command(path, { ...original, revision:draft.revision });
     const active = await command(lifecycle, { action:"activate", revision:ready.revision, judgeId });
     assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
     const roster = "/authenticated/"+id+"/judging/weeks/";
@@ -1169,14 +1173,24 @@ test("competition ownership enforces same-competition references and protects hi
       JOIN judging_assignments a ON a.round_id=r.id WHERE r.competition_id=$1 ORDER BY r.number`,[id])).rows;
     const initialRounds = await assignedRounds();
     assert.deepEqual(initialRounds.map(({number,judge_id})=>[number,judge_id]),[[1,judgeId],[2,judgeId],[3,judgeId],[4,judgeId]]);
-    await command(path, { ...setup, revision:active.revision, finalEntryPolicy:"DAILY" },409);
+    at("2026-12-19T12:00:00+05:30");
+    const currentRound = await openCompetitionEntry(photoDb,clock);
+    assert.equal(currentRound.number,1);
+    const scheduleSave = await command(path, { ...setup, revision:active.revision });
+    const edited = await command(path);
+    assert.equal(edited.status,"ACTIVE");
+    assert.equal(edited.startsAt,new Date(setup.startsAt).toISOString());
+    assert.equal(edited.weeks[0].opensAt,new Date(setup.weeks[0].opensAt).toISOString());
+    assert.equal(edited.resultsAt,new Date(setup.resultsAt).toISOString());
+    assert.equal((await openCompetitionEntry(photoDb,clock)).id,currentRound.id);
+    await command(path, { ...setup, revision:scheduleSave.revision, finalEntryPolicy:"DAILY" },409);
     const expanded = { ...setup, finalShortlistLimit:20, winnerCount:4,
       prizes:[...setup.prizes,{position:4,title:"Isolated fourth prize",visible:true}],
       weeks:setup.weeks.map((week) => week.week===1 ? {...week,limit:15} : week) };
-    const expandedSave = await command(path, { ...expanded, revision:active.revision });
+    const expandedSave = await command(path, { ...expanded, revision:scheduleSave.revision });
     assert.equal((await command(path)).finalShortlistLimit,20);
     assert.equal((await command(path)).winnerCount,4);
-    at("2026-12-15T23:59:59+05:30");
+    at("2026-12-18T23:59:59+05:30");
     assert.equal(await openCompetitionEntry(photoDb,clock),undefined);
     clock+=1000;
     const round=await openCompetitionEntry(photoDb,clock);
@@ -1215,11 +1229,11 @@ test("competition ownership enforces same-competition references and protects hi
     }
     await command(lifecycle,{action:"deactivate",revision:restored.revision,confirmName:setup.name});
   });
-  await t.test("25 IST dates and publication without personal Instagram information", {
+  await t.test("22 IST dates and publication without personal Instagram information", {
     skip: process.env.RIO_SKIP_DAILY_REGRESSION === "true",
   }, async (daily) => {
-    clock = Date.parse("2026-12-15T23:59:59+05:30");
-    const competition = await command("/official/competitions",{...rioEventSchedule, revised:true, name:"25-day isolated fixture",
+    clock = Date.parse("2026-12-18T23:59:59+05:30");
+    const competition = await command("/official/competitions",{...rioEventSchedule, revised:true, name:"22-day isolated fixture",
       winnerCount:1,prizes:rioEventSchedule.prizes.slice(0,1)},201);
     const lifecycle = "/official/competitions/"+competition.id+"/lifecycle";
     await command(lifecycle,{action:"activate",judgeId,revision:1});
@@ -1284,12 +1298,12 @@ test("competition ownership enforces same-competition references and protects hi
       await command(rankingPath+"/publish",{version:ranking.version+1,confirmShortfall:true});
       assert.deepEqual((await command(rankingPath)).published,ranking.recommended);
     }
-    assert.equal(ids.size,25);
+    assert.equal(ids.size,22);
     const {rows}=await owner.query(`SELECT r.number,count(DISTINCT p.id)::int AS people,count(DISTINCT s.id)::int AS submissions,
       count(i.id)::int AS photos,count(DISTINCT s.entry_key)::int AS dates FROM rounds r JOIN submissions s ON s.round_id=r.id
       JOIN participants p ON p.id=s.participant_id JOIN submission_images i ON i.submission_id=s.id
       WHERE r.competition_id=$1 AND s.status='SUBMITTED' GROUP BY r.number ORDER BY r.number`,[competition.id]);
-    assert.deepEqual(rows,[{number:1,people:1,submissions:11,photos:22,dates:11},
+    assert.deepEqual(rows,[{number:1,people:1,submissions:8,photos:16,dates:8},
       {number:2,people:1,submissions:7,photos:14,dates:7},{number:3,people:1,submissions:7,photos:14,dates:7}]);
     assert.equal((await owner.query("SELECT count(*)::int AS n FROM participants WHERE competition_id=$1",[competition.id])).rows[0].n,1);
     clock=Date.parse(rioEventSchedule.finalOpensAt);
@@ -1313,7 +1327,15 @@ test("competition ownership enforces same-competition references and protects hi
       WHERE competition_id=$1 AND public_id=$2`,[competition.id,registration.publicId]);
     assert.deepEqual((await command(finalPath)).published,[submissionId]);
     await command(resultPath,{action:"approve",version:1});
-    clock=Date.parse(rioEventSchedule.resultsAt)+1;
+    const publishOpens = Date.parse("2027-01-18T00:00:00+05:30");
+    assert.equal(Date.parse(rioEventSchedule.resultsAt), publishOpens);
+    clock=publishOpens-1;
+    assert.equal((await command(workflow)).canPublishFinal,false);
+    assert.equal((await command(resultPath,{action:"publish",version:2},409)).code,"RESULT_NOT_READY");
+    clock=publishOpens;
+    const readyToPublish = await command(workflow);
+    assert.equal(readyToPublish.canPublishFinal,true);
+    assert.equal(readyToPublish.published.length,0);
     await command(resultPath,{action:"publish",version:2});
     const updates=await post("/updates",auth);
     assert.equal(updates.status,200,await updates.clone().text());
@@ -1321,10 +1343,10 @@ test("competition ownership enforces same-competition references and protects hi
     const pdf=await post("/certificate",{...auth,competitionId:competition.id,week:"FINAL"});
     assert.equal(pdf.status,200);
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
-    await command(lifecycle,{action:"deactivate",revision:2,confirmName:"25-day isolated fixture"});
+    await command(lifecycle,{action:"deactivate",revision:2,confirmName:"22-day isolated fixture"});
   });
   await t.test("exact official test cleanup refuses stale or changed inventories and preserves the official draft", async () => {
-    clock = Date.parse("2026-12-16T08:00:00+05:30");
+    clock = Date.parse("2026-12-19T08:00:00+05:30");
     const fixture = { ...rioEventSchedule, revised:true };
     const official = await command("/official/competitions",{...fixture,name:"Retained official draft"},201);
     const scopes = [];

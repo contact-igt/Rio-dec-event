@@ -124,7 +124,7 @@ function Footer({ name, publicOnly }: { name: string; publicOnly: boolean }) {
           <ul>
             <li><a href={competition.site}>Official hospital website</a></li>
             <li><a href="#rules">Competition rules</a></li>
-            <li><a href={publicOnly ? "#analytics-privacy" : "/#analytics-privacy"} rel="noreferrer">Analytics privacy and choices</a></li>
+            <li><a href={publicOnly ? "#analytics-privacy" : "/#analytics-privacy"} rel="noreferrer">Privacy settings</a></li>
             {legalLinks.terms && <li><a href={legalLinks.terms}>Terms and conditions</a></li>}
             {legalLinks.privacy && <li><a href={legalLinks.privacy}>Privacy policy</a></li>}
             {socials.map(([label, url]) => <li key={label}><a href={url}>{label}</a></li>)}
@@ -157,13 +157,15 @@ function Footer({ name, publicOnly }: { name: string; publicOnly: boolean }) {
 }
 
 const calendarDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
-const publicDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
+const dateOptions = { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" } as const;
+const publicDate = new Intl.DateTimeFormat("en-GB", dateOptions);
+const tamilDate = new Intl.DateTimeFormat("ta-IN", dateOptions);
 
-function dateRange(opens: string, closes: string, exclusiveClose = false) {
+function dateRange(opens: string, closes: string, exclusiveClose = false, format = publicDate) {
   const end = new Date(closes);
   // The public calendar describes eligible days. A midnight cutoff belongs to the next day.
   if (exclusiveClose && closes.includes("T") && (+end + 330 * 60_000) % 86_400_000 === 0) end.setTime(+end - 1);
-  return publicDate.formatRange(new Date(opens), end).replace(/\s*–\s*/g, " – ");
+  return format.formatRange(new Date(opens), end).replace(/\s*–\s*/g, " – ");
 }
 
 export function CompetitionLanding({ publicOnly = false }: { publicOnly?: boolean }) {
@@ -226,7 +228,7 @@ export function CompetitionLanding({ publicOnly = false }: { publicOnly?: boolea
                 </div>
                 <div className="hero-participation">
                   <dl className="highlights">
-                    <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{period}</dd></div>
+                    <div><dt><LandingIcon name="calendar" />Competition Period</dt><dd>{official ? <Bilingual tamil={dateRange(rio2026.startsOn, rio2026.endsOn, false, tamilDate)}>{period}</Bilingual> : period}</dd></div>
                     <div><dt><LandingIcon name="duration" />Competition Rounds</dt><dd>{roundSummary}</dd></div>
                   </dl>
                   {currentEvent ? (
@@ -325,13 +327,13 @@ export function CompetitionLanding({ publicOnly = false }: { publicOnly?: boolea
                     {generalRounds.map(({ week, opens, closes, shortlist }) => <li key={week}>
                       <LandingIcon name="calendar" />
                       <span>Round {week} — General Competition</span>
-                      {opens && closes && <small>{dateRange(opens, closes, revised)}</small>}
+                      {opens && closes && <small>{official ? <Bilingual tamil={dateRange(opens, closes, revised, tamilDate)}>{dateRange(opens, closes, revised)}</Bilingual> : dateRange(opens, closes, revised)}</small>}
                       {shortlist && <small>Shortlist: {publicDate.format(new Date(shortlist))}</small>}
                     </li>)}
                     {finalOpens && finalCloses && <li className="event-final">
                       <LandingIcon name="calendar" />
                       <span>Final Round — Shortlisted Participants Only</span>
-                      <small>{dateRange(finalOpens, finalCloses, revised)}</small>
+                      <small>{official ? <Bilingual tamil={dateRange(finalOpens, finalCloses, revised, tamilDate)}>{dateRange(finalOpens, finalCloses, revised)}</Bilingual> : dateRange(finalOpens, finalCloses, revised)}</small>
                     </li>}
                   </ol>
                   <div className="schedule-photo"><CampaignImage photo={scheduleKolam} /></div>
@@ -342,7 +344,7 @@ export function CompetitionLanding({ publicOnly = false }: { publicOnly?: boolea
                         <strong>{finalLimit ? `Final Top ${finalLimit} Selection` : "Final Shortlist"}</strong>
                         <span>{publicDate.format(new Date(shortlistDate))}</span>
                         <strong>Final Winners Announcement</strong>
-                        <span>{publicDate.format(new Date(announcementDate))}</span>
+                        <span>{official ? <Bilingual tamil={tamilDate.format(new Date(announcementDate))}>{publicDate.format(new Date(announcementDate))}</Bilingual> : publicDate.format(new Date(announcementDate))}</span>
                       </> : <strong>{period}</strong>}
                     </div>
                     <ul className="rules-list schedule-points" role="list">

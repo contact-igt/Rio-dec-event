@@ -366,3 +366,7 @@ Keep Pause distinct from Deactivate. Paused events remain visible with entry clo
 ### December 17 — Personal Instagram profile data
 
 Per the client change, the public form retains self-confirmation of following RIO Hospital. Personal profile URLs and past checks stay in the database for compatibility and are excluded from operational Admin displays and ranking, shortlist and award decisions. Legacy browser requests remain compatible during backend-first rollout. Historical shortlist and winner snapshots retain their original contents.
+
+## 2026-12-18 — Competition start and winner announcement date update
+
+Per user instruction, updated the competition starting date (and Round 1 opening) from December 16, 2026 to December 19, 2026 (competition period December 19, 2026 to January 16, 2027), and the winner announcement date from January 17, 2027 to January 18, 2027 in `frontend/app/content.ts` and `admin/lib/rio-event-schedule.ts`. Round 1 closing (`2026-12-26`), Round 2, Round 3, Final round (`2027-01-11` to `2027-01-15`), and finalist announcement (`2027-01-16`) remain unchanged.

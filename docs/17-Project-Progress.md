@@ -277,3 +277,9 @@ Implemented — Awaiting Review. The registration form has a dedicated Instagram
 Implemented — Awaiting Review. The live Season 2 change removes the participant URL and manual review from registration, Admin participant and entry views, exports, rankings, shortlists and winners. The official hospital follow link, icon, button and mandatory confirmation remain. Existing profile records and review history stay in PostgreSQL.
 
 Sources are `frontend/app/registration*.tsx`, `admin/components/client-workflow.tsx`, the participant and entry details, `backend/src/registration.ts`, `competition-entry.ts`, `admin-read.ts` and `client-workflow.ts`. See [[14-Testing-Plan]] and [[21-Development-Log]]. Tested on the local production and fixture builds. The deployed release is pending a fresh RDS restore point and cutover checks.
+
+## 2026-12-18 — Competition start and winner announcement date update
+
+Implemented — Awaiting Review locally on `feature/admin-panel`. Updated the Season 2 fallback schedule (`frontend/app/content.ts`), Admin event schedule preset (`admin/lib/rio-event-schedule.ts`), and corresponding backend test expectations (`backend/test/competition-ownership.test.mjs`) so the competition starts on December 19, 2026 (`2026-12-19`, ending `2027-01-16`) and the winner announcement is on January 18, 2027 (`2027-01-18`). Round 1 closes on December 26, 2026; Round 2, Round 3, and Final dates remain unchanged.
+
+Frontend `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12/12) passed, and `frontend/out/index.html` renders `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run because `admin/node_modules` and `backend/node_modules` are not installed in this workspace. No hosted competition records, AWS resources, or deployments were modified.

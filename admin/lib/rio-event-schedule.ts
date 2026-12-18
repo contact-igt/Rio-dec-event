@@ -2,10 +2,10 @@ const midnight = (date: string) => `${date}T00:00:00+05:30`;
 
 export const rioEventSchedule = {
   name: "Mangaiyarum Margaliyum",
-  startsAt: midnight("2026-12-16"),
+  startsAt: midnight("2026-12-19"),
   endsAt: midnight("2027-01-16"),
   weeks: [
-    ["2026-12-16", "2026-12-27"],
+    ["2026-12-19", "2026-12-27"],
     ["2026-12-27", "2027-01-03"],
     ["2027-01-03", "2027-01-10"],
   ].map(([opens, closes], index) => ({
@@ -17,7 +17,7 @@ export const rioEventSchedule = {
   finalReviewOpensAt: midnight("2027-01-16"),
   finalShortlistSelectAt: midnight("2027-01-16"),
   finalShortlistAt: midnight("2027-01-16"),
-  resultsAt: midnight("2027-01-17"),
+  resultsAt: midnight("2027-01-18"),
   finalShortlistLimit: 10,
   finalEntryPolicy: "ONCE",
   winnerCount: 3,
