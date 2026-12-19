@@ -110,11 +110,24 @@ export function sydneyRdsDatabase(
   const password = readRdsSecret(passwordFile, inlinePassword).replace(/\r?\n$/, "");
   if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid RDS runtime credential");
 
+  const tunnel = environment.RIO_RDS_SSH_TUNNEL === "true";
+  if (environment.RIO_RDS_SSH_TUNNEL !== undefined && environment.RIO_RDS_SSH_TUNNEL !== "false" && !tunnel) {
+    throw new Error("Invalid Sydney RDS configuration");
+  }
+  const tunnelPort = tunnel ? Number(environment.RIO_RDS_TUNNEL_PORT ?? 15432) : 5432;
+  if (!Number.isInteger(tunnelPort) || tunnelPort < 1 || tunnelPort > 65535) {
+    throw new Error("Invalid Sydney RDS configuration");
+  }
+
   // Structured pg options keep URL parameters from replacing TLS or the approved target.
   return {
-    host, port: 5432, user, database, password,
+    host: tunnel ? "127.0.0.1" : host,
+    port: tunnelPort,
+    user,
+    database,
+    password,
     options: "-c search_path=public",
-    ssl: { ca, rejectUnauthorized: true },
+    ssl: { ca, rejectUnauthorized: true, servername: host },
   };
 }
 

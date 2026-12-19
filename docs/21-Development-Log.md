@@ -807,3 +807,13 @@ Updated `backend/src/private-registration-server.ts` `import.meta.main` error ha
 Added `backend/src/diagnostics/check-registration-rds.ts`, `diagnostic:registration-rds` script in `backend/package.json`, and `backend/test/check-registration-rds.test.mjs`. Reuses `sydneyRdsDatabase(process.env, "rio_official_photo_writer")` with `PrismaClient`/`PrismaPg`, 5s timeouts, `SELECT 1`, and sanitized failure categories without printing secrets or raw errors.
 
 Verification: `cd backend && npm run typecheck && npm run build && npm test` passed (45 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Not executed against the official database; nothing committed or pushed.
+
+## 2026-12-19 — SSH local-port-forward tunnel for rio-registration on Railway
+
+Added `backend/nixpacks.toml` (`openssh-client`), `backend/src/rds-ssh-tunnel.ts` (0600 temp key + ED25519 `known_hosts` pinning, `StrictHostKeyChecking=yes`, `ExitOnForwardFailure=yes`, `BatchMode=yes`, keepalive, bounded reconnect, fail-closed shutdown, and exit cleanup), `RIO_RDS_SSH_TUNNEL` + `ssl.servername` in `backend/src/backend-config.ts`, and tunnel integration in `backend/src/private-registration-server.ts`, with unit tests in `backend/test/rds-ssh-tunnel.test.mjs`.
+
+## 2026-12-19 — Railpack V3 readiness and SSH tunnel race fixes
+
+Replaced `backend/nixpacks.toml` with `backend/railpack.json` (`deploy.aptPackages: ["openssh-client"]`) for Railpack V3 runtime image compatibility. Updated `backend/src/rds-ssh-tunnel.ts` with `/usr/bin/ssh` resolution, `ChildProcess` `error` event handling (`RDS SSH client unavailable`), and `stopping` checks during startup/reconnect. Updated `backend/src/private-registration-server.ts` with `closeIdleConnections?.()` and a 5s forced exit timer on fatal tunnel loss.
+
+Verification: `cd backend && npm run typecheck && npm run build && test -f dist/private-registration-server.js && npm test` passed (51 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing pushed or deployed.

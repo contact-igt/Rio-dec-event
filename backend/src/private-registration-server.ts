@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
+import { resolveRdsSshTunnelConfig, startRdsSshTunnel, type ActiveRdsSshTunnel } from "./rds-ssh-tunnel.js";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
 import { maximumPhotoBytes, standardPhotoBytes } from "./photo-upload-limits.js";
@@ -212,8 +213,25 @@ export function privateCompetitionRound(
   };
 }
 
-function start() {
-  const config = resolvePrivateRegistrationConfiguration();
+async function start() {
+  let tunnel: ActiveRdsSshTunnel | undefined;
+  let server: ReturnType<ReturnType<typeof createPrivateRegistrationApp>["listen"]> | undefined;
+  let closing = false;
+  let shutdown = () => {};
+
+  if (process.env.RIO_RDS_SSH_TUNNEL === "true") {
+    const tunnelConfig = resolveRdsSshTunnelConfig(process.env);
+    tunnel = await startRdsSshTunnel(tunnelConfig, () => {
+      if (!closing) {
+        process.exitCode = 1;
+        setTimeout(() => process.exit(1), 5000).unref();
+        shutdown();
+      }
+    });
+  }
+
+  try {
+    const config = resolvePrivateRegistrationConfiguration();
   const clientWorkflow = process.env.RIO_CLIENT_WORKFLOW === "true";
   const reusable = process.env.RIO_REUSABLE_COMPETITION_ENABLED === "true";
   if (clientWorkflow && (config.demoDeadline === undefined && !config.official || !config.dynamicRounds || !config.uploads)) {
@@ -265,7 +283,7 @@ function start() {
   const recovery = (config.official || config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true") ? privateReturningCodes(prisma,reusable,config.official) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline,
     competitionDb:reusable ? prisma : undefined }, Date.now, routes, results, recovery, openRound);
-  const server = app.listen(config.port, config.host, () => {
+  server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });
   let sweep: Promise<void> | undefined;
@@ -297,23 +315,36 @@ function start() {
     clearInterval(cleanup);
     console.error("RIO private registration could not listen.");
     process.exitCode = 1;
-    void prisma.$disconnect().catch(() => {});
+    void Promise.allSettled([
+      prisma.$disconnect(),
+      tunnel?.close(),
+    ]);
   });
-  const shutdown = () => {
+  shutdown = () => {
+    if (closing) return;
+    closing = true;
     clearInterval(cleanup);
-    server.close(() => {
-      void Promise.resolve(sweep).then(() => prisma.$disconnect()).catch(() => {
-        process.exitCode = 1;
+    server?.closeIdleConnections?.();
+    server?.close(() => {
+      void Promise.allSettled([
+        Promise.resolve(sweep).then(() => prisma.$disconnect()),
+        tunnel?.close(),
+      ]).then((results) => {
+        if (results[0].status === "rejected") process.exitCode = 1;
       });
     });
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
+  } catch (error) {
+    await tunnel?.close();
+    throw error;
+  }
 }
 
 if (import.meta.main) {
   try {
-    start();
+    await start();
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
 
@@ -340,6 +371,10 @@ if (import.meta.main) {
       "Invalid private registration fixtures",
       "Client workflow requires the isolated scheduled demo",
       "Reusable competition entry requires the isolated client demo",
+      "Invalid RDS SSH tunnel configuration",
+      "RDS SSH client unavailable",
+      "RDS SSH tunnel exited before becoming ready",
+      "Timed out waiting for RDS SSH tunnel port",
     ]);
 
     console.error(
