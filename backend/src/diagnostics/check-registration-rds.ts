@@ -36,6 +36,12 @@ const tlsCodes = new Set([
 
 const authSqlStates = new Set(["28P01", "28000", "42501"]);
 
+const allowedErrorCodes = new Set([
+  ...networkCodes,
+  ...tlsCodes,
+  ...authSqlStates,
+]);
+
 export type RdsDiagnosticCategory =
   | "CONFIGURATION_ERROR"
   | "NETWORK_ERROR"
@@ -43,15 +49,28 @@ export type RdsDiagnosticCategory =
   | "AUTHENTICATION_ERROR"
   | "DATABASE_ERROR";
 
-function errorCode(error: unknown): string {
-  if (!error || typeof error !== "object") return "";
-  const record = error as { code?: unknown; cause?: unknown };
+function errorCode(error: unknown, seen = new Set<object>()): string {
+  if (!error || typeof error !== "object" || seen.has(error)) return "";
+  seen.add(error);
+  const record = error as { code?: unknown; cause?: unknown; errors?: unknown };
   if (typeof record.code === "string" && record.code) return record.code;
-  if (record.cause && typeof record.cause === "object") {
-    const causeCode = (record.cause as { code?: unknown }).code;
-    if (typeof causeCode === "string") return causeCode;
+  if (record.cause !== undefined) {
+    const causeCode = errorCode(record.cause, seen);
+    if (causeCode) return causeCode;
+  }
+  if (Array.isArray(record.errors)) {
+    for (const nested of record.errors) {
+      const nestedCode = errorCode(nested, seen);
+      if (nestedCode) return nestedCode;
+    }
   }
   return "";
+}
+
+/** Return an allowlisted network, TLS, or authentication code, or UNKNOWN. */
+export function sanitizedRdsErrorCode(error: unknown): string {
+  const code = errorCode(error);
+  return allowedErrorCodes.has(code) ? code : "UNKNOWN";
 }
 
 /** Map startup and connection failures to sanitized categories without exposing raw error text. */
@@ -88,6 +107,7 @@ export async function checkRegistrationRds(environment: NodeJS.ProcessEnv = proc
     console.log("RDS_CONNECTIVITY_OK");
   } catch (error) {
     console.error(classifyRdsDiagnosticError(error));
+    console.error(sanitizedRdsErrorCode(error));
     process.exitCode = 1;
   } finally {
     await prisma?.$disconnect().catch(() => {});
