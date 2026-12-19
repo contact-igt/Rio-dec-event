@@ -821,3 +821,7 @@ Verification: `cd backend && npm run typecheck && npm run build && test -f dist/
 ## 2026-12-19 — Local registration photo limit
 
 Raised the private registration upload maximum from 10 MiB to 50 MiB per photo. Updated the form's dynamic size validation and Tamil message. The two-photo multipart bound is 101 MiB. The normal hosted limit remains 5 MiB unless its existing gateway readiness gate is enabled. `cd frontend && npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` passed. Backend `npm.cmd run typecheck` and `npm.cmd run build` were attempted but blocked because the Prisma CLI is not installed (`prisma` not recognized). The user subsequently authorized a push to `origin/development`; no gateway settings, cloud resources or deployments were changed.
+
+## 2026-12-19 — SSH tunnel integration for admin-server.ts on Railway
+
+Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` from `backend/src/rds-ssh-tunnel.ts` when `RIO_RDS_SSH_TUNNEL=true`, starting the tunnel before `db` and `judging` Prisma clients and cleaning up on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.

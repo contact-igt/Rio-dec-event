@@ -313,3 +313,7 @@ Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`45` passed
 ## 2026-12-19 — SSH local-port-forward tunnel for `rio-registration` on Railway
 
 Implemented — Awaiting Review locally on `development`. Replaced `nixpacks.toml` with Railpack V3 `backend/railpack.json` (`deploy.aptPackages: ["openssh-client"]`), added `backend/src/rds-ssh-tunnel.ts` (with `/usr/bin/ssh` fallback, `error` event handling, and `stopping` race guards), TLS `servername` + `RIO_RDS_SSH_TUNNEL` (`127.0.0.1:15432`) support in `backend/src/backend-config.ts`, tunnel lifecycle integration (including `closeIdleConnections` and fatal-loss exit timer) in `backend/src/private-registration-server.ts`, and unit tests in `backend/test/rds-ssh-tunnel.test.mjs`. `npm run typecheck`, `npm run build`, and `npm test` passed (`51` passed, `0` failed, `3` skipped). EC2 behavior and other Railway service startup commands are unchanged.
+
+## 2026-12-19 — SSH tunnel integration for `admin-server.ts` on Railway
+
+Implemented — Awaiting Review locally on `development`. Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` when `RIO_RDS_SSH_TUNNEL=true` before creating `db` (`rio_official_admin_reader`) or `judging` (`rio_official_judging_writer`) connections, closing the tunnel on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.
