@@ -469,6 +469,10 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         });
         const result = await readJsonSafely(response);
         if (controller.signal.aborted) return;
+        if (response.status === 401 && result?.code === "PARTICIPANT_AUTH_REQUIRED") {
+          report("The WhatsApp number and private returning code do not match. Check them or request code recovery.", result.code);
+          return;
+        }
         if (!response.ok || !result || typeof result.week !== "number" || typeof result.registered !== "boolean" ||
             !(result.remaining === null || typeof result.remaining === "number")) {
           report(typeof result?.message === "string" ? result.message : "We could not check your mobile number and current week.",
@@ -675,6 +679,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning,
             final: finalOpen && verifiedMember?.allowance === "FINAL_ONCE" });
         }
+        if (workflow && proof) setIssuedCode(proof.code);
         clearDrafts();
         setReturningCode("");
         setMember(undefined);
@@ -762,7 +767,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       return;
     }
     if (!showEntryFields) {
-      setError(activeLookupError?.message ?? "Enter your private returning code to check entry availability.");
+      setError(activeLookupError?.message ?? "Paste the full private returning code from your receipt to check entry availability.");
       return;
     }
     const form = event.currentTarget;
@@ -808,17 +813,15 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         <p><RegistrationText text="Your entry has been submitted successfully." /></p>
         {receipt?.final && receipt.remaining === 0 && <p role="status"><RegistrationText text={finalSubmittedMessage} /></p>}
         <dl className="registration-reference">
-          <dt><RegistrationText text="Registration ID" /></dt>
-          <dd>{publicId}</dd>
           <dt><RegistrationText text="Submission ID" /></dt>
           <dd>{submissionId}</dd>
+          {workflow && issuedCode && <>
+            <dt><RegistrationText text="Private Returning Code" /></dt>
+            <dd><code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code></dd>
+          </>}
         </dl>
-        {workflow && issuedCode && <div className="registration-reference">
-          <strong><RegistrationText text="Private Returning Code" /></strong>
-          <p><code style={{ overflowWrap: "anywhere" }}>{issuedCode}</code></p>
-        </div>}
-        <p><RegistrationText text={workflow && issuedCode ? "Save your Registration ID, Submission ID and Returning Code for future entries."
-          : "Save your Registration ID and Submission ID."} /></p>
+        <p><RegistrationText text={workflow && issuedCode ? "Save your submission ID and keep your returning code private."
+          : "Save your submission ID."} /></p>
         {workflow && (receipt?.remaining ?? 0) > 0 && <button type="button" className="button secondary" onClick={() => {
           if (!returning) toggleMode();
           setReturningCode("");
@@ -908,7 +911,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         </div>}
         {checkingMobile && <p className="form-status" role="status">Checking entry availability…</p>}
         {!submissionWindowClosed && workflow && isReturning && !lookupCode && !awaitingPhotoRetry && (
-          <p className="form-status" role="status"><RegistrationText text="Enter your private returning code to check entry availability." /></p>
+          <p className="form-status" role="status"><RegistrationText text="Paste the full private returning code from your receipt to check entry availability." /></p>
         )}
         {!submissionWindowClosed && workflow && verifiedMember?.remaining != null && <p className="form-status" role="status">
           <RegistrationText text={verifiedMember.finalEligible === false ? "You have not qualified for the exclusive final round." : verifiedMember.remaining === 0
