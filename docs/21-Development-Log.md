@@ -801,3 +801,9 @@ Verification: `cd backend && npm run typecheck && npm run build && npm test` pas
 ## 2026-12-19 — Safe startup error allowlist in private-registration-server.ts
 
 Updated `backend/src/private-registration-server.ts` `import.meta.main` error handling to log allowlisted configuration error messages (`RIO registration startup: <message>`) while falling back to the generic message for any other error.
+
+## 2026-12-19 — Read-only AWS RDS registration connectivity diagnostic
+
+Added `backend/src/diagnostics/check-registration-rds.ts`, `diagnostic:registration-rds` script in `backend/package.json`, and `backend/test/check-registration-rds.test.mjs`. Reuses `sydneyRdsDatabase(process.env, "rio_official_photo_writer")` with `PrismaClient`/`PrismaPg`, 5s timeouts, `SELECT 1`, and sanitized failure categories without printing secrets or raw errors.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` passed (45 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Not executed against the official database; nothing committed or pushed.

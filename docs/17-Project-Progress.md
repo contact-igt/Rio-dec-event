@@ -299,3 +299,9 @@ Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`43` passed
 ## 2026-12-19 — Safe startup error allowlist in `private-registration-server.ts`
 
 Implemented — Awaiting Review locally on `development`. Updated the `import.meta.main` catch block in `backend/src/private-registration-server.ts` to log allowlisted startup configuration error messages (`RIO registration startup: <message>`) without exposing secrets or unexpected stack details.
+
+## 2026-12-19 — Read-only AWS RDS registration connectivity diagnostic
+
+Implemented — Awaiting Review locally on `development`. Added `backend/src/diagnostics/check-registration-rds.ts`, npm script `diagnostic:registration-rds` in `backend/package.json`, and unit tests in `backend/test/check-registration-rds.test.mjs`. Reuses `sydneyRdsDatabase(process.env, "rio_official_photo_writer")` with `PrismaClient`/`PrismaPg` (5s connect/query timeouts, `SELECT 1`, clean `$disconnect()` in `finally`), printing `RDS_CONNECTIVITY_OK` or sanitized error categories (`CONFIGURATION_ERROR`, `NETWORK_ERROR`, `TLS_ERROR`, `AUTHENTICATION_ERROR`, `DATABASE_ERROR`).
+
+Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`45` passed, `0` failed, `3` skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Did not execute against the official RDS database, and nothing was committed, pushed, or deployed.
