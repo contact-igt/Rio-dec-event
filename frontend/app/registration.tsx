@@ -11,7 +11,7 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 import { retryPhotoRequest } from "./photo-upload-retry";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
-const revisedPhotoLimit = 10 * 1024 * 1024;
+const revisedPhotoLimit = 50 * 1024 * 1024;
 const participantIdPattern = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[0-9a-f-]{36})$/;
 type EntryContext = { competitionId: string; roundId: string };
 const entryIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -71,9 +71,10 @@ function normalizePhone(value: string | undefined) {
 
 function privatePhotoIssue(file: File, maximumPhotoBytes: number) {
   if (file.type !== "image/jpeg" && file.type !== "image/png") return "Choose a JPEG or PNG photograph.";
-  if (file.size === 0 || file.size > maximumPhotoBytes) return maximumPhotoBytes === revisedPhotoLimit
-    ? "Each photograph must be non-empty and 10 MB or smaller."
-    : "Each photograph must be non-empty and 5 MB or smaller.";
+  if (file.size === 0 || file.size > maximumPhotoBytes) {
+    const maximumMegabytes = maximumPhotoBytes / (1024 * 1024);
+    return `Each photograph must be non-empty and ${maximumMegabytes} MB or smaller.`;
+  }
 }
 
 function localRegistrationUrl() {

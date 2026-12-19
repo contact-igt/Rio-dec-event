@@ -1,5 +1,9 @@
 # Current project progress
 
+## 2026-12-19 — Local registration photo limit
+
+Status: Implemented — Awaiting Review. Per the user's request, the registration form and private upload path now accept photos up to 50 MiB each and show the correct bilingual size error. The multipart limit allows two files plus overhead (101 MiB). The existing 5 MiB hosted default remains in force unless its gateway readiness gate is enabled. Files: `frontend/app/registration.tsx`, `frontend/app/registration-copy.tsx`, and `backend/src/photo-upload-limits.ts`. Frontend lint, typecheck and production build passed. Backend typecheck/build could not run because this checkout has no installed Prisma CLI (`prisma` not recognized). The user subsequently authorized pushing this change to `origin/development`; hosted gateway configuration and deployment remain outside scope.
+
 Last updated 2026-12-03. Phase 02 was reviewed and deployed on company Vercel per the user.
 
 - [x] Draft SRS and planning documentation
@@ -283,3 +287,33 @@ Sources are `frontend/app/registration*.tsx`, `admin/components/client-workflow.
 Implemented — Awaiting Review locally on `feature/admin-panel`. Updated the Season 2 fallback schedule (`frontend/app/content.ts`), Admin event schedule preset (`admin/lib/rio-event-schedule.ts`), and corresponding backend test expectations (`backend/test/competition-ownership.test.mjs`) so the competition starts on December 19, 2026 (`2026-12-19`, ending `2027-01-16`) and the winner announcement is on January 18, 2027 (`2027-01-18`). Round 1 closes on December 26, 2026; Round 2, Round 3, and Final dates remain unchanged.
 
 Frontend `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12/12) passed, and `frontend/out/index.html` renders `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run because `admin/node_modules` and `backend/node_modules` are not installed in this workspace. No hosted competition records, AWS resources, or deployments were modified.
+
+## 2026-12-19 — Railway backend deployment preparation (`development`)
+
+Implemented — Awaiting Review locally on `development`. Updated `backend/src/backend-config.ts`, `server.ts`, `admin-auth.ts`, `admin-server.ts`, `private-registration-server.ts`, `private-photo-storage.ts`, `admin-images.ts`, and `sponsor-storage.ts` to support `HOST`/`PORT` binding, inline secret/CA env fallbacks alongside EC2 `*_FILE` paths, `RIO_REGISTRATION_ORIGIN` CORS override, and `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` S3 credential fallback alongside EC2 IMDS.
+
+Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`43` passed, `0` failed, `3` skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). No changes were pushed or deployed, and no RDS/EC2/S3 resources were modified.
+
+## 2026-12-19 — Railway compatibility for `backend/src/private-website-adapter.ts` (`development`)
+
+Implemented — Awaiting Review locally on `development`. Updated `backend/src/private-website-adapter.ts` and `backend/test/private-website-adapter.test.mjs` to support `HOST=0.0.0.0` with dynamic `PORT`, configurable Railway private-networking upstream URLs (`*.railway.internal` over `http://` when `HOST=0.0.0.0`), and inline secret fallbacks (`RIO_PRIVATE_OPERATOR_TOKEN`, `RIO_REGISTRATION_PROXY_TOKEN`, `RIO_WEBSITE_RETURNING_KEY`) while preserving EC2 `127.0.0.1:4300` / `*_FILE` defaults and validation.
+
+Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`43` passed, `0` failed, `3` skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). No files were committed, pushed, or deployed.
+
+## 2026-12-19 — Safe startup error allowlist in `private-registration-server.ts`
+
+Implemented — Awaiting Review locally on `development`. Updated the `import.meta.main` catch block in `backend/src/private-registration-server.ts` to log allowlisted startup configuration error messages (`RIO registration startup: <message>`) without exposing secrets or unexpected stack details.
+
+## 2026-12-19 — Read-only AWS RDS registration connectivity diagnostic
+
+Implemented — Awaiting Review locally on `development`. Added `backend/src/diagnostics/check-registration-rds.ts`, npm script `diagnostic:registration-rds` in `backend/package.json`, and unit tests in `backend/test/check-registration-rds.test.mjs`. Reuses `sydneyRdsDatabase(process.env, "rio_official_photo_writer")` with `PrismaClient`/`PrismaPg` (5s connect/query timeouts, `SELECT 1`, clean `$disconnect()` in `finally`), printing `RDS_CONNECTIVITY_OK` or sanitized error categories (`CONFIGURATION_ERROR`, `NETWORK_ERROR`, `TLS_ERROR`, `AUTHENTICATION_ERROR`, `DATABASE_ERROR`).
+
+Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`45` passed, `0` failed, `3` skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Did not execute against the official RDS database, and nothing was committed, pushed, or deployed.
+
+## 2026-12-19 — SSH local-port-forward tunnel for `rio-registration` on Railway
+
+Implemented — Awaiting Review locally on `development`. Replaced `nixpacks.toml` with Railpack V3 `backend/railpack.json` (`deploy.aptPackages: ["openssh-client"]`), added `backend/src/rds-ssh-tunnel.ts` (with `/usr/bin/ssh` fallback, `error` event handling, and `stopping` race guards), TLS `servername` + `RIO_RDS_SSH_TUNNEL` (`127.0.0.1:15432`) support in `backend/src/backend-config.ts`, tunnel lifecycle integration (including `closeIdleConnections` and fatal-loss exit timer) in `backend/src/private-registration-server.ts`, and unit tests in `backend/test/rds-ssh-tunnel.test.mjs`. `npm run typecheck`, `npm run build`, and `npm test` passed (`51` passed, `0` failed, `3` skipped). EC2 behavior and other Railway service startup commands are unchanged.
+
+## 2026-12-19 — SSH tunnel integration for `admin-server.ts` on Railway
+
+Implemented — Awaiting Review locally on `development`. Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` when `RIO_RDS_SSH_TUNNEL=true` before creating `db` (`rio_official_admin_reader`) or `judging` (`rio_official_judging_writer`) connections, closing the tunnel on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.

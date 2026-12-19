@@ -1,5 +1,9 @@
 # Known issues and blockers
 
+## 2026-12-19 — 50 MiB photo path
+
+Local private upload validation allows 50 MiB per photo, with a 101 MiB multipart request limit for two photos plus overhead. Hosted use still requires route-specific gateway limits and capacity verification; the current hosted standard remains 5 MiB unless its existing readiness gate is enabled.
+
 > See [[20-Approval-Gates]] for approved scope and current status.
 
 Future implementation decisions: exact round schedule, client assets, judging rubric, tie and repeat winner policies, certificate eligibility, provider/budget/access approvals. AI accuracy unmeasured, previous images not yet supplied. OTP and WhatsApp setup may require lead time. Deadline tight; manual fallback required. Record new issues with severity, reproduction, owner, status and resolution evidence.

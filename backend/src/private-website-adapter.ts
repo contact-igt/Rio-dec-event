@@ -4,11 +4,12 @@ import { isAbsolute, join, resolve } from "node:path";
 import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import { normalizePrivateDemoMobile } from "./registration.js";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsSecret } from "./backend-config.js";
 import { isParticipantId, legacyParticipantId } from "./participant-id.js";
 import { boundedPhotoUpload } from "./bounded-photo-upload.js";
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const railwayInternalHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.railway\.internal$/;
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
@@ -27,7 +28,7 @@ class AdapterError extends Error {
 }
 
 export type PrivateWebsiteAdapterConfig = {
-  host: "127.0.0.1";
+  host: "127.0.0.1" | "0.0.0.0";
   port: number;
   adapterOrigin?: string;
   upstreamBaseUrl: string;
@@ -47,14 +48,16 @@ type ParsedSubmissionForm = {
   verification: { body: Buffer; mimeType: "image/jpeg" | "image/png"; filename: string };
 };
 
-function parseLoopbackHttpOrigin(raw: string | undefined, label: string) {
+function parseInternalHttpOrigin(raw: string | undefined, label: string, allowRailwayInternal = false) {
   let url: URL;
   try {
     url = new URL(raw ?? "");
   } catch {
     throw new Error(`Invalid ${label}`);
   }
-  if (url.protocol !== "http:" || !loopbackHosts.has(url.hostname) ||
+  const hostname = url.hostname.toLowerCase();
+  const allowedHost = loopbackHosts.has(hostname) || (allowRailwayInternal && railwayInternalHost.test(hostname));
+  if (url.protocol !== "http:" || !allowedHost ||
       url.username || url.password || url.pathname !== "/" || url.search || url.hash || url.origin !== raw) {
     throw new Error(`Invalid ${label}`);
   }
@@ -90,18 +93,25 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   if (environment.ENABLE_PRIVATE_WEBSITE_ADAPTER !== "true") {
     throw new Error("Private website adapter is disabled");
   }
+  if (environment.HOST !== undefined && environment.HOST !== "127.0.0.1" && environment.HOST !== "0.0.0.0") {
+    throw new Error("Invalid private website adapter host");
+  }
+  const host: "127.0.0.1" | "0.0.0.0" = environment.HOST === "0.0.0.0" ? "0.0.0.0" : "127.0.0.1";
+  const allowRailwayInternal = host === "0.0.0.0";
   const rawPort = environment.RIO_PRIVATE_ADAPTER_PORT?.trim() || environment.PORT?.trim() || String(defaultPort);
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535 || reservedPorts.has(port)) {
     throw new Error("Invalid private website adapter port");
   }
-  const upstreamBaseUrl = parseLoopbackHttpOrigin(
+  const upstreamBaseUrl = parseInternalHttpOrigin(
     environment.RIO_PRIVATE_API_BASE_URL?.trim() || defaultUpstreamBaseUrl,
     "upstream base URL",
+    allowRailwayInternal,
   );
-  const upstreamOrigin = parseLoopbackHttpOrigin(
+  const upstreamOrigin = parseInternalHttpOrigin(
     environment.RIO_PRIVATE_API_ORIGIN?.trim() || defaultUpstreamBaseUrl,
     "upstream origin",
+    allowRailwayInternal,
   );
   const operatorToken = readCanonicalOperatorToken(environment);
   const staticDir = resolve(
@@ -128,23 +138,30 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   }
   const gatewayOrigin = environment.RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN;
   const gatewayTokenFile = environment.RIO_PRIVATE_WEBSITE_GATEWAY_TOKEN_FILE;
+  const inlineGatewayToken = environment.RIO_REGISTRATION_PROXY_TOKEN?.trim();
   let hosted: PrivateWebsiteAdapterConfig["hosted"];
   const returningKeyFile = environment.RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE;
+  const inlineReturningKey = environment.RIO_WEBSITE_RETURNING_KEY?.trim();
   const demoDeadline = isolatedDemoDeadline(environment);
   const official = officialCompetitionProfile(environment);
-  if (gatewayOrigin !== undefined || gatewayTokenFile !== undefined || returningKeyFile !== undefined) {
+  if (gatewayOrigin !== undefined || gatewayTokenFile !== undefined || inlineGatewayToken !== undefined ||
+      returningKeyFile !== undefined || inlineReturningKey !== undefined) {
     const origin = new URL(gatewayOrigin ?? "");
     const site = new URL(adapterOrigin);
     const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
-    if (!workflow || !indianMobiles || port !== defaultPort || upstreamBaseUrl !== "http://127.0.0.1:4001" ||
-        upstreamOrigin !== defaultUpstreamBaseUrl || !gatewayTokenFile || !isAbsolute(gatewayTokenFile) ||
+    const ec2HostedValid = port === defaultPort && upstreamBaseUrl === "http://127.0.0.1:4001" &&
+      upstreamOrigin === defaultUpstreamBaseUrl;
+    if (!workflow || !indianMobiles || (!allowRailwayInternal && !ec2HostedValid) ||
+        (gatewayTokenFile && inlineGatewayToken) || (!gatewayTokenFile && !inlineGatewayToken) ||
+        (returningKeyFile && inlineReturningKey) || (!returningKeyFile && !inlineReturningKey) ||
+        (gatewayTokenFile && !isAbsolute(gatewayTokenFile)) ||
         origin.origin !== gatewayOrigin || origin.protocol !== "https:" || site.protocol !== "https:" ||
         origin.port || site.port || (gatewayOrigin !== approvedIpGateway && !dnsName.test(origin.hostname)) ||
         !dnsName.test(site.hostname) || origin.origin === site.origin) {
       throw new Error("Invalid hosted registration adapter configuration");
     }
-    const token = readRdsFile(gatewayTokenFile).replace(/\r?\n$/, "");
-    const returningKey = readRdsFile(returningKeyFile).replace(/\r?\n$/, "");
+    const token = readRdsSecret(gatewayTokenFile, inlineGatewayToken).replace(/\r?\n$/, "");
+    const returningKey = readRdsSecret(returningKeyFile, inlineReturningKey).replace(/\r?\n$/, "");
     if (!/^[a-f0-9]{64}$/.test(token) || !/^[A-Za-z0-9_-]{43}$/.test(returningKey) ||
         Buffer.from(returningKey, "base64url").toString("base64url") !== returningKey || returningKey === operatorToken) {
       throw new Error("Invalid hosted registration credentials");
@@ -158,7 +175,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
   if (official && !clientWorkflow || clientWorkflow && demoDeadline === undefined && !official) throw new Error("Client workflow requires the isolated demo");
 
   return {
-    host: "127.0.0.1",
+    host,
     port,
     adapterOrigin,
     upstreamBaseUrl,

@@ -22,7 +22,8 @@
     "admin:account": "node dist/admin-auth.js",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
-    "db:migrate": "prisma migrate deploy"
+    "db:migrate": "prisma migrate deploy",
+    "diagnostic:registration-rds": "node dist/diagnostics/check-registration-rds.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1184.0",

@@ -12,7 +12,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
+import { resolveRdsSshTunnelConfig, startRdsSshTunnel, type ActiveRdsSshTunnel } from "./rds-ssh-tunnel.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { judgeAuthentication, judgeReadScope, judgingApi } from "./judging.js";
@@ -35,7 +36,7 @@ export function resolveAdminDatabase(environment: NodeJS.ProcessEnv) {
   }
   const port = Number(environment.RIO_ADMIN_DB_PORT ?? 5432);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local admin database port");
-  const password = readRdsFile(environment.RIO_ADMIN_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
+  const password = readRdsSecret(environment.RIO_ADMIN_DB_PASSWORD_FILE, environment.RIO_ADMIN_DB_PASSWORD).replace(/\r?\n$/, "");
   if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid admin database credential");
   return { host: "127.0.0.1", port, database: "rio_kolam", user: databaseRole, password, ssl: false, options: adminReadOnlyOptions } as const;
 }
@@ -51,7 +52,7 @@ export function resolveAdminWebConfiguration(environment: NodeJS.ProcessEnv) {
     throw new Error("Invalid admin browser origin");
   }
   if (!live) return { origin };
-  const token = readRdsFile(environment.RIO_ADMIN_PROXY_TOKEN_FILE).replace(/\r?\n$/, "");
+  const token = readRdsSecret(environment.RIO_ADMIN_PROXY_TOKEN_FILE, environment.RIO_ADMIN_PROXY_TOKEN).replace(/\r?\n$/, "");
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("Invalid admin gateway credential");
   const imageRole = adminLiveImageRole(environment.RIO_ADMIN_BUCKET_OWNER ?? "", environment.RIO_ADMIN_S3_ROLE_ARN);
   return { origin, token, imageRole };
@@ -201,61 +202,211 @@ export function createAdminApp(options: {
   return app;
 }
 
-async function start(environment: NodeJS.ProcessEnv) {
-  const demoDeadline = isolatedDemoDeadline(environment);
-  const official = officialCompetitionProfile(environment);
-  const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
-  const weeklyScoring = environment.RIO_WEEKLY_SCORING === "true";
-  const reusable = environment.RIO_REUSABLE_COMPETITION_ENABLED === "true";
-  if (reusable && (!weeklyScoring || !clientWorkflow || demoDeadline === undefined && !official && environment.RIO_ADMIN_DB_MODE !== "local")) {
-    throw new Error("Reusable workflows require the isolated scored competition profile");
+export type AdminStartupPhase =
+  | "SSH_TUNNEL_CONFIG"
+  | "SSH_TUNNEL_CONNECT"
+  | "WORKFLOW_CONFIG"
+  | "WEB_CONFIG"
+  | "ACCOUNT_CONFIG"
+  | "DATABASE_CONFIG"
+  | "AWS_STORAGE"
+  | "DATABASE_CONNECT"
+  | "HTTP_LISTEN";
+
+export type AdminStartupCategory =
+  | "CONFIG_VALIDATION"
+  | "SSH_TUNNEL"
+  | "TLS_CERTIFICATE"
+  | "DATABASE_CONNECTION"
+  | "AWS_CONFIGURATION"
+  | "UNKNOWN";
+
+export class AdminStartupPhaseError extends Error {
+  constructor(
+    readonly phase: AdminStartupPhase,
+    readonly category: AdminStartupCategory,
+  ) {
+    super(`Admin startup failed at ${phase}`);
   }
-  if (weeklyScoring && !clientWorkflow) throw new Error("Weekly scoring requires the client workflow");
-  if (clientWorkflow && demoDeadline === undefined && !official && environment.RIO_ADMIN_DB_MODE !== "local") throw new Error("Client workflow requires an isolated demo");
-  if (official && (!reusable || environment.RIO_ENABLE_JUDGING!=="true") ||
-      (official || environment.RIO_RDS_STAGE === "client-demo") && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
-    throw new Error("Hosted demo requires the authenticated read-only admin profile");
+}
+
+const tlsErrorCodes = new Set([
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+function readErrorCode(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  const record = error as { code?: unknown; cause?: unknown };
+  if (typeof record.code === "string" && record.code) return record.code;
+  if (record.cause && typeof record.cause === "object") {
+    const causeCode = (record.cause as { code?: unknown }).code;
+    if (typeof causeCode === "string") return causeCode;
   }
-  const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
-  const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE);
-  const candidate = environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE ? readAdminAccount(environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE) : undefined;
-  const config = resolveAdminDatabase(environment);
-  const signImage = environment.RIO_ADMIN_DB_MODE === "sydney-development" || imageRole
-    ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole, resolveDemoPhotoTarget(environment))
-    : undefined;
-  const db = new PrismaClient({ adapter: new PrismaPg({ ...config, max: 4, connectionTimeoutMillis: 5000 }) });
-  const judgingFlag = environment.RIO_ENABLE_JUDGING;
-  if (judgingFlag !== undefined && judgingFlag !== "false" && judgingFlag !== "true") throw new Error("Invalid judging flag");
-  const judging = judgingFlag === "true" ? new PrismaClient({ adapter: new PrismaPg({
-    ...(environment.RIO_ADMIN_DB_MODE === "local" ? (() => {
-      const password = readRdsFile(environment.RIO_JUDGING_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
+  return "";
+}
+
+/** Classify startup failures strictly by explicit phase and TLS error codes without exposing raw messages. */
+export function classifyAdminStartupError(phase: AdminStartupPhase, error: unknown): AdminStartupCategory {
+  if (error instanceof Error && error.message === "Invalid RDS CA bundle") {
+    return "TLS_CERTIFICATE";
+  }
+  const code = readErrorCode(error);
+  if (tlsErrorCodes.has(code) || code.startsWith("ERR_TLS_") || code.startsWith("ERR_SSL_")) {
+    return "TLS_CERTIFICATE";
+  }
+  switch (phase) {
+    case "SSH_TUNNEL_CONFIG":
+    case "SSH_TUNNEL_CONNECT":
+      return "SSH_TUNNEL";
+    case "WORKFLOW_CONFIG":
+    case "WEB_CONFIG":
+    case "ACCOUNT_CONFIG":
+    case "DATABASE_CONFIG":
+      return "CONFIG_VALIDATION";
+    case "AWS_STORAGE":
+      return "AWS_CONFIGURATION";
+    case "DATABASE_CONNECT":
+      return "DATABASE_CONNECTION";
+    case "HTTP_LISTEN":
+    default:
+      return "UNKNOWN";
+  }
+}
+
+export async function start(
+  environment: NodeJS.ProcessEnv,
+  tunnelStarter: typeof startRdsSshTunnel = startRdsSshTunnel,
+) {
+  let tunnel: ActiveRdsSshTunnel | undefined;
+  let db: PrismaClient | undefined;
+  let judging: PrismaClient | undefined;
+  let server: ReturnType<ReturnType<typeof createAdminApp>["listen"]> | undefined;
+  let closing = false;
+  let phase: AdminStartupPhase = "WORKFLOW_CONFIG";
+
+  const shutdown = () => {
+    if (closing) return;
+    closing = true;
+    server?.closeIdleConnections?.();
+    const finish = () => {
+      void Promise.allSettled([
+        db?.$disconnect(),
+        judging?.$disconnect(),
+        tunnel?.close(),
+      ]).then((results) => {
+        if (results[0].status === "rejected" || results[1].status === "rejected") {
+          process.exitCode = 1;
+        }
+      });
+    };
+    if (server) {
+      server.close(finish);
+    } else {
+      finish();
+    }
+  };
+
+  try {
+    if (environment.RIO_RDS_SSH_TUNNEL === "true") {
+      phase = "SSH_TUNNEL_CONFIG";
+      const tunnelConfig = resolveRdsSshTunnelConfig(environment);
+      phase = "SSH_TUNNEL_CONNECT";
+      tunnel = await tunnelStarter(tunnelConfig, () => {
+        if (!closing) {
+          process.exitCode = 1;
+          setTimeout(() => process.exit(1), 5000).unref();
+          shutdown();
+        }
+      });
+    }
+
+    phase = "WORKFLOW_CONFIG";
+    const demoDeadline = isolatedDemoDeadline(environment);
+    const official = officialCompetitionProfile(environment);
+    const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
+    const weeklyScoring = environment.RIO_WEEKLY_SCORING === "true";
+    const reusable = environment.RIO_REUSABLE_COMPETITION_ENABLED === "true";
+    if (reusable && (!weeklyScoring || !clientWorkflow || demoDeadline === undefined && !official && environment.RIO_ADMIN_DB_MODE !== "local")) {
+      throw new Error("Reusable workflows require the isolated scored competition profile");
+    }
+    if (weeklyScoring && !clientWorkflow) throw new Error("Weekly scoring requires the client workflow");
+    if (clientWorkflow && demoDeadline === undefined && !official && environment.RIO_ADMIN_DB_MODE !== "local") throw new Error("Client workflow requires an isolated demo");
+    if (official && (!reusable || environment.RIO_ENABLE_JUDGING!=="true") ||
+        (official || environment.RIO_RDS_STAGE === "client-demo") && environment.RIO_ADMIN_DB_MODE !== "sydney-live") {
+      throw new Error("Hosted demo requires the authenticated read-only admin profile");
+    }
+    phase = "WEB_CONFIG";
+    const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
+    phase = "ACCOUNT_CONFIG";
+    const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE, environment.RIO_ADMIN_ACCOUNT_JSON);
+    const candidate = (environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE || environment.RIO_ADMIN_CANDIDATE_ACCOUNT_JSON)
+      ? readAdminAccount(environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE, environment.RIO_ADMIN_CANDIDATE_ACCOUNT_JSON)
+      : undefined;
+    phase = "DATABASE_CONFIG";
+    const config = resolveAdminDatabase(environment);
+    phase = "AWS_STORAGE";
+    const signImage = environment.RIO_ADMIN_DB_MODE === "sydney-development" || imageRole
+      ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole, resolveDemoPhotoTarget(environment))
+      : undefined;
+    const sponsorStore = reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
+      sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined;
+    phase = "DATABASE_CONFIG";
+    const judgingFlag = environment.RIO_ENABLE_JUDGING;
+    if (judgingFlag !== undefined && judgingFlag !== "false" && judgingFlag !== "true") throw new Error("Invalid judging flag");
+    const judgingConfig = judgingFlag === "true" ? (environment.RIO_ADMIN_DB_MODE === "local" ? (() => {
+      const password = readRdsSecret(environment.RIO_JUDGING_DB_PASSWORD_FILE, environment.RIO_JUDGING_DB_PASSWORD).replace(/\r?\n$/, "");
       if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid judging credential");
       return { ...config, user: "rio_judging_writer", password, options: "-c search_path=public -c timezone=UTC" };
-    })() : sydneyRdsDatabase(environment, official ? "rio_official_judging_writer" : "rio_judging_writer")), max: 3, connectionTimeoutMillis: 5000,
-  }) }) : undefined;
-  try {
+    })() : sydneyRdsDatabase(environment, official ? "rio_official_judging_writer" : "rio_judging_writer")) : undefined;
+    phase = "DATABASE_CONNECT";
+    db = new PrismaClient({ adapter: new PrismaPg({ ...config, max: 4, connectionTimeoutMillis: 5000 }) });
+    judging = judgingConfig ? new PrismaClient({ adapter: new PrismaPg({ ...judgingConfig, max: 3, connectionTimeoutMillis: 5000 }) }) : undefined;
     if (candidate && judging && await judging.judge.findUnique({ where: { email: candidate.email }, select: { id: true } })) {
       throw new Error("The candidate administrator address belongs to a judge");
     }
+    phase = "WORKFLOW_CONFIG";
+    const corrections = official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
+    const officialCompetitionId = official ? environment.RIO_OFFICIAL_COMPETITION_ID || null : undefined;
+    if (officialCompetitionId && !competitionIdPattern.test(officialCompetitionId)) throw new Error("Invalid official competition ID");
+    const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,officialCompetitionId,
+      demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true, sponsorStore });
+    phase = "HTTP_LISTEN";
+    const port = Number(environment.PORT ?? 4002);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid admin port");
+    const host = environment.HOST || "127.0.0.1";
+    server = app.listen(port, host, () => console.log(`RIO read-only admin API listening on ${host}:${port}`));
+    server.on("error", () => {
+      process.exitCode = 1;
+      console.error("Could not start the isolated admin API.");
+      void Promise.allSettled([db?.$disconnect(), judging?.$disconnect(), tunnel?.close()]);
+    });
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
   } catch (error) {
-    await Promise.allSettled([db.$disconnect(), judging?.$disconnect()]);
-    throw error;
+    await Promise.allSettled([db?.$disconnect(), judging?.$disconnect(), tunnel?.close()]);
+    throw new AdminStartupPhaseError(phase, classifyAdminStartupError(phase, error));
   }
-  const corrections = official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true";
-  const officialCompetitionId = official ? environment.RIO_OFFICIAL_COMPETITION_ID || null : undefined;
-  if (officialCompetitionId && !competitionIdPattern.test(officialCompetitionId)) throw new Error("Invalid official competition ID");
-  const app = createAdminApp({ db, judging, account, candidate, origin, signImage, gatewayToken: token, resultsPolicy: eventPolicy(environment), clientWorkflow, weeklyScoring,reusable,official,officialCompetitionId,
-    demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true,
-    sponsorStore:reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
-      sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined });
-  const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
-  server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
-  function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+}
+
+export function formatAdminStartupDiagnostic(error: unknown): string {
+  if (error instanceof AdminStartupPhaseError) {
+    return `RIO admin startup diagnostic: category=${error.category} phase=${error.phase}`;
+  }
+  return "RIO admin startup diagnostic: category=UNKNOWN phase=UNKNOWN";
 }
 
 if (import.meta.main) {
   try { await start(process.env); }
-  catch { console.error("The isolated admin API configuration is invalid."); process.exitCode = 1; }
+  catch (error) {
+    console.error("The isolated admin API configuration is invalid.");
+    console.error(formatAdminStartupDiagnostic(error));
+    process.exitCode = 1;
+  }
 }

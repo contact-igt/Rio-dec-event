@@ -785,3 +785,43 @@ Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, a
 After `79c1bab` restored December 18 openings, updated `frontend/app/content.ts` (`rio2026.startsOn` and `rio2026.rounds[0].opensOn` to `2026-12-19`), `admin/lib/rio-event-schedule.ts` (`rioEventSchedule.startsAt` and `weeks[0]` open to `2026-12-19`), and `backend/test/competition-ownership.test.mjs` (updated December 18 references to December 19 and 23-day count to 22).
 
 Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12 passed) succeeded; `frontend/out/index.html` contains `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run (`node_modules` not installed).
+
+## 2026-12-19 — Railway backend deployment preparation (development)
+
+Updated `backend/src/backend-config.ts`, `server.ts`, `admin-auth.ts`, `admin-server.ts`, `private-registration-server.ts`, `private-photo-storage.ts`, `admin-images.ts`, and `sponsor-storage.ts` for Railway compatibility while preserving EC2 defaults and RDS TLS verification.
+
+Verification: `cd backend && npm ci && npm run typecheck && npm run build && npm test` passed (43 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing was pushed or deployed.
+
+## 2026-12-19 — Railway compatibility for private-website-adapter.ts (development)
+
+Updated `backend/src/private-website-adapter.ts` to support `HOST=0.0.0.0` (with `127.0.0.1` default preserved), dynamic `PORT`, `.railway.internal` HTTP upstream URLs (`RIO_PRIVATE_API_BASE_URL` / `RIO_PRIVATE_API_ORIGIN`) when `HOST=0.0.0.0`, and inline env fallbacks for `RIO_PRIVATE_OPERATOR_TOKEN`, `RIO_REGISTRATION_PROXY_TOKEN`, and `RIO_WEBSITE_RETURNING_KEY`. Added Railway and EC2 compatibility assertions in `backend/test/private-website-adapter.test.mjs`.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` passed (43 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing was committed, pushed, or deployed.
+
+## 2026-12-19 — Safe startup error allowlist in private-registration-server.ts
+
+Updated `backend/src/private-registration-server.ts` `import.meta.main` error handling to log allowlisted configuration error messages (`RIO registration startup: <message>`) while falling back to the generic message for any other error.
+
+## 2026-12-19 — Read-only AWS RDS registration connectivity diagnostic
+
+Added `backend/src/diagnostics/check-registration-rds.ts`, `diagnostic:registration-rds` script in `backend/package.json`, and `backend/test/check-registration-rds.test.mjs`. Reuses `sydneyRdsDatabase(process.env, "rio_official_photo_writer")` with `PrismaClient`/`PrismaPg`, 5s timeouts, `SELECT 1`, and sanitized failure categories without printing secrets or raw errors.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` passed (45 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Not executed against the official database; nothing committed or pushed.
+
+## 2026-12-19 — SSH local-port-forward tunnel for rio-registration on Railway
+
+Added `backend/nixpacks.toml` (`openssh-client`), `backend/src/rds-ssh-tunnel.ts` (0600 temp key + ED25519 `known_hosts` pinning, `StrictHostKeyChecking=yes`, `ExitOnForwardFailure=yes`, `BatchMode=yes`, keepalive, bounded reconnect, fail-closed shutdown, and exit cleanup), `RIO_RDS_SSH_TUNNEL` + `ssl.servername` in `backend/src/backend-config.ts`, and tunnel integration in `backend/src/private-registration-server.ts`, with unit tests in `backend/test/rds-ssh-tunnel.test.mjs`.
+
+## 2026-12-19 — Railpack V3 readiness and SSH tunnel race fixes
+
+Replaced `backend/nixpacks.toml` with `backend/railpack.json` (`deploy.aptPackages: ["openssh-client"]`) for Railpack V3 runtime image compatibility. Updated `backend/src/rds-ssh-tunnel.ts` with `/usr/bin/ssh` resolution, `ChildProcess` `error` event handling (`RDS SSH client unavailable`), and `stopping` checks during startup/reconnect. Updated `backend/src/private-registration-server.ts` with `closeIdleConnections?.()` and a 5s forced exit timer on fatal tunnel loss.
+
+Verification: `cd backend && npm run typecheck && npm run build && test -f dist/private-registration-server.js && npm test` passed (51 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing pushed or deployed.
+
+## 2026-12-19 — Local registration photo limit
+
+Raised the private registration upload maximum from 10 MiB to 50 MiB per photo. Updated the form's dynamic size validation and Tamil message. The two-photo multipart bound is 101 MiB. The normal hosted limit remains 5 MiB unless its existing gateway readiness gate is enabled. `cd frontend && npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` passed. Backend `npm.cmd run typecheck` and `npm.cmd run build` were attempted but blocked because the Prisma CLI is not installed (`prisma` not recognized). The user subsequently authorized a push to `origin/development`; no gateway settings, cloud resources or deployments were changed.
+
+## 2026-12-19 — SSH tunnel integration for admin-server.ts on Railway
+
+Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` from `backend/src/rds-ssh-tunnel.ts` when `RIO_RDS_SSH_TUNNEL=true`, starting the tunnel before `db` and `judging` Prisma clients and cleaning up on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.

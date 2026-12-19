@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
+import { resolveRdsSshTunnelConfig, startRdsSshTunnel, type ActiveRdsSshTunnel } from "./rds-ssh-tunnel.js";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
 import { maximumPhotoBytes, standardPhotoBytes } from "./photo-upload-limits.js";
@@ -13,9 +14,9 @@ import { privateReturningCodes } from "./returning-code-recovery.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 
-const port = 4001;
-const host = "127.0.0.1";
-const operatorOrigin = "http://127.0.0.1:4401";
+const defaultPort = 4001;
+const defaultHost = "127.0.0.1";
+const operatorOrigin = process.env.RIO_REGISTRATION_ORIGIN?.trim() || "http://127.0.0.1:4401";
 const fictionalNumber = /^\+120255501\d{2}$/;
 const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -41,8 +42,11 @@ function allowDemoParticipant(fixtures: ReadonlySet<string>, flexibleSynthetic: 
 }
 
 export function resolvePrivateRegistrationConfiguration(environment: NodeJS.ProcessEnv = process.env) {
+  const host = environment.HOST === "0.0.0.0" ? "0.0.0.0" : defaultHost;
+  const port = host === "0.0.0.0" ? Number(environment.PORT ?? defaultPort) : defaultPort;
   if (environment.ENABLE_PRIVATE_RDS_REGISTRATION !== "true" || environment.RIO_DATABASE_MODE !== "rds" ||
-      (environment.PORT !== undefined && environment.PORT !== String(port)) ||
+      !Number.isInteger(port) || port < 1 || port > 65535 ||
+      (host === defaultHost && environment.PORT !== undefined && environment.PORT !== String(defaultPort)) ||
       (environment.ENABLE_LOCAL_REGISTRATION && environment.ENABLE_LOCAL_REGISTRATION !== "false") ||
       environment.RIO_RDS_RUNTIME_PASSWORD_FILE) {
     throw new Error("Invalid private registration configuration");
@@ -99,7 +103,7 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   }
   const database = sydneyRdsDatabase(environment, official ? "rio_official_photo_writer" : demo ? "rio_demo_photo_writer" : uploads ? "rio_private_photo_test" : "rio_private_registration_test");
 
-  const token = readRdsFile(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE).replace(/\r?\n$/, "");
+  const token = readRdsSecret(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE, environment.RIO_PRIVATE_REGISTRATION_TOKEN).replace(/\r?\n$/, "");
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) {
     throw new Error("Invalid private registration credential");
   }
@@ -209,8 +213,25 @@ export function privateCompetitionRound(
   };
 }
 
-function start() {
-  const config = resolvePrivateRegistrationConfiguration();
+async function start() {
+  let tunnel: ActiveRdsSshTunnel | undefined;
+  let server: ReturnType<ReturnType<typeof createPrivateRegistrationApp>["listen"]> | undefined;
+  let closing = false;
+  let shutdown = () => {};
+
+  if (process.env.RIO_RDS_SSH_TUNNEL === "true") {
+    const tunnelConfig = resolveRdsSshTunnelConfig(process.env);
+    tunnel = await startRdsSshTunnel(tunnelConfig, () => {
+      if (!closing) {
+        process.exitCode = 1;
+        setTimeout(() => process.exit(1), 5000).unref();
+        shutdown();
+      }
+    });
+  }
+
+  try {
+    const config = resolvePrivateRegistrationConfiguration();
   const clientWorkflow = process.env.RIO_CLIENT_WORKFLOW === "true";
   const reusable = process.env.RIO_REUSABLE_COMPETITION_ENABLED === "true";
   if (clientWorkflow && (config.demoDeadline === undefined && !config.official || !config.dynamicRounds || !config.uploads)) {
@@ -262,7 +283,7 @@ function start() {
   const recovery = (config.official || config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true") ? privateReturningCodes(prisma,reusable,config.official) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline,
     competitionDb:reusable ? prisma : undefined }, Date.now, routes, results, recovery, openRound);
-  const server = app.listen(config.port, config.host, () => {
+  server = app.listen(config.port, config.host, () => {
     console.log(`RIO private registration listening at http://${config.host}:${config.port}`);
   });
   let sweep: Promise<void> | undefined;
@@ -294,25 +315,74 @@ function start() {
     clearInterval(cleanup);
     console.error("RIO private registration could not listen.");
     process.exitCode = 1;
-    void prisma.$disconnect().catch(() => {});
+    void Promise.allSettled([
+      prisma.$disconnect(),
+      tunnel?.close(),
+    ]);
   });
-  const shutdown = () => {
+  shutdown = () => {
+    if (closing) return;
+    closing = true;
     clearInterval(cleanup);
-    server.close(() => {
-      void Promise.resolve(sweep).then(() => prisma.$disconnect()).catch(() => {
-        process.exitCode = 1;
+    server?.closeIdleConnections?.();
+    server?.close(() => {
+      void Promise.allSettled([
+        Promise.resolve(sweep).then(() => prisma.$disconnect()),
+        tunnel?.close(),
+      ]).then((results) => {
+        if (results[0].status === "rejected") process.exitCode = 1;
       });
     });
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
+  } catch (error) {
+    await tunnel?.close();
+    throw error;
+  }
 }
 
 if (import.meta.main) {
   try {
-    start();
-  } catch {
-    console.error("RIO private registration configuration is invalid.");
+    await start();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+
+    const safeMessages = new Set([
+      "Invalid private registration configuration",
+      "Invalid private members demo opt-in",
+      "Invalid private round allowlist",
+      "Indian mobiles require the isolated manual members demo",
+      "Invalid private registration deadline",
+      "Invalid private photo upload opt-in",
+      "Invalid private photo upload configuration",
+      "Invalid flexible demo configuration",
+      "Flexible demo mode requires private photo uploads",
+      "Dynamic rounds require the fictional photo workflow",
+      "Invalid hosted members demo profile",
+      "Invalid official photo workflow",
+      "Invalid official competition profile",
+      "Invalid Sydney RDS role",
+      "Invalid Sydney RDS configuration",
+      "Invalid RDS CA bundle",
+      "Invalid RDS runtime credential",
+      "Invalid RDS configuration file",
+      "Invalid private registration credential",
+      "Invalid private registration fixtures",
+      "Client workflow requires the isolated scheduled demo",
+      "Reusable competition entry requires the isolated client demo",
+      "Invalid RDS SSH tunnel configuration",
+      "RDS SSH client unavailable",
+      "RDS SSH tunnel exited before becoming ready",
+      "Timed out waiting for RDS SSH tunnel port",
+    ]);
+
+    console.error(
+      safeMessages.has(message)
+        ? `RIO registration startup: ${message}`
+        : "RIO private registration configuration is invalid."
+    );
+
     process.exitCode = 1;
   }
 }

@@ -255,6 +255,36 @@ test("adapter configuration fails closed and rejects unsafe ports, origins, and 
     RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE: returningKeyFile,
   };
   assert.equal(resolvePrivateWebsiteAdapterConfiguration(hosted).hosted.gatewayOrigin, "https://13.239.85.156");
+  const railwayToken = randomBytes(32).toString("hex");
+  const railwayReturningKey = randomBytes(32).toString("base64url");
+  const railwayHosted = {
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    HOST: "0.0.0.0",
+    PORT: "8080",
+    RIO_PRIVATE_API_BASE_URL: "http://rio-registration.railway.internal:9001",
+    RIO_PRIVATE_API_ORIGIN: "http://127.0.0.1:4401",
+    RIO_PRIVATE_OPERATOR_TOKEN: token,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+    RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW: "true",
+    RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://rio-dec-event.vercel.app",
+    RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN: "https://rio-adapter.up.railway.app",
+    RIO_REGISTRATION_PROXY_TOKEN: railwayToken,
+    RIO_WEBSITE_RETURNING_KEY: railwayReturningKey,
+  };
+  const resolvedRailway = resolvePrivateWebsiteAdapterConfiguration(railwayHosted);
+  assert.equal(resolvedRailway.host, "0.0.0.0");
+  assert.equal(resolvedRailway.port, 8080);
+  assert.equal(resolvedRailway.upstreamBaseUrl, "http://rio-registration.railway.internal:9001");
+  assert.equal(resolvedRailway.hosted.gatewayOrigin, "https://rio-adapter.up.railway.app");
+  assert.equal(resolvedRailway.hosted.token, railwayToken);
+  assert.equal(resolvedRailway.hosted.returningKey, railwayReturningKey);
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...railwayHosted, HOST: "192.168.1.1" }));
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...railwayHosted, HOST: undefined }));
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...railwayHosted, RIO_PRIVATE_API_BASE_URL: "http://example.com:9001" }));
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...railwayHosted, RIO_PRIVATE_API_BASE_URL: "https://rio-registration.railway.internal:9001" }));
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...railwayHosted, RIO_PRIVATE_WEBSITE_GATEWAY_TOKEN_FILE: gatewayTokenFile }));
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...railwayHosted, RIO_PRIVATE_WEBSITE_RETURNING_KEY_FILE: returningKeyFile }));
   for (const RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN of ["https://127.0.0.1", "https://13.239.85.157", "https://13.239.85.156:443", "http://13.239.85.156"]) {
     assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({ ...hosted, RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN }));
   }
