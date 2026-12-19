@@ -1191,3 +1191,83 @@ test("official adapter requires the authenticated official photo profile and nev
   assert.equal(oversized.status,413);
   assert.match((await oversized.json()).message,/5 MB/);
 });
+
+test("adapter proxies GET /api/event/winners?workflow=1 to admin backend and fails safely", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "rio-adapter-winners-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const token = randomBytes(32).toString("base64url");
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const config = resolvePrivateWebsiteAdapterConfiguration({
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    HOST: "0.0.0.0",
+    PORT: "8080",
+    RIO_PRIVATE_API_BASE_URL: "http://rio-registration.railway.internal:4001",
+    RIO_PRIVATE_API_ORIGIN: "http://127.0.0.1:4401",
+    RIO_ADMIN_API_BASE_URL: "http://admin-backend.railway.internal:8080",
+    RIO_PRIVATE_OPERATOR_TOKEN: token,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+    RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW: "true",
+    RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://rio-dec-event.vercel.app",
+    RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN: "https://website-adapter-production.up.railway.app",
+    RIO_REGISTRATION_PROXY_TOKEN: proxyToken,
+    RIO_WEBSITE_RETURNING_KEY: returningKey,
+  });
+  assert.equal(config.adminBaseUrl, "http://admin-backend.railway.internal:8080");
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    RIO_PRIVATE_API_BASE_URL: "http://127.0.0.1:4001",
+    RIO_ADMIN_API_BASE_URL: "http://admin-backend.railway.internal:8080",
+    RIO_PRIVATE_OPERATOR_TOKEN: token,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+  }));
+
+  let mode = "ok";
+  const seenUrls = [];
+  const { app } = createPrivateWebsiteAdapterApp(config, async (input, init) => {
+    const url = String(input);
+    seenUrls.push(url);
+    if (mode === "error") return new Response(null, { status: 500 });
+    if (mode === "timeout") {
+      assert.ok(init?.signal instanceof AbortSignal);
+      throw new DOMException("Timed out", "TimeoutError");
+    }
+    return new Response(JSON.stringify({ officialSeason: true, reusable: true, demo: false, active: true, registrationOpen: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "X-RIO-Profile": "official" },
+    });
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+  const origin = `http://127.0.0.1:${port}`;
+
+  const ok = await fetch(`${origin}/api/event/winners?workflow=1&extra=ignored`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("x-rio-profile"), "official");
+  assert.equal((await ok.json()).registrationOpen, true);
+  assert.deepEqual(seenUrls, ["http://admin-backend.railway.internal:8080/api/event/winners?workflow=1"]);
+
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const badMethod = await fetch(`${origin}/api/event/winners?workflow=1`, { method });
+    assert.equal(badMethod.status, 405);
+    assert.equal(badMethod.headers.get("allow"), "GET");
+  }
+
+  assert.equal((await fetch(`${origin}/api/admin/dashboard`)).status, 404);
+
+  mode = "error";
+  const failed = await fetch(`${origin}/api/event/winners?workflow=1`);
+  assert.equal(failed.status, 503);
+  const failedText = await failed.text();
+  assert.equal(failedText.includes("railway.internal"), false);
+  assert.equal(JSON.parse(failedText).code, "EVENT_WINNERS_UNAVAILABLE");
+
+  mode = "timeout";
+  const timedOut = await fetch(`${origin}/api/event/winners?workflow=1`);
+  assert.equal(timedOut.status, 503);
+  assert.equal((await timedOut.json()).code, "EVENT_WINNERS_UNAVAILABLE");
+});

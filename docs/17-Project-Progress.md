@@ -317,3 +317,7 @@ Implemented — Awaiting Review locally on `development`. Replaced `nixpacks.tom
 ## 2026-12-19 — SSH tunnel integration for `admin-server.ts` on Railway
 
 Implemented — Awaiting Review locally on `development`. Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` when `RIO_RDS_SSH_TUNNEL=true` before creating `db` (`rio_official_admin_reader`) or `judging` (`rio_official_judging_writer`) connections, closing the tunnel on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.
+
+## 2026-12-19 — Narrow `GET /api/event/winners` proxy in `private-website-adapter.ts`
+
+Implemented — Awaiting Review locally on `development`. Added a GET-only `/api/event/winners` handler (preserving `workflow=1`) in `backend/src/private-website-adapter.ts` forwarding to `RIO_ADMIN_API_BASE_URL` over Railway private networking with a 5s timeout, `405` on unsupported methods, and sanitized `503 EVENT_WINNERS_UNAVAILABLE` errors. Added unit tests in `backend/test/private-website-adapter.test.mjs`.

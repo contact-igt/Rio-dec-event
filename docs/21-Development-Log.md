@@ -825,3 +825,7 @@ Raised the private registration upload maximum from 10 MiB to 50 MiB per photo. 
 ## 2026-12-19 — SSH tunnel integration for admin-server.ts on Railway
 
 Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` from `backend/src/rds-ssh-tunnel.ts` when `RIO_RDS_SSH_TUNNEL=true`, starting the tunnel before `db` and `judging` Prisma clients and cleaning up on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.
+
+## 2026-12-19 — Narrow GET /api/event/winners proxy in private-website-adapter.ts
+
+Added a GET-only `/api/event/winners` proxy (preserving `workflow=1`) in `backend/src/private-website-adapter.ts` using `RIO_ADMIN_API_BASE_URL` with `parseInternalHttpOrigin`, a 5s timeout, `405` for non-GET methods, and sanitized `503` responses. Added unit tests in `backend/test/private-website-adapter.test.mjs`.

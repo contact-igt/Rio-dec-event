@@ -33,6 +33,7 @@ export type PrivateWebsiteAdapterConfig = {
   adapterOrigin?: string;
   upstreamBaseUrl: string;
   upstreamOrigin: string;
+  adminBaseUrl?: string;
   operatorToken: string;
   staticDir: string;
   participantWorkflow?: boolean;
@@ -113,6 +114,10 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     "upstream origin",
     allowRailwayInternal,
   );
+  const rawAdminBaseUrl = environment.RIO_ADMIN_API_BASE_URL?.trim();
+  const adminBaseUrl = rawAdminBaseUrl
+    ? parseInternalHttpOrigin(rawAdminBaseUrl, "admin API base URL", allowRailwayInternal)
+    : undefined;
   const operatorToken = readCanonicalOperatorToken(environment);
   const staticDir = resolve(
     environment.RIO_PRIVATE_WEBSITE_STATIC_DIR?.trim() || join(import.meta.dirname, "../../frontend/out"),
@@ -180,6 +185,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     adapterOrigin,
     upstreamBaseUrl,
     upstreamOrigin,
+    adminBaseUrl,
     operatorToken,
     staticDir,
     participantWorkflow: workflow,
@@ -560,6 +566,35 @@ export function createPrivateWebsiteAdapterApp(
     response.set("Referrer-Policy", "no-referrer");
     response.set("X-Frame-Options", "DENY");
     next();
+  });
+
+  app.get("/api/event/winners", async (request, response) => {
+    response.set("Cache-Control", "no-store");
+    if (!config.adminBaseUrl) {
+      response.status(503).json({ code: "EVENT_WINNERS_UNAVAILABLE" });
+      return;
+    }
+    const suffix = request.query.workflow === "1" ? "?workflow=1" : "";
+    try {
+      const upstream = await fetchImpl(`${config.adminBaseUrl}/api/event/winners${suffix}`, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!upstream.ok) {
+        response.status(503).json({ code: "EVENT_WINNERS_UNAVAILABLE" });
+        return;
+      }
+      const payload = await upstream.json();
+      const profile = upstream.headers.get("x-rio-profile");
+      if (profile) response.set("X-RIO-Profile", profile);
+      response.status(200).json(payload);
+    } catch {
+      response.status(503).json({ code: "EVENT_WINNERS_UNAVAILABLE" });
+    }
+  });
+  app.all("/api/event/winners", (_request, response) => {
+    response.set("Cache-Control", "no-store").set("Allow", "GET").status(405).json({ code: "METHOD_NOT_ALLOWED" });
   });
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
