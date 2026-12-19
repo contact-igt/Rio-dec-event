@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
 import { maximumPhotoBytes, standardPhotoBytes } from "./photo-upload-limits.js";
@@ -13,9 +13,9 @@ import { privateReturningCodes } from "./returning-code-recovery.js";
 import { demoAccessDeadline } from "./demo-schedule.js";
 import { hasManagedCompetition, openCompetitionEntry } from "./competition-entry.js";
 
-const port = 4001;
-const host = "127.0.0.1";
-const operatorOrigin = "http://127.0.0.1:4401";
+const defaultPort = 4001;
+const defaultHost = "127.0.0.1";
+const operatorOrigin = process.env.RIO_REGISTRATION_ORIGIN?.trim() || "http://127.0.0.1:4401";
 const fictionalNumber = /^\+120255501\d{2}$/;
 const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -41,8 +41,11 @@ function allowDemoParticipant(fixtures: ReadonlySet<string>, flexibleSynthetic: 
 }
 
 export function resolvePrivateRegistrationConfiguration(environment: NodeJS.ProcessEnv = process.env) {
+  const host = environment.HOST === "0.0.0.0" ? "0.0.0.0" : defaultHost;
+  const port = host === "0.0.0.0" ? Number(environment.PORT ?? defaultPort) : defaultPort;
   if (environment.ENABLE_PRIVATE_RDS_REGISTRATION !== "true" || environment.RIO_DATABASE_MODE !== "rds" ||
-      (environment.PORT !== undefined && environment.PORT !== String(port)) ||
+      !Number.isInteger(port) || port < 1 || port > 65535 ||
+      (host === defaultHost && environment.PORT !== undefined && environment.PORT !== String(defaultPort)) ||
       (environment.ENABLE_LOCAL_REGISTRATION && environment.ENABLE_LOCAL_REGISTRATION !== "false") ||
       environment.RIO_RDS_RUNTIME_PASSWORD_FILE) {
     throw new Error("Invalid private registration configuration");
@@ -99,7 +102,7 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
   }
   const database = sydneyRdsDatabase(environment, official ? "rio_official_photo_writer" : demo ? "rio_demo_photo_writer" : uploads ? "rio_private_photo_test" : "rio_private_registration_test");
 
-  const token = readRdsFile(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE).replace(/\r?\n$/, "");
+  const token = readRdsSecret(environment.RIO_PRIVATE_REGISTRATION_TOKEN_FILE, environment.RIO_PRIVATE_REGISTRATION_TOKEN).replace(/\r?\n$/, "");
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) {
     throw new Error("Invalid private registration credential");
   }

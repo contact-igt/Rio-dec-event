@@ -1,7 +1,7 @@
 import {
   DeleteObjectCommand, GetBucketVersioningCommand, HeadObjectCommand, PutObjectCommand, S3Client,
 } from "@aws-sdk/client-s3";
-import { fromInstanceMetadata } from "@aws-sdk/credential-providers";
+import { awsCredentials } from "./backend-config.js";
 
 const sydneyPhotoTarget = { bucket: "rio-kolam-submissions-dev-sydney", region: "ap-southeast-2" };
 export const privatePhotoPrefix = "private-photo-tests";
@@ -45,7 +45,7 @@ export function createPrivatePhotoStorage(
 ): PrivatePhotoStorage {
   const client = configuredClient ?? new S3Client({
     region: storage.region,
-    credentials: fromInstanceMetadata({ timeout: 1000, maxRetries: 1, ec2MetadataV1Disabled: true }),
+    credentials: awsCredentials(),
     ignoreConfiguredEndpointUrls: true,
     maxAttempts: 1,
   });

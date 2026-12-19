@@ -1,6 +1,7 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { fromInstanceMetadata, fromTemporaryCredentials } from "@aws-sdk/credential-providers";
+import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { awsCredentials } from "./backend-config.js";
 import sharp from "sharp";
 import { privatePhotoPrefix, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 
@@ -67,14 +68,14 @@ export function createImagePreview(load: (key: string) => Promise<Uint8Array>) {
 
 export function createAdminImageSigner(owner: string, client?: S3Client, readRole?: string, target = resolveDemoPhotoTarget({})): AdminImageSigner {
   if (!/^\d{12}$/.test(owner)) throw new Error("Invalid Sydney bucket owner");
-  const ec2 = fromInstanceMetadata({ timeout: 1000, maxRetries: 1, ec2MetadataV1Disabled: true });
+  const baseCredentials = awsCredentials();
   const storage = client ?? new S3Client({
     region: target.region,
     credentials: readRole ? fromTemporaryCredentials({
-      masterCredentials: ec2,
+      masterCredentials: baseCredentials,
       clientConfig: { region: target.region, ignoreConfiguredEndpointUrls: true },
       params: { RoleArn: adminLiveImageRole(owner, readRole), RoleSessionName: "rio-admin-image-reader" },
-    }) : ec2,
+    }) : baseCredentials,
     ignoreConfiguredEndpointUrls: true,
   });
   const signer: AdminImageSigner = (image, roundId, submissionId) => getSignedUrl(storage, new GetObjectCommand({

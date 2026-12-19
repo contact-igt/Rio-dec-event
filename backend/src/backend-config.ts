@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { fromEnv, fromInstanceMetadata } from "@aws-sdk/credential-providers";
 import { localRegistrationConnectionString } from "./local-registration-db.js";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -38,8 +39,25 @@ export function readRdsFile(path: string | undefined) {
   throw new Error("Invalid RDS configuration file");
 }
 
-function readRdsCa(path: string | undefined) {
-  const bundle = readRdsFile(path);
+export function awsCredentials(environment: NodeJS.ProcessEnv = process.env) {
+  if (environment.AWS_ACCESS_KEY_ID?.trim() && environment.AWS_SECRET_ACCESS_KEY?.trim()) {
+    return fromEnv();
+  }
+  return fromInstanceMetadata({ timeout: 1000, maxRetries: 1, ec2MetadataV1Disabled: true });
+}
+
+export function readRdsSecret(filePath: string | undefined, inlineValue: string | undefined) {
+  if (filePath) return readRdsFile(filePath);
+  if (inlineValue?.trim()) {
+    return inlineValue.includes("\\n") && !inlineValue.includes("\n")
+      ? inlineValue.replace(/\\n/g, "\n")
+      : inlineValue;
+  }
+  throw new Error("Invalid RDS configuration file");
+}
+
+function readRdsCa(path: string | undefined, inlinePem?: string) {
+  const bundle = readRdsSecret(path, inlinePem);
   const blocks = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
   const certificates = bundle.match(blocks);
   if (certificates && !bundle.replace(blocks, "").trim()) {
@@ -75,21 +93,21 @@ export function sydneyRdsDatabase(
     throw new Error("Invalid Sydney RDS configuration");
   }
 
-  const ca = readRdsCa(environment.RIO_RDS_CA_FILE);
-  const passwordFiles = {
-    rio_runtime: environment.RIO_RDS_RUNTIME_PASSWORD_FILE,
-    rio_private_registration_test: environment.RIO_PRIVATE_RDS_PASSWORD_FILE,
-    rio_private_photo_test: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
-    rio_demo_photo_writer: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
-    rio_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
-    rio_admin_live_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
-    rio_judging_writer: environment.RIO_JUDGING_DB_PASSWORD_FILE,
-    rio_official_photo_writer: environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE,
-    rio_official_admin_reader: environment.RIO_ADMIN_DB_PASSWORD_FILE,
-    rio_official_judging_writer: environment.RIO_JUDGING_DB_PASSWORD_FILE,
+  const ca = readRdsCa(environment.RIO_RDS_CA_FILE, environment.RIO_RDS_CA_PEM);
+  const passwordFiles: Record<typeof user, [string | undefined, string | undefined]> = {
+    rio_runtime: [environment.RIO_RDS_RUNTIME_PASSWORD_FILE, environment.RIO_RDS_RUNTIME_PASSWORD],
+    rio_private_registration_test: [environment.RIO_PRIVATE_RDS_PASSWORD_FILE, environment.RIO_PRIVATE_RDS_PASSWORD],
+    rio_private_photo_test: [environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE, environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD],
+    rio_demo_photo_writer: [environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE, environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD],
+    rio_admin_reader: [environment.RIO_ADMIN_DB_PASSWORD_FILE, environment.RIO_ADMIN_DB_PASSWORD],
+    rio_admin_live_reader: [environment.RIO_ADMIN_DB_PASSWORD_FILE, environment.RIO_ADMIN_DB_PASSWORD],
+    rio_judging_writer: [environment.RIO_JUDGING_DB_PASSWORD_FILE, environment.RIO_JUDGING_DB_PASSWORD],
+    rio_official_photo_writer: [environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD_FILE, environment.RIO_PRIVATE_PHOTO_RDS_PASSWORD],
+    rio_official_admin_reader: [environment.RIO_ADMIN_DB_PASSWORD_FILE, environment.RIO_ADMIN_DB_PASSWORD],
+    rio_official_judging_writer: [environment.RIO_JUDGING_DB_PASSWORD_FILE, environment.RIO_JUDGING_DB_PASSWORD],
   };
-  const passwordFile = passwordFiles[user];
-  const password = readRdsFile(passwordFile).replace(/\r?\n$/, "");
+  const [passwordFile, inlinePassword] = passwordFiles[user];
+  const password = readRdsSecret(passwordFile, inlinePassword).replace(/\r?\n$/, "");
   if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid RDS runtime credential");
 
   // Structured pg options keep URL parameters from replacing TLS or the approved target.

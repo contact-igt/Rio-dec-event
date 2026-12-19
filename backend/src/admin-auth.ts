@@ -42,13 +42,21 @@ export async function createAdminAccount(email: string, password: string, displa
   return { email, salt, hash: await derive(password, salt), displayName };
 }
 
-export function readAdminAccount(file: string | undefined): AdminAccount {
-  if (!file || !isAbsolute(file)) throw new Error("Invalid admin account configuration");
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size > 1024 || (process.platform !== "win32" && (stat.mode & 0o077))) {
+export function readAdminAccount(file: string | undefined, inlineJson?: string): AdminAccount {
+  let raw: string;
+  if (file) {
+    if (!isAbsolute(file)) throw new Error("Invalid admin account configuration");
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size > 1024 || (process.platform !== "win32" && (stat.mode & 0o077))) {
+      throw new Error("Invalid admin account configuration");
+    }
+    raw = readFileSync(file, "utf8");
+  } else if (inlineJson?.trim() && Buffer.byteLength(inlineJson, "utf8") <= 1024) {
+    raw = inlineJson;
+  } else {
     throw new Error("Invalid admin account configuration");
   }
-  const account = JSON.parse(readFileSync(file, "utf8")) as { email?: unknown; salt?: unknown; hash?: unknown; displayName?: unknown };
+  const account = JSON.parse(raw) as { email?: unknown; salt?: unknown; hash?: unknown; displayName?: unknown };
   if (!account || typeof account.email !== "string" || account.email.length > 254 || !emailPattern.test(account.email) ||
     account.email !== account.email.trim().toLowerCase() || typeof account.salt !== "string" ||
     !/^[0-9a-f]{32}$/.test(account.salt) || typeof account.hash !== "string" || !/^[0-9a-f]{128}$/.test(account.hash) ||

@@ -12,7 +12,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, sydneyRdsDatabase } from "./backend-config.js";
+import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { judgeAuthentication, judgeReadScope, judgingApi } from "./judging.js";
@@ -35,7 +35,7 @@ export function resolveAdminDatabase(environment: NodeJS.ProcessEnv) {
   }
   const port = Number(environment.RIO_ADMIN_DB_PORT ?? 5432);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local admin database port");
-  const password = readRdsFile(environment.RIO_ADMIN_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
+  const password = readRdsSecret(environment.RIO_ADMIN_DB_PASSWORD_FILE, environment.RIO_ADMIN_DB_PASSWORD).replace(/\r?\n$/, "");
   if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid admin database credential");
   return { host: "127.0.0.1", port, database: "rio_kolam", user: databaseRole, password, ssl: false, options: adminReadOnlyOptions } as const;
 }
@@ -51,7 +51,7 @@ export function resolveAdminWebConfiguration(environment: NodeJS.ProcessEnv) {
     throw new Error("Invalid admin browser origin");
   }
   if (!live) return { origin };
-  const token = readRdsFile(environment.RIO_ADMIN_PROXY_TOKEN_FILE).replace(/\r?\n$/, "");
+  const token = readRdsSecret(environment.RIO_ADMIN_PROXY_TOKEN_FILE, environment.RIO_ADMIN_PROXY_TOKEN).replace(/\r?\n$/, "");
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("Invalid admin gateway credential");
   const imageRole = adminLiveImageRole(environment.RIO_ADMIN_BUCKET_OWNER ?? "", environment.RIO_ADMIN_S3_ROLE_ARN);
   return { origin, token, imageRole };
@@ -217,8 +217,10 @@ async function start(environment: NodeJS.ProcessEnv) {
     throw new Error("Hosted demo requires the authenticated read-only admin profile");
   }
   const { origin, token, imageRole } = resolveAdminWebConfiguration(environment);
-  const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE);
-  const candidate = environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE ? readAdminAccount(environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE) : undefined;
+  const account = readAdminAccount(environment.RIO_ADMIN_ACCOUNT_FILE, environment.RIO_ADMIN_ACCOUNT_JSON);
+  const candidate = (environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE || environment.RIO_ADMIN_CANDIDATE_ACCOUNT_JSON)
+    ? readAdminAccount(environment.RIO_ADMIN_CANDIDATE_ACCOUNT_FILE, environment.RIO_ADMIN_CANDIDATE_ACCOUNT_JSON)
+    : undefined;
   const config = resolveAdminDatabase(environment);
   const signImage = environment.RIO_ADMIN_DB_MODE === "sydney-development" || imageRole
     ? createAdminImageSigner(environment.RIO_ADMIN_BUCKET_OWNER ?? "", undefined, imageRole, resolveDemoPhotoTarget(environment))
@@ -228,7 +230,7 @@ async function start(environment: NodeJS.ProcessEnv) {
   if (judgingFlag !== undefined && judgingFlag !== "false" && judgingFlag !== "true") throw new Error("Invalid judging flag");
   const judging = judgingFlag === "true" ? new PrismaClient({ adapter: new PrismaPg({
     ...(environment.RIO_ADMIN_DB_MODE === "local" ? (() => {
-      const password = readRdsFile(environment.RIO_JUDGING_DB_PASSWORD_FILE).replace(/\r?\n$/, "");
+      const password = readRdsSecret(environment.RIO_JUDGING_DB_PASSWORD_FILE, environment.RIO_JUDGING_DB_PASSWORD).replace(/\r?\n$/, "");
       if (!password.trim() || /[\r\n\0]/.test(password)) throw new Error("Invalid judging credential");
       return { ...config, user: "rio_judging_writer", password, options: "-c search_path=public -c timezone=UTC" };
     })() : sydneyRdsDatabase(environment, official ? "rio_official_judging_writer" : "rio_judging_writer")), max: 3, connectionTimeoutMillis: 5000,
@@ -248,7 +250,10 @@ async function start(environment: NodeJS.ProcessEnv) {
     demoDeadline, corrections, reviewSafeguards: corrections, reviewPhotos:true,
     sponsorStore:reusable && environment.RIO_ADMIN_DB_MODE==="sydney-live" ?
       sponsorStorage(environment.RIO_ADMIN_BUCKET_OWNER ?? "",resolveDemoPhotoTarget(environment)) : undefined });
-  const server = app.listen(4002, "127.0.0.1", () => console.log("RIO read-only admin API listening on 127.0.0.1:4002"));
+  const port = Number(environment.PORT ?? 4002);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid admin port");
+  const host = environment.HOST || "127.0.0.1";
+  const server = app.listen(port, host, () => console.log(`RIO read-only admin API listening on ${host}:${port}`));
   server.on("error", () => { process.exitCode = 1; console.error("Could not start the isolated admin API."); void db.$disconnect(); });
   function shutdown() { server.close(() => { void Promise.all([db.$disconnect(), judging?.$disconnect()]).catch(() => { process.exitCode = 1; }); }); }
   process.once("SIGINT", shutdown);

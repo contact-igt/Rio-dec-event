@@ -370,3 +370,7 @@ Per the client change, the public form retains self-confirmation of following RI
 ## 2026-12-18 — Competition start and winner announcement date update
 
 Per user instruction, updated the competition starting date (and Round 1 opening) from December 16, 2026 to December 19, 2026 (competition period December 19, 2026 to January 16, 2027), and the winner announcement date from January 17, 2027 to January 18, 2027 in `frontend/app/content.ts` and `admin/lib/rio-event-schedule.ts`. Round 1 closing (`2026-12-26`), Round 2, Round 3, Final round (`2027-01-11` to `2027-01-15`), and finalist announcement (`2027-01-16`) remain unchanged.
+
+## 2026-12-19 — Railway backend compatibility decisions
+
+Keep EC2 loopback defaults (`127.0.0.1` and ports `4000`/`4001`/`4002`), `*_FILE` secret paths, and EC2 IMDS S3 credentials as the default behavior. Support Railway via opt-in `HOST=0.0.0.0`, dynamic `PORT`, inline secret/PEM env fallbacks (`RIO_RDS_CA_PEM`, `*_PASSWORD`, `RIO_ADMIN_ACCOUNT_JSON`, `RIO_ADMIN_PROXY_TOKEN`, `RIO_PRIVATE_REGISTRATION_TOKEN`), `RIO_REGISTRATION_ORIGIN`, and `fromEnv()` when `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are set. Omit `private-website-adapter.ts` on Railway because Vercel already serves the Next.js frontends.

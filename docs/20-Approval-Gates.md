@@ -271,3 +271,7 @@ December 17. Approved for implementation by the user through the attached Season
 ## 2026-12-18 — Competition start and winner announcement date update
 
 The user authorized updating the competition start date to December 19, 2026 (with period December 19, 2026 to January 16, 2027) and the final winner announcement date from January 17, 2027 to January 18, 2027 on `feature/admin-panel`. Implemented — Awaiting Review locally (`frontend/app/content.ts`, `admin/lib/rio-event-schedule.ts`, and `backend/test/competition-ownership.test.mjs`). Hosted database, AWS resources, and deployments are outside this local change.
+
+## 2026-12-19 — Railway backend deployment preparation
+
+The user authorized preparing `backend/src/` on `development` for Railway deployment (`server.ts`, `admin-server.ts`, and `private-registration-server.ts`) without changing production database records, running migrations, modifying EC2, weakening TLS/S3 security, or pushing/deploying. Implemented — Awaiting Review locally. Push, Railway deployment, AWS security group / IAM changes, and Vercel upstream updates remain pending review and approval.

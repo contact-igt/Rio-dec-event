@@ -283,3 +283,15 @@ Sources are `frontend/app/registration*.tsx`, `admin/components/client-workflow.
 Implemented — Awaiting Review locally on `feature/admin-panel`. Updated the Season 2 fallback schedule (`frontend/app/content.ts`), Admin event schedule preset (`admin/lib/rio-event-schedule.ts`), and corresponding backend test expectations (`backend/test/competition-ownership.test.mjs`) so the competition starts on December 19, 2026 (`2026-12-19`, ending `2027-01-16`) and the winner announcement is on January 18, 2027 (`2027-01-18`). Round 1 closes on December 26, 2026; Round 2, Round 3, and Final dates remain unchanged.
 
 Frontend `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12/12) passed, and `frontend/out/index.html` renders `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run because `admin/node_modules` and `backend/node_modules` are not installed in this workspace. No hosted competition records, AWS resources, or deployments were modified.
+
+## 2026-12-19 — Railway backend deployment preparation (`development`)
+
+Implemented — Awaiting Review locally on `development`. Updated `backend/src/backend-config.ts`, `server.ts`, `admin-auth.ts`, `admin-server.ts`, `private-registration-server.ts`, `private-photo-storage.ts`, `admin-images.ts`, and `sponsor-storage.ts` to support `HOST`/`PORT` binding, inline secret/CA env fallbacks alongside EC2 `*_FILE` paths, `RIO_REGISTRATION_ORIGIN` CORS override, and `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` S3 credential fallback alongside EC2 IMDS.
+
+Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`43` passed, `0` failed, `3` skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). No changes were pushed or deployed, and no RDS/EC2/S3 resources were modified.
+
+## 2026-12-19 — Railway compatibility for `backend/src/private-website-adapter.ts` (`development`)
+
+Implemented — Awaiting Review locally on `development`. Updated `backend/src/private-website-adapter.ts` and `backend/test/private-website-adapter.test.mjs` to support `HOST=0.0.0.0` with dynamic `PORT`, configurable Railway private-networking upstream URLs (`*.railway.internal` over `http://` when `HOST=0.0.0.0`), and inline secret fallbacks (`RIO_PRIVATE_OPERATOR_TOKEN`, `RIO_REGISTRATION_PROXY_TOKEN`, `RIO_WEBSITE_RETURNING_KEY`) while preserving EC2 `127.0.0.1:4300` / `*_FILE` defaults and validation.
+
+Backend `npm run typecheck`, `npm run build`, and `npm test` passed (`43` passed, `0` failed, `3` skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). No files were committed, pushed, or deployed.

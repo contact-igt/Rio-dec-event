@@ -785,3 +785,15 @@ Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, a
 After `79c1bab` restored December 18 openings, updated `frontend/app/content.ts` (`rio2026.startsOn` and `rio2026.rounds[0].opensOn` to `2026-12-19`), `admin/lib/rio-event-schedule.ts` (`rioEventSchedule.startsAt` and `weeks[0]` open to `2026-12-19`), and `backend/test/competition-ownership.test.mjs` (updated December 18 references to December 19 and 23-day count to 22).
 
 Verification: `frontend` `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12 passed) succeeded; `frontend/out/index.html` contains `19 December 2026`, `16 January 2027`, and `18 January 2027`. `admin` and `backend` checks did not run (`node_modules` not installed).
+
+## 2026-12-19 — Railway backend deployment preparation (development)
+
+Updated `backend/src/backend-config.ts`, `server.ts`, `admin-auth.ts`, `admin-server.ts`, `private-registration-server.ts`, `private-photo-storage.ts`, `admin-images.ts`, and `sponsor-storage.ts` for Railway compatibility while preserving EC2 defaults and RDS TLS verification.
+
+Verification: `cd backend && npm ci && npm run typecheck && npm run build && npm test` passed (43 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing was pushed or deployed.
+
+## 2026-12-19 — Railway compatibility for private-website-adapter.ts (development)
+
+Updated `backend/src/private-website-adapter.ts` to support `HOST=0.0.0.0` (with `127.0.0.1` default preserved), dynamic `PORT`, `.railway.internal` HTTP upstream URLs (`RIO_PRIVATE_API_BASE_URL` / `RIO_PRIVATE_API_ORIGIN`) when `HOST=0.0.0.0`, and inline env fallbacks for `RIO_PRIVATE_OPERATOR_TOKEN`, `RIO_REGISTRATION_PROXY_TOKEN`, and `RIO_WEBSITE_RETURNING_KEY`. Added Railway and EC2 compatibility assertions in `backend/test/private-website-adapter.test.mjs`.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` passed (43 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing was committed, pushed, or deployed.
