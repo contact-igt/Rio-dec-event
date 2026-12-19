@@ -1,4 +1,8 @@
 # Decision log
+
+## 2026-12-19 — Local 50 MB registration photo limit
+
+The user requested a 50 MB upload limit in the registration form. Set the private form and backend maximum to 50 MiB per photo; keep the hosted standard limit at 5 MiB unless its existing gateway readiness flag enables the larger path. Two photos plus multipart overhead require a 101 MiB request allowance. This local change does not authorize gateway configuration or hosted deployment. Status: Implemented — Awaiting Review.
 | Decision | Status |
 |---|---|
 | Single public landing page, private admin | User selected |

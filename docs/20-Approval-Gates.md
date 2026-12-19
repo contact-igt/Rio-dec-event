@@ -39,6 +39,7 @@ Updated 2026-12-03. Phase 04 local first-time registration is Accepted. The Sydn
 | Winner management | Pending Approval (locked) | Not started |
 | Certificates and notifications | Pending Approval (locked) | Not started |
 | Production testing/deployment | Pending Approval (locked) | Not started |
+| Registration photo limit to 50 MB per photo | Approved by user 2026-12-19 for frontend/backend implementation, local checks, and push to `origin/development` | Implemented — Awaiting Review. Hosted gateway changes and deployment are not included |
 
 ## Approval protocol
 Only an explicit user message authorizes a new task. Record its date, exact scope and any constraints here and in the decision log. Do not infer authorization from completion, documentation, or acceptance of the tech stack. After implementing, record review pending; only explicit user acceptance changes review status to Accepted. Keep all other rows locked. No automatic transition.

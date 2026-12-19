@@ -1,5 +1,9 @@
 # Current project progress
 
+## 2026-12-19 — Local registration photo limit
+
+Status: Implemented — Awaiting Review. Per the user's request, the registration form and private upload path now accept photos up to 50 MiB each and show the correct bilingual size error. The multipart limit allows two files plus overhead (101 MiB). The existing 5 MiB hosted default remains in force unless its gateway readiness gate is enabled. Files: `frontend/app/registration.tsx`, `frontend/app/registration-copy.tsx`, and `backend/src/photo-upload-limits.ts`. Frontend lint, typecheck and production build passed. Backend typecheck/build could not run because this checkout has no installed Prisma CLI (`prisma` not recognized). The user subsequently authorized pushing this change to `origin/development`; hosted gateway configuration and deployment remain outside scope.
+
 Last updated 2026-12-03. Phase 02 was reviewed and deployed on company Vercel per the user.
 
 - [x] Draft SRS and planning documentation

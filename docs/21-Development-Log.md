@@ -817,3 +817,7 @@ Added `backend/nixpacks.toml` (`openssh-client`), `backend/src/rds-ssh-tunnel.ts
 Replaced `backend/nixpacks.toml` with `backend/railpack.json` (`deploy.aptPackages: ["openssh-client"]`) for Railpack V3 runtime image compatibility. Updated `backend/src/rds-ssh-tunnel.ts` with `/usr/bin/ssh` resolution, `ChildProcess` `error` event handling (`RDS SSH client unavailable`), and `stopping` checks during startup/reconnect. Updated `backend/src/private-registration-server.ts` with `closeIdleConnections?.()` and a 5s forced exit timer on fatal tunnel loss.
 
 Verification: `cd backend && npm run typecheck && npm run build && test -f dist/private-registration-server.js && npm test` passed (51 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing pushed or deployed.
+
+## 2026-12-19 — Local registration photo limit
+
+Raised the private registration upload maximum from 10 MiB to 50 MiB per photo. Updated the form's dynamic size validation and Tamil message. The two-photo multipart bound is 101 MiB. The normal hosted limit remains 5 MiB unless its existing gateway readiness gate is enabled. `cd frontend && npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` passed. Backend `npm.cmd run typecheck` and `npm.cmd run build` were attempted but blocked because the Prisma CLI is not installed (`prisma` not recognized). The user subsequently authorized a push to `origin/development`; no gateway settings, cloud resources or deployments were changed.
