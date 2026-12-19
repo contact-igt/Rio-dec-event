@@ -15,8 +15,10 @@ function start() {
     await prisma.$queryRaw`SELECT 1`;
   } : undefined, registrationEnabled && frontendOrigin ? registrationRouter(frontendOrigin, prisma?.participant) : undefined);
 
-  const server = app.listen(port, "127.0.0.1", () => {
-    console.log(`RIO API listening at http://127.0.0.1:${port}`);
+  const host = process.env.HOST || "127.0.0.1";
+
+  const server = app.listen(port, host, () => {
+    console.log(`RIO API listening at http://${host}:${port}`);
   });
 
   server.on("error", () => {
