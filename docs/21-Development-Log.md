@@ -797,3 +797,7 @@ Verification: `cd backend && npm ci && npm run typecheck && npm run build && npm
 Updated `backend/src/private-website-adapter.ts` to support `HOST=0.0.0.0` (with `127.0.0.1` default preserved), dynamic `PORT`, `.railway.internal` HTTP upstream URLs (`RIO_PRIVATE_API_BASE_URL` / `RIO_PRIVATE_API_ORIGIN`) when `HOST=0.0.0.0`, and inline env fallbacks for `RIO_PRIVATE_OPERATOR_TOKEN`, `RIO_REGISTRATION_PROXY_TOKEN`, and `RIO_WEBSITE_RETURNING_KEY`. Added Railway and EC2 compatibility assertions in `backend/test/private-website-adapter.test.mjs`.
 
 Verification: `cd backend && npm run typecheck && npm run build && npm test` passed (43 passed, 0 failed, 3 skipped because `RIO_PRIVATE_TEST_PG_BIN` is unset). Nothing was committed, pushed, or deployed.
+
+## 2026-12-19 — Safe startup error allowlist in private-registration-server.ts
+
+Updated `backend/src/private-registration-server.ts` `import.meta.main` error handling to log allowlisted configuration error messages (`RIO registration startup: <message>`) while falling back to the generic message for any other error.

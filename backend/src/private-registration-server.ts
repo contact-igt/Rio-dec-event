@@ -314,8 +314,40 @@ function start() {
 if (import.meta.main) {
   try {
     start();
-  } catch {
-    console.error("RIO private registration configuration is invalid.");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+
+    const safeMessages = new Set([
+      "Invalid private registration configuration",
+      "Invalid private members demo opt-in",
+      "Invalid private round allowlist",
+      "Indian mobiles require the isolated manual members demo",
+      "Invalid private registration deadline",
+      "Invalid private photo upload opt-in",
+      "Invalid private photo upload configuration",
+      "Invalid flexible demo configuration",
+      "Flexible demo mode requires private photo uploads",
+      "Dynamic rounds require the fictional photo workflow",
+      "Invalid hosted members demo profile",
+      "Invalid official photo workflow",
+      "Invalid official competition profile",
+      "Invalid Sydney RDS role",
+      "Invalid Sydney RDS configuration",
+      "Invalid RDS CA bundle",
+      "Invalid RDS runtime credential",
+      "Invalid RDS configuration file",
+      "Invalid private registration credential",
+      "Invalid private registration fixtures",
+      "Client workflow requires the isolated scheduled demo",
+      "Reusable competition entry requires the isolated client demo",
+    ]);
+
+    console.error(
+      safeMessages.has(message)
+        ? `RIO registration startup: ${message}`
+        : "RIO private registration configuration is invalid."
+    );
+
     process.exitCode = 1;
   }
 }
