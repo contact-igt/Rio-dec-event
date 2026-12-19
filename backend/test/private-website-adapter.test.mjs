@@ -1271,3 +1271,133 @@ test("adapter proxies GET /api/event/winners?workflow=1 to admin backend and fai
   assert.equal(timedOut.status, 503);
   assert.equal((await timedOut.json()).code, "EVENT_WINNERS_UNAVAILABLE");
 });
+
+test("official hosted adapter allows both exact official origins and enforces strict CORS preflight", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "rio-adapter-official-origins-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const operatorToken = randomBytes(32).toString("base64url");
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const baseEnv = {
+    NODE_ENV: "production",
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    HOST: "0.0.0.0",
+    PORT: "8080",
+    RIO_RDS_STAGE: "official",
+    RIO_RDS_REGION: "ap-southeast-2",
+    RIO_RDS_DATABASE: "rio_kolam",
+    RIO_RDS_HOST: "rio-kolam-db.synthetic.ap-southeast-2.rds.amazonaws.com",
+    RIO_CLIENT_WORKFLOW: "true",
+    RIO_PRIVATE_API_BASE_URL: "http://rio-registration.railway.internal:4001",
+    RIO_PRIVATE_API_ORIGIN: "http://127.0.0.1:4401",
+    RIO_PRIVATE_OPERATOR_TOKEN: operatorToken,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+    RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW: "true",
+    RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://event.riochildrenshospital.com",
+    RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN: "https://website-adapter-production.up.railway.app",
+    RIO_REGISTRATION_PROXY_TOKEN: proxyToken,
+    RIO_WEBSITE_RETURNING_KEY: returningKey,
+  };
+  const config = resolvePrivateWebsiteAdapterConfiguration(baseEnv);
+  assert.deepEqual(config.allowedOrigins, [
+    "https://event.riochildrenshospital.com",
+    "https://rio-dec-event.vercel.app",
+  ]);
+  const nonOfficialConfig = resolvePrivateWebsiteAdapterConfiguration({
+    ...baseEnv,
+    RIO_RDS_STAGE: undefined,
+    RIO_RDS_REGION: undefined,
+    RIO_RDS_DATABASE: undefined,
+    RIO_RDS_HOST: undefined,
+    RIO_CLIENT_WORKFLOW: undefined,
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://rio-dec-event.vercel.app",
+  });
+  assert.deepEqual(nonOfficialConfig.allowedOrigins, ["https://rio-dec-event.vercel.app"]);
+
+  const { app } = createPrivateWebsiteAdapterApp(config, async (input) => {
+    const url = String(input);
+    if (url.endsWith("/api/official-profile")) {
+      return new Response(JSON.stringify({ official: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.endsWith("/api/private-photo-submissions/member-status")) {
+      return new Response(JSON.stringify({ week: 1, registered: false, remaining: 1 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+  const origin = `http://127.0.0.1:${port}`;
+  const auth = { Authorization: `Bearer ${proxyToken}`, "Content-Type": "application/json" };
+  const body = JSON.stringify({ whatsapp: "+919876543210" });
+
+  for (const allowedOrigin of ["https://rio-dec-event.vercel.app", "https://event.riochildrenshospital.com"]) {
+    const ok = await fetch(`${origin}/api/private-test/member-status`, {
+      method: "POST",
+      headers: { ...auth, Origin: allowedOrigin },
+      body,
+    });
+    assert.equal(ok.status, 200);
+
+    const preflight = await fetch(`${origin}/api/private-test/submissions`, {
+      method: "OPTIONS",
+      headers: { Origin: allowedOrigin },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), allowedOrigin);
+    assert.match(preflight.headers.get("vary") ?? "", /Origin/i);
+  }
+
+  for (const rejectedOrigin of [
+    "https://evil.example",
+    "https://event.riochildrenshospital.com.evil.com",
+    "https://preview-rio-dec-event.vercel.app",
+    "*",
+  ]) {
+    const deniedPost = await fetch(`${origin}/api/private-test/member-status`, {
+      method: "POST",
+      headers: { ...auth, Origin: rejectedOrigin },
+      body,
+    });
+    assert.equal(deniedPost.status, 403);
+    assert.equal((await deniedPost.json()).code, "ORIGIN_NOT_ALLOWED");
+
+    const deniedPreflight = await fetch(`${origin}/api/private-test/submissions`, {
+      method: "OPTIONS",
+      headers: { Origin: rejectedOrigin },
+    });
+    assert.equal(deniedPreflight.status, 403);
+    assert.equal(deniedPreflight.headers.get("access-control-allow-origin"), null);
+  }
+
+  const missingOriginPost = await fetch(`${origin}/api/private-test/member-status`, {
+    method: "POST",
+    headers: auth,
+    body,
+  });
+  assert.equal(missingOriginPost.status, 403);
+  assert.equal((await missingOriginPost.json()).code, "ORIGIN_NOT_ALLOWED");
+
+  const missingOriginPreflight = await fetch(`${origin}/api/private-test/submissions`, { method: "OPTIONS" });
+  assert.equal(missingOriginPreflight.status, 403);
+
+  const crossSitePost = await fetch(`${origin}/api/private-test/member-status`, {
+    method: "POST",
+    headers: { ...auth, Origin: "https://rio-dec-event.vercel.app", "Sec-Fetch-Site": "cross-site" },
+    body,
+  });
+  assert.equal(crossSitePost.status, 403);
+
+  const unauthPost = await fetch(`${origin}/api/private-test/member-status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://rio-dec-event.vercel.app" },
+    body,
+  });
+  assert.equal(unauthPost.status, 401);
+});

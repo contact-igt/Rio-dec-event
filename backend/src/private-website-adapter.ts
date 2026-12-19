@@ -14,6 +14,10 @@ const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const approvedIpGateway = "https://13.239.85.156";
+const officialSiteOrigins = [
+  "https://event.riochildrenshospital.com",
+  "https://rio-dec-event.vercel.app",
+];
 import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -31,6 +35,7 @@ export type PrivateWebsiteAdapterConfig = {
   host: "127.0.0.1" | "0.0.0.0";
   port: number;
   adapterOrigin?: string;
+  allowedOrigins?: string[];
   upstreamBaseUrl: string;
   upstreamOrigin: string;
   adminBaseUrl?: string;
@@ -174,6 +179,10 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     hosted = { gatewayOrigin, token, returningKey, demoDeadline,official,
       recovery: official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true" };
   }
+  const allowedOriginSet = new Set<string>([adapterOrigin]);
+  if (hosted && official && officialSiteOrigins.includes(adapterOrigin)) {
+    for (const officialOrigin of officialSiteOrigins) allowedOriginSet.add(officialOrigin);
+  }
   if (!hosted && (official || demoDeadline !== undefined)) throw new Error("Isolated demo requires the hosted adapter");
   if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
   const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
@@ -183,6 +192,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     host,
     port,
     adapterOrigin,
+    ...(hosted ? { allowedOrigins: [...allowedOriginSet] } : {}),
     upstreamBaseUrl,
     upstreamOrigin,
     adminBaseUrl,
@@ -412,6 +422,7 @@ export function createPrivateWebsiteAdapterApp(
   app.disable("etag");
 
   let expectedOrigin = config.adapterOrigin;
+  const allowedOrigins = new Set(config.allowedOrigins ?? (expectedOrigin ? [expectedOrigin] : []));
   const hosted = config.hosted;
   const photoBytes = hosted && !config.largePhotos ? standardPhotoBytes : maximumPhotoBytes;
   const cap = photoBytes / (1024 * 1024);
@@ -509,10 +520,18 @@ export function createPrivateWebsiteAdapterApp(
       return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
-      const origin = expectedRequestOrigin(request);
-      if (!origin || request.get("Origin") !== origin) {
-        response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
-        return;
+      const requestOrigin = request.get("Origin");
+      if (config.allowedOrigins) {
+        if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
+          response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
+          return;
+        }
+      } else {
+        const origin = expectedRequestOrigin(request);
+        if (!origin || requestOrigin !== origin) {
+          response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
+          return;
+        }
       }
     }
     const deadline = await currentDemoDeadline();
@@ -532,11 +551,12 @@ export function createPrivateWebsiteAdapterApp(
   const allowHostedUpload: RequestHandler = async (request, response, next) => {
     if (!hosted) return requireSameOrigin(request, response, next);
     response.vary("Origin").set("Cache-Control", "no-store");
-    if (request.get("Origin") !== expectedOrigin) {
+    const requestOrigin = request.get("Origin");
+    if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
       response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
       return;
     }
-    response.set("Access-Control-Allow-Origin", expectedOrigin!);
+    response.set("Access-Control-Allow-Origin", requestOrigin);
     response.set("Access-Control-Expose-Headers", "Retry-After");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
