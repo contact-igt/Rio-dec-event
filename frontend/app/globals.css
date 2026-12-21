@@ -199,6 +199,8 @@ h2 + p { margin-top: 12px; }
 .file-picker:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .file-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .file-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: .78rem; }
+.upload-file-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; max-width: 100%; }
+.upload-file-size { color: var(--blue-deep); font-size: .76rem; font-weight: 700; white-space: nowrap; }
 @media (min-width: 781px) {
   .upload-list { row-gap: 0; }
   .upload {
@@ -208,9 +210,29 @@ h2 + p { margin-top: 12px; }
   .upload-area { grid-row: span 3; grid-template-rows: subgrid; align-content: normal; row-gap: 0; }
   .upload-hint, .file-picker { margin-bottom: 5px; }
 }
-.upload-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.upload-preview img { width: 68px; height: 48px; object-fit: cover; border-radius: 4px; }
-.upload-preview button { min-height: 40px; font-size: .8rem; text-align: left; }
+.upload-preview {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px;
+  margin-top: 8px; padding: 6px 8px; border: 1px solid var(--field-line); border-radius: 7px; background: var(--white);
+}
+.upload-preview img { width: 84px; height: 60px; object-fit: cover; border-radius: 5px; border: 1px solid var(--line); }
+.upload-preview .upload-remove { min-height: 44px; padding-inline: 6px; font-size: .8rem; font-weight: 700; text-align: left; }
+.upload-status { display: grid; gap: 6px; margin-top: 8px; }
+.upload-progress-bar {
+  position: relative; overflow: hidden; width: 100%; max-width: 320px; height: 5px;
+  border-radius: 999px; background: var(--blue-soft); margin-block: 6px 2px;
+}
+.upload-progress-bar::after {
+  content: ""; position: absolute; inset-block: 0; left: -40%; width: 40%;
+  border-radius: 999px; background: var(--blue);
+  animation: upload-indeterminate 1.2s ease-in-out infinite;
+}
+@keyframes upload-indeterminate {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upload-progress-bar::after { left: 0; width: 100%; animation: none; opacity: 0.7; }
+}
 .registration .field-error { color: #a21b26; font-size: .81rem; font-weight: 700; margin-top: 4px; }
 .registration .field [aria-invalid="true"], .registration .upload-area:has([aria-invalid="true"]) { border-color: #a21b26; }
 .registration .terms:has([aria-invalid="true"]) { outline: 1px solid #a21b26; outline-offset: 2px; border-radius: 4px; }

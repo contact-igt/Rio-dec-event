@@ -69,11 +69,20 @@ function normalizePhone(value: string | undefined) {
   return /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
 }
 
+function formatFileSizeMb(bytes: number) {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function privatePhotoIssue(file: File, maximumPhotoBytes: number) {
-  if (file.type !== "image/jpeg" && file.type !== "image/png") return "Choose a JPEG or PNG photograph.";
-  if (file.size === 0 || file.size > maximumPhotoBytes) {
+  if (file.type !== "image/jpeg" && file.type !== "image/png") {
+    return "Unsupported file format. Please choose a JPEG or PNG photograph.";
+  }
+  if (file.size === 0) {
+    return "Selected file is empty. Please choose a valid JPEG or PNG photograph.";
+  }
+  if (file.size > maximumPhotoBytes) {
     const maximumMegabytes = maximumPhotoBytes / (1024 * 1024);
-    return `Each photograph must be non-empty and ${maximumMegabytes} MB or smaller.`;
+    return `Selected file is ${formatFileSizeMb(file.size)}, which exceeds the ${maximumMegabytes} MB per-photo limit.`;
   }
 }
 
@@ -188,7 +197,7 @@ function PhotoInput({
       <div className="upload-area">
         <p className="upload-hint" id={`${id}-hint`}><RegistrationText text={index === 0 ? "Show your full Kolam clearly." : "Show yourself with the same Kolam."} /></p>
         <div className="file-picker">
-          <span aria-hidden="true">{selection?.file ? "Replace" : "Choose File"}</span>
+          <span aria-hidden="true">{selection?.file ? "Change Photo" : "Choose Photo"}</span>
           <input
             ref={input} id={id} type="file" accept={strictPhotos ? "image/jpeg,image/png" : "image/*"} required={required}
             aria-describedby={[`${id}-hint`, limitsId, photoError ? `${id}-error` : undefined].filter(Boolean).join(" ")} aria-invalid={photoError ? true : undefined}
@@ -199,19 +208,26 @@ function PhotoInput({
             }}
           />
         </div>
-        <p className="file-name" aria-hidden="true">{selection?.file?.name ?? "No File Chosen"}</p>
+        {selection?.file ? (
+          <div className="upload-file-meta">
+            <span className="file-name">{selection.file.name}</span>
+            <span className="upload-file-size">{formatFileSizeMb(selection.file.size)}</span>
+          </div>
+        ) : (
+          <p className="file-name" aria-hidden="true">No photo selected</p>
+        )}
       </div>
       <div className="upload-feedback">
         <FieldError id={id} message={photoError} />
         {selection?.url && (
           <div className="upload-preview">
-            <Image unoptimized src={selection.url} alt={`Local preview of ${guide.title}`} width={68} height={48}
+            <Image unoptimized src={selection.url} alt={`Preview of ${guide.title}`} width={84} height={60}
               onError={() => updateSelection({ error: "This image cannot be displayed. Please choose another file." }, selection.url)}
             />
-            <button type="button" className="text-button" onClick={() => {
+            <button type="button" className="text-button upload-remove" onClick={() => {
               updateSelection();
               input.current?.focus();
-            }}>Remove photo {index + 1}</button>
+            }}>Remove Photo</button>
           </div>
         )}
       </div>
@@ -857,8 +873,9 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   if (submitting) return (
     <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
       <h2 id={headingId}>Submitting…</h2>
-      <p role="status">{submitPhase === "registering" || local ? "Saving registration…"
-        : submitPhase === "retrying" ? "Photo uploads are busy. Retrying your photos…" : "Uploading photos…"}</p>
+      <div className="upload-progress-bar" aria-hidden="true" />
+      <p role="status" className="form-status">{submitPhase === "registering" || local ? "Saving your registration details…"
+        : submitPhase === "retrying" ? "Photo uploads are busy. Retrying your photos automatically…" : "Uploading both photos securely. Large photos may take up to a minute…"}</p>
       {savedReturningCode}
     </section></RegistrationLayout>
   );
@@ -977,7 +994,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             <PhotoInput index={1} prefix={id} required={!local} strictPhotos={privateSubmission} limitsId={uploadLimitsId} maximumPhotoBytes={maximumPhotoBytes} onPhotoChanged={handlePhotoChanged} error={currentPhotoCheck?.error || formIssues["photo-2"]} />
           </div>
         </div>
-        {checkingPhoto && <p role="status" className="form-status">Checking photo…</p>}
+        {checkingPhoto && (
+          <div role="status" className="form-status upload-status">
+            <div className="upload-progress-bar" aria-hidden="true" />
+            <span>Checking verification photo…</span>
+          </div>
+        )}
         {(currentPhotoCheck?.error === checkRetry || currentPhotoCheck?.error === photoBusy) &&
           <button type="button" className="text-button" onClick={() => retryPhoto(value => value + 1)}>Retry photo check</button>}
         {showCompetitionFields && (needsProfile || missing?.consent) && <label className="terms">

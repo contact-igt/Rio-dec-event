@@ -1,5 +1,9 @@
 # Current project progress
 
+## 2026-12-21 — Photo upload UI polish
+
+Status: Implemented — Awaiting Review. Improved the two-photo upload experience in `frontend/app/registration.tsx` and `frontend/app/globals.css` while preserving the dynamic backend-advertised `maximumPhotoBytes` (5 MiB default, 20 MiB when advertised), validation rules, and returning-code workflow. Added selected file size display in MB, clearer Change/Remove Photo controls with 44px mobile touch targets, framed image previews, specific unsupported-format/oversized error messages, and an indeterminate upload status bar (without invented percentages) with `prefers-reduced-motion` support. Frontend `lint`, `typecheck`, `build`, and `node --test frontend/test/*.mjs` (12 passed) all succeeded. Nothing committed, pushed, or deployed.
+
 ## 2026-12-21 — Configurable 20 MiB photo upload limit
 
 Status: Implemented — Awaiting Review. Replaced the 50 MiB ceiling with a validated 5 MiB (default) / 20 MiB (`RIO_PHOTO_LIMIT_MB=20`) limit across `backend/src/photo-upload-limits.ts`, `backend/src/private-website-adapter.ts`, `backend/src/private-registration-server.ts`, `backend/src/private-photo-storage.ts`, and `frontend/app/registration.tsx`. Disabled/rejected `RIO_LARGE_PHOTO_GATEWAY_READY=true` so 50 MiB cannot be accidentally enabled, increased browser/adapter/backend/S3 `PutObject` timeouts for two 20 MiB photos (41 MiB multipart limit), and added unit tests in `backend/test/private-website-adapter.test.mjs`. Backend `npm run typecheck`, `npm run build`, `npm test` (58 passed, 0 failed, 3 PostgreSQL-17 skipped) and frontend `npm run lint`, `npm run typecheck`, `npm run build`, `node --test frontend/test/*.mjs` (12 passed) all succeeded. Nothing committed, pushed, or deployed.
