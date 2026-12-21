@@ -321,3 +321,7 @@ Implemented — Awaiting Review locally on `development`. Updated `backend/src/a
 ## 2026-12-19 — Narrow `GET /api/event/winners` proxy in `private-website-adapter.ts`
 
 Implemented — Awaiting Review locally on `development`. Added a GET-only `/api/event/winners` handler (preserving `workflow=1`) in `backend/src/private-website-adapter.ts` forwarding to `RIO_ADMIN_API_BASE_URL` over Railway private networking with a 5s timeout, `405` on unsupported methods, and sanitized `503 EVENT_WINNERS_UNAVAILABLE` errors. Added unit tests in `backend/test/private-website-adapter.test.mjs`.
+
+## 2026-12-21 — Meta Pixel on public frontend
+
+Implemented — Awaiting Review locally on `development`. Added Meta Pixel (`2209604346605021`) via `next/script` and `<noscript>` fallback in `frontend/app/layout.tsx`, and added `https://www.facebook.com https://connect.facebook.net` to `connect-src` in `frontend/next.config.ts`. Frontend `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12/12) passed. Nothing committed, pushed, or deployed.

@@ -829,3 +829,9 @@ Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and
 ## 2026-12-19 — Narrow GET /api/event/winners proxy in private-website-adapter.ts
 
 Added a GET-only `/api/event/winners` proxy (preserving `workflow=1`) in `backend/src/private-website-adapter.ts` using `RIO_ADMIN_API_BASE_URL` with `parseInternalHttpOrigin`, a 5s timeout, `405` for non-GET methods, and sanitized `503` responses. Added unit tests in `backend/test/private-website-adapter.test.mjs`.
+
+## 2026-12-21 — Meta Pixel on public frontend
+
+Added Meta Pixel (`2209604346605021`) via `next/script` (`strategy="afterInteractive"`) and `<noscript>` fallback in `frontend/app/layout.tsx`, and updated `connect-src` in `frontend/next.config.ts` to allow `https://www.facebook.com` and `https://connect.facebook.net`.
+
+Verification: `cd frontend && npm run lint && npm run typecheck && npm run build` and `node --test frontend/test/*.mjs` (12 passed) succeeded. Nothing committed, pushed, or deployed.
