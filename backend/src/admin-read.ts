@@ -137,12 +137,11 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { publicId: { contains: q, mode: "insensitive" } },
         ...(!access.judge && /^\d+$/.test(phone) ? [{ whatsapp: { contains: phone } }] : [])] } : {}),
     };
-    const { total, rows } = await db.$transaction(async (transaction) => {
-      const total = await transaction.participant.count({ where });
-      const rows = await transaction.participant.findMany({ where, select:person, orderBy:[{ createdAt:"desc" },{ id:"desc" }],
-        take:limit,skip:(page-1)*limit });
-      return { total, rows };
-    }, { isolationLevel: "RepeatableRead" });
+    const [total, rows] = await Promise.all([
+      db.participant.count({ where }),
+      db.participant.findMany({ where, select:person, orderBy:[{ createdAt:"desc" },{ id:"desc" }],
+        take:limit,skip:(page-1)*limit }),
+    ]);
     return response.json({ total, rows, page, limit });
   });
 
@@ -215,11 +214,16 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     const { page, limit, sort } = options;
     const direction = sort === "oldest" ? "asc" : "desc";
     const where = submissionFilters(access, options);
-    const { total, rows } = await db.$transaction(async (transaction) => {
-      const total = await transaction.submission.count({ where });
-      const rows = await transaction.submission.findMany({ where, select: { ...entrySelect(Boolean(access.competitionId)), id: true, roundId: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit });
-      return { total, rows };
-    }, { isolationLevel: "RepeatableRead" });
+    const roundScope = { ...access.submissions, ...(options.round ? { round: { number: options.round } } : {}) };
+    const needRoundTotal = Boolean(options.review || options.q);
+    const [total, rows, reviewedCount, roundTotal] = await Promise.all([
+      db.submission.count({ where }),
+      db.submission.findMany({ where, select: { ...entrySelect(Boolean(access.competitionId)), id: true, roundId: true }, orderBy: [{ submittedAt: direction }, { id: direction }], take: limit, skip: (page - 1) * limit }),
+      access.judge
+        ? (access.judge.finalized.length ? db.submission.count({ where: { ...roundScope, id: { in: access.judge.finalized } } }) : Promise.resolve(0))
+        : Promise.resolve(undefined),
+      access.judge && needRoundTotal ? db.submission.count({ where: roundScope }) : Promise.resolve(undefined),
+    ]);
     const finalized = new Set(access.judge?.finalized);
     const shortlist = clientWorkflow && !(weeklyScoring && judging) && rows.length ? await db.$queryRaw<{ id: string; shortlisted: boolean }[]>`
       SELECT submission_id AS id,shortlisted FROM public.shortlist_reviews WHERE submission_id=ANY(${rows.map(({ id }) => id)}::uuid[])` : [];
@@ -236,7 +240,11 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
           FROM public.rounds r JOIN public.competitions c ON c.id=r.competition_id WHERE r.id=${id}::uuid`;
         return weeklyReviewRows(judging,id,row?.revised ? revisedScale : scale,pageIds);
       }))).flat().map((row) => [row.submissionId,row])) : undefined;
-    return response.json({ total, rows: rows.map(({ id, roundId: _roundId, ...entry }) => ({ ...withSubmissionId(entry),
+    return response.json({ total,
+      ...(access.judge && reviewedCount !== undefined
+        ? { reviewCounts: { reviewed: reviewedCount, pending: Math.max(0, (roundTotal ?? total) - reviewedCount) } }
+        : {}),
+      rows: rows.map(({ id, roundId: _roundId, ...entry }) => ({ ...withSubmissionId(entry),
       ...(scores ? (() => {
         const score = scores.get(withSubmissionId(entry).submissionId ?? entry.publicId);
         return { reviewStatus:score?.status ?? "Pending Review",score:score?.value ? score.value.sum/1000 : null };

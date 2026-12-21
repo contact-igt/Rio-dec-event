@@ -23,16 +23,16 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
   const [review, setReview] = useState(params.get("review") === "reviewed" ? "reviewed" : params.get("review") === "pending" ? "pending" : "");
   const rounds = useAdminData<{ rows: Round[]; currentRound: number | null }>("/rounds");
   const week = (selectedWeek === undefined && !profile?.weeklyScoring ? rounds.data?.currentRound : selectedWeek) ?? undefined;
-  const entries = useAdminData<Page<Entry>>(rounds.data ?
+  const canFetchEntries = Boolean(profile?.weeklyScoring || selectedWeek !== undefined || rounds.data);
+  const entries = useAdminData<Page<Entry>>(canFetchEntries ?
     `/submissions?page=${page}&limit=8&q=${encodeURIComponent(search)}&sort=${sort}${week ? `&round=${week}` : ""}${judge && review ? `&review=${review}` : ""}` : null);
-  const reviewed = useAdminData<Page<Entry>>(judge ? `/submissions?limit=1&review=reviewed${week ? `&round=${week}` : ""}` : null);
-  const pending = useAdminData<Page<Entry>>(judge ? `/submissions?limit=1&review=pending${week ? `&round=${week}` : ""}` : null);
+  const reviewCounts = entries.data?.reviewCounts;
   const round = rounds.data?.rows.find((item) => item.number === week);
   const entryQuery = new URLSearchParams({ round: week ? String(week) : "all", q: search, sort, page: String(page) });
   if (judge && review) entryQuery.set("review", review);
   if (scoring) entryQuery.set("from", "scoring");
   return <>
-    <PageHeading title={judge && profile?.weeklyScoring ? "Weekly Judging" : judge && profile?.clientWorkflow ? "Weekly Shortlisting" : scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); reviewed.refresh(); pending.refresh(); }}>Refresh gallery</button>}>
+    <PageHeading title={judge && profile?.weeklyScoring ? "Weekly Judging" : judge && profile?.clientWorkflow ? "Weekly Shortlisting" : scoring ? "Scoring" : "Weekly Kolam gallery"} action={<button className="button button--secondary" onClick={() => { entries.refresh(); rounds.refresh(); }}>Refresh gallery</button>}>
       Browse completed entries and open the two uploaded photographs.
     </PageHeading>
     {!rounds.data ? <DataState error={rounds.error} retry={rounds.refresh} /> : <div className="week-row">
@@ -46,7 +46,7 @@ export function SubmissionGallery({ scoring = false }: { scoring?: boolean }) {
       </select></label>}
       <button className="button button--quiet" onClick={() => { setSearch(""); setSelectedWeek(undefined); setSort("newest"); setReview(""); setPage(1); }}>Clear filters</button>
     </div>
-    {judge && reviewed.data && pending.data && <p className="muted" role="status">{reviewed.data.total} reviewed · {pending.data.total} pending</p>}
+    {judge && reviewCounts && <p className="muted" role="status">{reviewCounts.reviewed} reviewed · {reviewCounts.pending} pending</p>}
     <div className="gallery-meta"><p role="status"><strong>{entries.data ? `${entries.data.total} ${entries.data.total === 1 ? "entry" : "entries"}` : "Completed entries"}</strong><span>{week ? roundLabel(round ?? { number: week }) : "All weeks"}</span></p>
       <label className="sort">Sort by <select value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
     </div>

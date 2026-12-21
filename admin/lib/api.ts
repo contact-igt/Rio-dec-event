@@ -24,7 +24,7 @@ export type ParticipantDetail = PersonDetail & {
   submissions: Entry[]; page: number; limit: number;
   weeks: { week: number; completed: number; remaining: number | null }[];
 };
-export type Page<T> = { rows: T[]; total: number; page: number; limit: number };
+export type Page<T> = { rows: T[]; total: number; page: number; limit: number; reviewCounts?: { reviewed: number; pending: number } };
 export type Dashboard = { participants: number; submissions: number; rounds: Round[]; recent: Entry[]; currentRound: number | null };
 
 export class AdminError extends Error {
