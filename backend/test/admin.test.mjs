@@ -13,6 +13,7 @@ import { adminLiveImageRole, createAdminImageSigner, createImagePreview } from "
 import { adminReadApi } from "../src/admin-read.ts";
 import { createAdminApp } from "../src/admin-server.ts";
 import { createApp } from "../src/app.ts";
+import { judgeReadScope } from "../src/judging.ts";
 
 test("private preview bounds image dimensions, deduplicates reads and keeps originals intact", async () => {
   const source = await sharp({ create: { width: 1600, height: 900, channels: 3, background: "#AE7340" } }).jpeg().toBuffer();
@@ -252,4 +253,139 @@ test("admin image routes enforce auth/scope, serve variant=view, and return 503 
 
   const original = await fetch(`${base}/submissions/RIO001-W1-01/images/MAIN`, { headers: { cookie }, redirect: "manual" });
   assert.equal(original.status, 302);
+});
+
+test("judgeReadScope enforces role/competition isolation and skips finalized scan when unassigned", async () => {
+  const activeComp = randomUUID();
+  const assignedRound = randomUUID();
+  const judgeId = randomUUID();
+  let queries = [];
+  let assignedRounds = [];
+
+  const mockDb = {
+    judgingAssignment: {
+      findMany: async ({ where }) => {
+        queries.push({ op: "assignments", where });
+        return assignedRounds.map((roundId) => ({ roundId }));
+      },
+    },
+    $queryRaw: async () => {
+      queries.push({ op: "finalized" });
+      return [{ submissionId: randomUUID() }];
+    },
+  };
+
+  const app = express();
+  app.use((req, res, next) => {
+    res.locals.staff = { role: "JUDGE", id: judgeId, email: "judge@example.com", version: 1 };
+    res.locals.competitionId = activeComp;
+    next();
+  }, judgeReadScope(mockDb, true, true), (_req, res) => res.json(res.locals.judgeScope));
+
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    assert.equal((await fetch(`${base}/judges`)).status, 403);
+    assert.equal((await fetch(`${base}/submissions`, { method: "POST" })).status, 403);
+
+    queries = [];
+    assignedRounds = [];
+    const emptyRes = await fetch(`${base}/submissions`);
+    assert.equal(emptyRes.status, 200);
+    assert.deepEqual(await emptyRes.json(), { rounds: [], finalized: [] });
+    assert.equal(queries.length, 1);
+
+    queries = [];
+    assignedRounds = [assignedRound];
+    const scopedRes = await fetch(`${base}/submissions`);
+    assert.equal(scopedRes.status, 200);
+    const scoped = await scopedRes.json();
+    assert.deepEqual(scoped.rounds, [assignedRound]);
+    assert.equal(scoped.finalized.length, 1);
+    assert.equal(queries.length, 2);
+    assert.equal(queries[0].where.round.competitionId, activeComp);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("GET /submissions returns single-request reviewCounts for judges with pagination and filtering", async (t) => {
+  const origin = "https://admin.example.invalid";
+  const password = "judge-test-password-14";
+  const adminAccount = await createAdminAccount("admin@example.com", password);
+  const judgeAccount = await createAdminAccount("judge@example.com", password);
+  const assignedRound = randomUUID();
+  const s1 = randomUUID();
+  const s2 = randomUUID();
+  const s3 = randomUUID();
+  let dbCalls = 0;
+
+  const entries = [
+    { id: s1, publicId: `RIO-${s1}`, roundId: assignedRound, slot: 1, submittedAt: new Date(), status: "SUBMITTED",
+      participant: { publicId: "RIO001", name: "Participant 1" }, round: { number: 1, exclusiveFinal: false }, images: [{ kind: "MAIN" }] },
+    { id: s2, publicId: `RIO-${s2}`, roundId: assignedRound, slot: 2, submittedAt: new Date(), status: "SUBMITTED",
+      participant: { publicId: "RIO002", name: "Participant 2" }, round: { number: 1, exclusiveFinal: false }, images: [{ kind: "MAIN" }] },
+    { id: s3, publicId: `RIO-${s3}`, roundId: assignedRound, slot: 1, submittedAt: new Date(), status: "SUBMITTED",
+      participant: { publicId: "RIO003", name: "Participant 3" }, round: { number: 1, exclusiveFinal: false }, images: [{ kind: "MAIN" }] },
+  ];
+  const finalizedIds = [s1];
+
+  const filterEntries = (where) => entries.filter((entry) => {
+    if (where.roundId?.in && !where.roundId.in.includes(entry.roundId)) return false;
+    if (where.id?.in && !where.id.in.includes(entry.id)) return false;
+    if (where.id?.notIn && where.id.notIn.includes(entry.id)) return false;
+    return true;
+  });
+
+  const mockDb = {
+    submission: {
+      count: async ({ where }) => { dbCalls++; return filterEntries(where).length; },
+      findMany: async ({ where, take = 8, skip = 0 }) => { dbCalls++; return filterEntries(where).slice(skip, skip + take); },
+    },
+  };
+
+  const app = express();
+  app.use("/api/admin", adminAuth(adminAccount, origin, Date.now, {
+    account: async (email) => email === judgeAccount.email ? { ...judgeAccount, id: randomUUID(), version: 1 } : null,
+    active: async () => true,
+  }));
+  app.use("/api/admin", (_req, res, next) => {
+    if (res.locals.staff?.role === "JUDGE") {
+      res.locals.judgeScope = { rounds: [assignedRound], finalized: finalizedIds };
+    }
+    next();
+  }, adminReadApi(mockDb));
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}/api/admin`;
+
+  const login = await fetch(`${base}/auth/judge-login`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: judgeAccount.email, password }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  dbCalls = 0;
+  const start = performance.now();
+  const allRes = await fetch(`${base}/submissions?page=1&limit=2&sort=newest`, { headers: { cookie } });
+  const elapsedMs = (performance.now() - start).toFixed(2);
+  assert.equal(allRes.status, 200);
+  const allPayload = await allRes.json();
+  assert.equal(allPayload.total, 3);
+  assert.equal(allPayload.rows.length, 2);
+  assert.deepEqual(allPayload.reviewCounts, { reviewed: 1, pending: 2 });
+  assert.equal(dbCalls, 3);
+
+  const reviewedRes = await fetch(`${base}/submissions?page=1&limit=8&review=reviewed`, { headers: { cookie } });
+  assert.equal(reviewedRes.status, 200);
+  const reviewedPayload = await reviewedRes.json();
+  assert.equal(reviewedPayload.total, 1);
+  assert.deepEqual(reviewedPayload.reviewCounts, { reviewed: 1, pending: 2 });
+  assert.equal(reviewedPayload.rows[0].reviewStatus, "Reviewed");
+
+  t.diagnostic(`Single /submissions call with reviewCounts completed in ${elapsedMs}ms (${dbCalls} parallel DB calls vs 3 HTTP requests)`);
 });
