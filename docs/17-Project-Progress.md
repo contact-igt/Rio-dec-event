@@ -1,5 +1,9 @@
 # Current project progress
 
+## 2026-12-21 — Configurable 20 MiB photo upload limit
+
+Status: Implemented — Awaiting Review. Replaced the 50 MiB ceiling with a validated 5 MiB (default) / 20 MiB (`RIO_PHOTO_LIMIT_MB=20`) limit across `backend/src/photo-upload-limits.ts`, `backend/src/private-website-adapter.ts`, `backend/src/private-registration-server.ts`, `backend/src/private-photo-storage.ts`, and `frontend/app/registration.tsx`. Disabled/rejected `RIO_LARGE_PHOTO_GATEWAY_READY=true` so 50 MiB cannot be accidentally enabled, increased browser/adapter/backend/S3 `PutObject` timeouts for two 20 MiB photos (41 MiB multipart limit), and added unit tests in `backend/test/private-website-adapter.test.mjs`. Backend `npm run typecheck`, `npm run build`, `npm test` (58 passed, 0 failed, 3 PostgreSQL-17 skipped) and frontend `npm run lint`, `npm run typecheck`, `npm run build`, `node --test frontend/test/*.mjs` (12 passed) all succeeded. Nothing committed, pushed, or deployed.
+
 ## 2026-12-19 — Local registration photo limit
 
 Status: Implemented — Awaiting Review. Per the user's request, the registration form and private upload path now accept photos up to 50 MiB each and show the correct bilingual size error. The multipart limit allows two files plus overhead (101 MiB). The existing 5 MiB hosted default remains in force unless its gateway readiness gate is enabled. Files: `frontend/app/registration.tsx`, `frontend/app/registration-copy.tsx`, and `backend/src/photo-upload-limits.ts`. Frontend lint, typecheck and production build passed. Backend typecheck/build could not run because this checkout has no installed Prisma CLI (`prisma` not recognized). The user subsequently authorized pushing this change to `origin/development`; hosted gateway configuration and deployment remain outside scope.
@@ -317,3 +321,11 @@ Implemented — Awaiting Review locally on `development`. Replaced `nixpacks.tom
 ## 2026-12-19 — SSH tunnel integration for `admin-server.ts` on Railway
 
 Implemented — Awaiting Review locally on `development`. Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` when `RIO_RDS_SSH_TUNNEL=true` before creating `db` (`rio_official_admin_reader`) or `judging` (`rio_official_judging_writer`) connections, closing the tunnel on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.
+
+## 2026-12-19 — Narrow `GET /api/event/winners` proxy in `private-website-adapter.ts`
+
+Implemented — Awaiting Review locally on `development`. Added a GET-only `/api/event/winners` handler (preserving `workflow=1`) in `backend/src/private-website-adapter.ts` forwarding to `RIO_ADMIN_API_BASE_URL` over Railway private networking with a 5s timeout, `405` on unsupported methods, and sanitized `503 EVENT_WINNERS_UNAVAILABLE` errors. Added unit tests in `backend/test/private-website-adapter.test.mjs`.
+
+## 2026-12-21 — Meta Pixel on public frontend
+
+Implemented — Awaiting Review locally on `development`. Added Meta Pixel (`2209604346605021`) via `next/script` and `<noscript>` fallback in `frontend/app/layout.tsx`, and added `https://www.facebook.com https://connect.facebook.net` to `connect-src` in `frontend/next.config.ts`. Frontend `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12/12) passed. Nothing committed, pushed, or deployed.

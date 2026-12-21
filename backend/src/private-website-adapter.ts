@@ -14,7 +14,11 @@ const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
 const approvedIpGateway = "https://13.239.85.156";
-import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
+const officialSiteOrigins = [
+  "https://event.riochildrenshospital.com",
+  "https://rio-dec-event.vercel.app",
+];
+import { resolvePhotoLimitBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
@@ -31,14 +35,16 @@ export type PrivateWebsiteAdapterConfig = {
   host: "127.0.0.1" | "0.0.0.0";
   port: number;
   adapterOrigin?: string;
+  allowedOrigins?: string[];
   upstreamBaseUrl: string;
   upstreamOrigin: string;
+  adminBaseUrl?: string;
   operatorToken: string;
   staticDir: string;
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
   clientWorkflow?: boolean;
-  largePhotos?: boolean;
+  maxPhotoBytes?: number;
   hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean; official?: boolean };
 };
 
@@ -113,6 +119,10 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     "upstream origin",
     allowRailwayInternal,
   );
+  const rawAdminBaseUrl = environment.RIO_ADMIN_API_BASE_URL?.trim();
+  const adminBaseUrl = rawAdminBaseUrl
+    ? parseInternalHttpOrigin(rawAdminBaseUrl, "admin API base URL", allowRailwayInternal)
+    : undefined;
   const operatorToken = readCanonicalOperatorToken(environment);
   const staticDir = resolve(
     environment.RIO_PRIVATE_WEBSITE_STATIC_DIR?.trim() || join(import.meta.dirname, "../../frontend/out"),
@@ -169,6 +179,10 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     hosted = { gatewayOrigin, token, returningKey, demoDeadline,official,
       recovery: official || demoDeadline !== undefined && environment.RIO_DEMO_CORRECTIONS_ENABLED === "true" };
   }
+  const allowedOriginSet = new Set<string>([adapterOrigin]);
+  if (hosted && official && officialSiteOrigins.includes(adapterOrigin)) {
+    for (const officialOrigin of officialSiteOrigins) allowedOriginSet.add(officialOrigin);
+  }
   if (!hosted && (official || demoDeadline !== undefined)) throw new Error("Isolated demo requires the hosted adapter");
   if (!hosted && !hasIndex) throw new Error("Static export directory is missing index.html");
   const clientWorkflow = environment.RIO_CLIENT_WORKFLOW === "true";
@@ -178,14 +192,16 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     host,
     port,
     adapterOrigin,
+    ...(hosted ? { allowedOrigins: [...allowedOriginSet] } : {}),
     upstreamBaseUrl,
     upstreamOrigin,
+    adminBaseUrl,
     operatorToken,
     staticDir,
     participantWorkflow: workflow,
     indianMobiles,
     clientWorkflow,
-    largePhotos: environment.RIO_LARGE_PHOTO_GATEWAY_READY === "true",
+    maxPhotoBytes: resolvePhotoLimitBytes(environment, standardPhotoBytes),
     hosted,
   };
 }
@@ -406,8 +422,9 @@ export function createPrivateWebsiteAdapterApp(
   app.disable("etag");
 
   let expectedOrigin = config.adapterOrigin;
+  const allowedOrigins = new Set(config.allowedOrigins ?? (expectedOrigin ? [expectedOrigin] : []));
   const hosted = config.hosted;
-  const photoBytes = hosted && !config.largePhotos ? standardPhotoBytes : maximumPhotoBytes;
+  const photoBytes = config.maxPhotoBytes ?? standardPhotoBytes;
   const cap = photoBytes / (1024 * 1024);
   const submissionError = (status: number, code: unknown) => mapSubmissionError(status, code, cap);
   function equalSecret(actual: string, expected: string) {
@@ -503,10 +520,18 @@ export function createPrivateWebsiteAdapterApp(
       return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
-      const origin = expectedRequestOrigin(request);
-      if (!origin || request.get("Origin") !== origin) {
-        response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
-        return;
+      const requestOrigin = request.get("Origin");
+      if (config.allowedOrigins) {
+        if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
+          response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
+          return;
+        }
+      } else {
+        const origin = expectedRequestOrigin(request);
+        if (!origin || requestOrigin !== origin) {
+          response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
+          return;
+        }
       }
     }
     const deadline = await currentDemoDeadline();
@@ -526,11 +551,12 @@ export function createPrivateWebsiteAdapterApp(
   const allowHostedUpload: RequestHandler = async (request, response, next) => {
     if (!hosted) return requireSameOrigin(request, response, next);
     response.vary("Origin").set("Cache-Control", "no-store");
-    if (request.get("Origin") !== expectedOrigin) {
+    const requestOrigin = request.get("Origin");
+    if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
       response.status(403).json({ code: "ORIGIN_NOT_ALLOWED" });
       return;
     }
-    response.set("Access-Control-Allow-Origin", expectedOrigin!);
+    response.set("Access-Control-Allow-Origin", requestOrigin);
     response.set("Access-Control-Expose-Headers", "Retry-After");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
@@ -562,10 +588,39 @@ export function createPrivateWebsiteAdapterApp(
     next();
   });
 
+  app.get("/api/event/winners", async (request, response) => {
+    response.set("Cache-Control", "no-store");
+    if (!config.adminBaseUrl) {
+      response.status(503).json({ code: "EVENT_WINNERS_UNAVAILABLE" });
+      return;
+    }
+    const suffix = request.query.workflow === "1" ? "?workflow=1" : "";
+    try {
+      const upstream = await fetchImpl(`${config.adminBaseUrl}/api/event/winners${suffix}`, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!upstream.ok) {
+        response.status(503).json({ code: "EVENT_WINNERS_UNAVAILABLE" });
+        return;
+      }
+      const payload = await upstream.json();
+      const profile = upstream.headers.get("x-rio-profile");
+      if (profile) response.set("X-RIO-Profile", profile);
+      response.status(200).json(payload);
+    } catch {
+      response.status(503).json({ code: "EVENT_WINNERS_UNAVAILABLE" });
+    }
+  });
+  app.all("/api/event/winners", (_request, response) => {
+    response.set("Cache-Control", "no-store").set("Allow", "GET").status(405).json({ code: "METHOD_NOT_ALLOWED" });
+  });
+
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
     const deadline = response.locals.demoDeadline as number;
-    const advertiseLargePhotos = hosted ? config.largePhotos : config.participantWorkflow;
-    response.json({ enabled: true, ...(advertiseLargePhotos ? { maxPhotoBytes: photoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+    const advertisePhotoLimit = hosted ? photoBytes > standardPhotoBytes : config.participantWorkflow;
+    response.json({ enabled: true, ...(advertisePhotoLimit ? { maxPhotoBytes: photoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
       ...(hosted?.official ? { official:true } : demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
@@ -764,7 +819,7 @@ export function createPrivateWebsiteAdapterApp(
     const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/check-person`, {
       method: "POST", headers: { "Content-Type": request.get("Content-Type")!,
         Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-      body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(12_000),
+      body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(25_000),
     }).catch(() => undefined);
     if (upstream?.status === 204) return response.sendStatus(204);
     const result = submissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
@@ -868,7 +923,7 @@ export function createPrivateWebsiteAdapterApp(
             "Idempotency-Key": idempotencyKey,
           },
           body: upstreamForm,
-          redirect: "error", signal: AbortSignal.timeout(25_000),
+          redirect: "error", signal: AbortSignal.timeout(50_000),
         });
       } catch {
         response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
@@ -943,7 +998,7 @@ function start() {
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private website adapter listening at http://${config.host}:${config.port}`);
   });
-  server.requestTimeout = 35_000;
+  server.requestTimeout = 65_000;
   server.on("error", () => {
     console.error("RIO private website adapter could not listen.");
     process.exitCode = 1;

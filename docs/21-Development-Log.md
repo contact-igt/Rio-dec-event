@@ -825,3 +825,19 @@ Raised the private registration upload maximum from 10 MiB to 50 MiB per photo. 
 ## 2026-12-19 — SSH tunnel integration for admin-server.ts on Railway
 
 Updated `backend/src/admin-server.ts` to reuse `resolveRdsSshTunnelConfig()` and `startRdsSshTunnel()` from `backend/src/rds-ssh-tunnel.ts` when `RIO_RDS_SSH_TUNNEL=true`, starting the tunnel before `db` and `judging` Prisma clients and cleaning up on `SIGINT`, `SIGTERM`, startup failure, server error, or fatal tunnel loss. Added lifecycle tests in `backend/test/admin-server-tunnel.test.mjs`.
+
+## 2026-12-19 — Narrow GET /api/event/winners proxy in private-website-adapter.ts
+
+Added a GET-only `/api/event/winners` proxy (preserving `workflow=1`) in `backend/src/private-website-adapter.ts` using `RIO_ADMIN_API_BASE_URL` with `parseInternalHttpOrigin`, a 5s timeout, `405` for non-GET methods, and sanitized `503` responses. Added unit tests in `backend/test/private-website-adapter.test.mjs`.
+
+## 2026-12-21 — Meta Pixel on public frontend
+
+Added Meta Pixel (`2209604346605021`) via `next/script` (`strategy="afterInteractive"`) and `<noscript>` fallback in `frontend/app/layout.tsx`, and updated `connect-src` in `frontend/next.config.ts` to allow `https://www.facebook.com` and `https://connect.facebook.net`.
+
+Verification: `cd frontend && npm run lint && npm run typecheck && npm run build` and `node --test frontend/test/*.mjs` (12 passed) succeeded. Nothing committed, pushed, or deployed.
+
+## 2026-12-21 — Configurable 20 MiB photo upload limit
+
+Replaced the 50 MiB photo limit with a validated configuration (`RIO_PHOTO_LIMIT_MB`: `"5"` default, `"20"` for 20 MiB, failing closed on any other value or `RIO_LARGE_PHOTO_GATEWAY_READY=true`) in `backend/src/photo-upload-limits.ts`, `backend/src/private-website-adapter.ts`, and `backend/src/private-registration-server.ts`. Adjusted upload timeouts in `frontend/app/registration.tsx` (`30_000` ms person check, `60_000` ms submission), `backend/src/private-website-adapter.ts` (`25_000` ms person check, `50_000` ms upload, `65_000` ms `server.requestTimeout`), `backend/src/private-registration-server.ts` (`55_000` ms `server.requestTimeout`), and `backend/src/private-photo-storage.ts` (`20_000` ms `PutObjectCommand`). Added tests for boundary sizes, two 20 MiB photos, mismatch, timeout, and 50 MiB rejection in `backend/test/private-website-adapter.test.mjs`.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` (58 passed, 0 failed, 3 skipped requiring `RIO_PRIVATE_TEST_PG_BIN`); `cd frontend && npm run lint && npm run typecheck && npm run build` and `node --test frontend/test/*.mjs` (12 passed). Nothing committed, pushed, or deployed.

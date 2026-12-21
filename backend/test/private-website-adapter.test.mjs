@@ -13,6 +13,7 @@ import pg from "pg";
 import sharp from "sharp";
 import express from "express";
 import { boundedPhotoUpload } from "../src/bounded-photo-upload.ts";
+import { largePhotoBytes, multipartPhotoLimit, resolvePhotoLimitBytes, standardPhotoBytes } from "../src/photo-upload-limits.ts";
 import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
 import { privatePhotoRoutes, requirePerson } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
@@ -1190,4 +1191,394 @@ test("official adapter requires the authenticated official photo profile and nev
   });
   assert.equal(oversized.status,413);
   assert.match((await oversized.json()).message,/5 MB/);
+});
+
+test("adapter proxies GET /api/event/winners?workflow=1 to admin backend and fails safely", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "rio-adapter-winners-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const token = randomBytes(32).toString("base64url");
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const config = resolvePrivateWebsiteAdapterConfiguration({
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    HOST: "0.0.0.0",
+    PORT: "8080",
+    RIO_PRIVATE_API_BASE_URL: "http://rio-registration.railway.internal:4001",
+    RIO_PRIVATE_API_ORIGIN: "http://127.0.0.1:4401",
+    RIO_ADMIN_API_BASE_URL: "http://admin-backend.railway.internal:8080",
+    RIO_PRIVATE_OPERATOR_TOKEN: token,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+    RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW: "true",
+    RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://rio-dec-event.vercel.app",
+    RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN: "https://website-adapter-production.up.railway.app",
+    RIO_REGISTRATION_PROXY_TOKEN: proxyToken,
+    RIO_WEBSITE_RETURNING_KEY: returningKey,
+  });
+  assert.equal(config.adminBaseUrl, "http://admin-backend.railway.internal:8080");
+  assert.throws(() => resolvePrivateWebsiteAdapterConfiguration({
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    RIO_PRIVATE_API_BASE_URL: "http://127.0.0.1:4001",
+    RIO_ADMIN_API_BASE_URL: "http://admin-backend.railway.internal:8080",
+    RIO_PRIVATE_OPERATOR_TOKEN: token,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+  }));
+
+  let mode = "ok";
+  const seenUrls = [];
+  const { app } = createPrivateWebsiteAdapterApp(config, async (input, init) => {
+    const url = String(input);
+    seenUrls.push(url);
+    if (mode === "error") return new Response(null, { status: 500 });
+    if (mode === "timeout") {
+      assert.ok(init?.signal instanceof AbortSignal);
+      throw new DOMException("Timed out", "TimeoutError");
+    }
+    return new Response(JSON.stringify({ officialSeason: true, reusable: true, demo: false, active: true, registrationOpen: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "X-RIO-Profile": "official" },
+    });
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+  const origin = `http://127.0.0.1:${port}`;
+
+  const ok = await fetch(`${origin}/api/event/winners?workflow=1&extra=ignored`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("x-rio-profile"), "official");
+  assert.equal((await ok.json()).registrationOpen, true);
+  assert.deepEqual(seenUrls, ["http://admin-backend.railway.internal:8080/api/event/winners?workflow=1"]);
+
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const badMethod = await fetch(`${origin}/api/event/winners?workflow=1`, { method });
+    assert.equal(badMethod.status, 405);
+    assert.equal(badMethod.headers.get("allow"), "GET");
+  }
+
+  assert.equal((await fetch(`${origin}/api/admin/dashboard`)).status, 404);
+
+  mode = "error";
+  const failed = await fetch(`${origin}/api/event/winners?workflow=1`);
+  assert.equal(failed.status, 503);
+  const failedText = await failed.text();
+  assert.equal(failedText.includes("railway.internal"), false);
+  assert.equal(JSON.parse(failedText).code, "EVENT_WINNERS_UNAVAILABLE");
+
+  mode = "timeout";
+  const timedOut = await fetch(`${origin}/api/event/winners?workflow=1`);
+  assert.equal(timedOut.status, 503);
+  assert.equal((await timedOut.json()).code, "EVENT_WINNERS_UNAVAILABLE");
+});
+
+test("official hosted adapter allows both exact official origins and enforces strict CORS preflight", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "rio-adapter-official-origins-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const operatorToken = randomBytes(32).toString("base64url");
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const baseEnv = {
+    NODE_ENV: "production",
+    ENABLE_PRIVATE_WEBSITE_ADAPTER: "true",
+    HOST: "0.0.0.0",
+    PORT: "8080",
+    RIO_RDS_STAGE: "official",
+    RIO_RDS_REGION: "ap-southeast-2",
+    RIO_RDS_DATABASE: "rio_kolam",
+    RIO_RDS_HOST: "rio-kolam-db.synthetic.ap-southeast-2.rds.amazonaws.com",
+    RIO_CLIENT_WORKFLOW: "true",
+    RIO_PRIVATE_API_BASE_URL: "http://rio-registration.railway.internal:4001",
+    RIO_PRIVATE_API_ORIGIN: "http://127.0.0.1:4401",
+    RIO_PRIVATE_OPERATOR_TOKEN: operatorToken,
+    RIO_PRIVATE_WEBSITE_STATIC_DIR: dir,
+    RIO_PRIVATE_WEBSITE_PARTICIPANT_WORKFLOW: "true",
+    RIO_PRIVATE_WEBSITE_INDIAN_MOBILES: "true",
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://event.riochildrenshospital.com",
+    RIO_PRIVATE_WEBSITE_GATEWAY_ORIGIN: "https://website-adapter-production.up.railway.app",
+    RIO_REGISTRATION_PROXY_TOKEN: proxyToken,
+    RIO_WEBSITE_RETURNING_KEY: returningKey,
+  };
+  const config = resolvePrivateWebsiteAdapterConfiguration(baseEnv);
+  assert.deepEqual(config.allowedOrigins, [
+    "https://event.riochildrenshospital.com",
+    "https://rio-dec-event.vercel.app",
+  ]);
+  const nonOfficialConfig = resolvePrivateWebsiteAdapterConfiguration({
+    ...baseEnv,
+    RIO_RDS_STAGE: undefined,
+    RIO_RDS_REGION: undefined,
+    RIO_RDS_DATABASE: undefined,
+    RIO_RDS_HOST: undefined,
+    RIO_CLIENT_WORKFLOW: undefined,
+    RIO_PRIVATE_WEBSITE_HTTPS_ORIGIN: "https://rio-dec-event.vercel.app",
+  });
+  assert.deepEqual(nonOfficialConfig.allowedOrigins, ["https://rio-dec-event.vercel.app"]);
+
+  const { app } = createPrivateWebsiteAdapterApp(config, async (input) => {
+    const url = String(input);
+    if (url.endsWith("/api/official-profile")) {
+      return new Response(JSON.stringify({ official: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.endsWith("/api/private-photo-submissions/member-status")) {
+      return new Response(JSON.stringify({ week: 1, registered: false, remaining: 1 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+  const origin = `http://127.0.0.1:${port}`;
+  const auth = { Authorization: `Bearer ${proxyToken}`, "Content-Type": "application/json" };
+  const body = JSON.stringify({ whatsapp: "+919876543210" });
+
+  for (const allowedOrigin of ["https://rio-dec-event.vercel.app", "https://event.riochildrenshospital.com"]) {
+    const ok = await fetch(`${origin}/api/private-test/member-status`, {
+      method: "POST",
+      headers: { ...auth, Origin: allowedOrigin },
+      body,
+    });
+    assert.equal(ok.status, 200);
+
+    const preflight = await fetch(`${origin}/api/private-test/submissions`, {
+      method: "OPTIONS",
+      headers: { Origin: allowedOrigin },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), allowedOrigin);
+    assert.match(preflight.headers.get("vary") ?? "", /Origin/i);
+  }
+
+  for (const rejectedOrigin of [
+    "https://evil.example",
+    "https://event.riochildrenshospital.com.evil.com",
+    "https://preview-rio-dec-event.vercel.app",
+    "*",
+  ]) {
+    const deniedPost = await fetch(`${origin}/api/private-test/member-status`, {
+      method: "POST",
+      headers: { ...auth, Origin: rejectedOrigin },
+      body,
+    });
+    assert.equal(deniedPost.status, 403);
+    assert.equal((await deniedPost.json()).code, "ORIGIN_NOT_ALLOWED");
+
+    const deniedPreflight = await fetch(`${origin}/api/private-test/submissions`, {
+      method: "OPTIONS",
+      headers: { Origin: rejectedOrigin },
+    });
+    assert.equal(deniedPreflight.status, 403);
+    assert.equal(deniedPreflight.headers.get("access-control-allow-origin"), null);
+  }
+
+  const missingOriginPost = await fetch(`${origin}/api/private-test/member-status`, {
+    method: "POST",
+    headers: auth,
+    body,
+  });
+  assert.equal(missingOriginPost.status, 403);
+  assert.equal((await missingOriginPost.json()).code, "ORIGIN_NOT_ALLOWED");
+
+  const missingOriginPreflight = await fetch(`${origin}/api/private-test/submissions`, { method: "OPTIONS" });
+  assert.equal(missingOriginPreflight.status, 403);
+
+  const crossSitePost = await fetch(`${origin}/api/private-test/member-status`, {
+    method: "POST",
+    headers: { ...auth, Origin: "https://rio-dec-event.vercel.app", "Sec-Fetch-Site": "cross-site" },
+    body,
+  });
+  assert.equal(crossSitePost.status, 403);
+
+  const unauthPost = await fetch(`${origin}/api/private-test/member-status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://rio-dec-event.vercel.app" },
+    body,
+  });
+  assert.equal(unauthPost.status, 401);
+});
+
+test("resolvePhotoLimitBytes defaults to 5 MiB, supports 20 MiB, and blocks 50 MiB legacy flag", () => {
+  assert.equal(resolvePhotoLimitBytes({}), standardPhotoBytes);
+  assert.equal(resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: "" }), standardPhotoBytes);
+  assert.equal(resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: "5" }), standardPhotoBytes);
+  assert.equal(resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: "20" }), largePhotoBytes);
+  assert.equal(largePhotoBytes, 20 * 1024 * 1024);
+  assert.equal(multipartPhotoLimit(largePhotoBytes), 41 * 1024 * 1024);
+  for (const invalid of ["50", "10", "0", "-5", "abc"]) {
+    assert.throws(() => resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: invalid }), /Invalid photo limit configuration/);
+  }
+  assert.throws(
+    () => resolvePhotoLimitBytes({ RIO_LARGE_PHOTO_GATEWAY_READY: "true" }),
+    /Invalid photo limit configuration/,
+  );
+  assert.throws(
+    () => resolvePhotoLimitBytes({ RIO_LARGE_PHOTO_GATEWAY_READY: "true", RIO_PHOTO_LIMIT_MB: "20" }),
+    /Invalid photo limit configuration/,
+  );
+});
+
+test("20 MiB adapter advertises limit, accepts two 20 MiB photos, rejects 20 MiB + 1, and handles mismatch or timeout", async (t) => {
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const competitionId = randomUUID();
+  const roundId = randomUUID();
+  const testPublicId = `RIO-${randomUUID()}`;
+  let upstreamMode = "ok";
+
+  const { app } = createPrivateWebsiteAdapterApp({
+    host: "127.0.0.1",
+    port: 4300,
+    adapterOrigin: "https://event.riochildrenshospital.com",
+    allowedOrigins: ["https://event.riochildrenshospital.com"],
+    upstreamBaseUrl: "http://127.0.0.1:4001",
+    upstreamOrigin: "http://127.0.0.1:4401",
+    operatorToken: token,
+    staticDir: tmpdir(),
+    participantWorkflow: true,
+    indianMobiles: true,
+    clientWorkflow: true,
+    maxPhotoBytes: largePhotoBytes,
+    hosted: {
+      gatewayOrigin: "https://website-adapter-production.up.railway.app",
+      token: proxyToken,
+      returningKey,
+      recovery: true,
+      official: true,
+    },
+  }, async (url, options) => {
+    if (url === "http://127.0.0.1:4001/api/official-profile") {
+      return Response.json({ official: true });
+    }
+    if (url === "http://127.0.0.1:4001/api/registrations") {
+      return Response.json({ publicId: testPublicId }, { status: 201 });
+    }
+    if (url === "http://127.0.0.1:4001/api/returning-codes/verify") {
+      return new Response(null, { status: 204 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions/member-status") {
+      return Response.json({ publicId: testPublicId, submitted: false }, { status: 200 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions/check-person") {
+      assert.equal(options.body.byteLength, largePhotoBytes);
+      return new Response(null, { status: 204 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions/grants") {
+      return Response.json({ uploadGrant: "grant-token", publicId: testPublicId }, { status: 200 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions") {
+      if (upstreamMode === "mismatch") {
+        return Response.json({ code: "PHOTO_TOO_LARGE" }, { status: 413 });
+      }
+      if (upstreamMode === "timeout") {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }
+      return Response.json({ publicId: testPublicId, stored: true }, { status: 201 });
+    }
+    throw new Error(`Unexpected upstream call: ${url}`);
+  });
+
+  const { origin } = await listen(t, app);
+  const statusResponse = await fetch(`${origin}/api/private-test/status`, {
+    headers: { Authorization: `Bearer ${proxyToken}` },
+  });
+  assert.equal(statusResponse.status, 200);
+  const status = await statusResponse.json();
+  assert.equal(status.maxPhotoBytes, largePhotoBytes);
+
+  const exact20MiB = Buffer.alloc(largePhotoBytes, 0xab);
+  const checkExact = await fetch(`${origin}/api/private-test/submissions?check=person`, {
+    method: "POST",
+    headers: {
+      Origin: "https://event.riochildrenshospital.com",
+      "X-RIO-Demo-Ticket": status.uploadTicket,
+      "Content-Type": "image/jpeg",
+    },
+    body: exact20MiB,
+  });
+  assert.equal(checkExact.status, 204);
+
+  const checkOversized = await fetch(`${origin}/api/private-test/submissions?check=person`, {
+    method: "POST",
+    headers: {
+      Origin: "https://event.riochildrenshospital.com",
+      "X-RIO-Demo-Ticket": status.uploadTicket,
+      "Content-Type": "image/jpeg",
+    },
+    body: Buffer.alloc(largePhotoBytes + 1),
+  });
+  assert.equal(checkOversized.status, 413);
+  assert.match((await checkOversized.json()).message, /20 MB/);
+
+  const registered = await fetch(`${origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${proxyToken}`,
+      Origin: "https://event.riochildrenshospital.com",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ...fixture, whatsapp: "+916000000160", competitionId, roundId }),
+  });
+  assert.equal(registered.status, 201);
+  const member = await registered.json();
+
+  const twoPhotoForm = new FormData();
+  twoPhotoForm.set("publicId", testPublicId);
+  twoPhotoForm.set("kolam", new Blob([exact20MiB], { type: "image/jpeg" }), "kolam.jpg");
+  twoPhotoForm.set("verification", new Blob([exact20MiB], { type: "image/png" }), "verification.png");
+
+  const uploadHeaders = {
+    Origin: "https://event.riochildrenshospital.com",
+    "X-RIO-Demo-Ticket": status.uploadTicket,
+    "X-RIO-Participant-Code": member.returningCode,
+    "X-RIO-Participant-Mobile": "+916000000160",
+    "X-RIO-Competition": competitionId,
+    "X-RIO-Round": roundId,
+  };
+
+  const twoPhotoOk = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: twoPhotoForm,
+  });
+  assert.equal(twoPhotoOk.status, 201);
+  assert.equal((await twoPhotoOk.json()).publicId, testPublicId);
+
+  upstreamMode = "mismatch";
+  const mismatchForm = new FormData();
+  mismatchForm.set("publicId", testPublicId);
+  mismatchForm.set("kolam", new Blob([Buffer.alloc(6 * 1024 * 1024)], { type: "image/jpeg" }), "kolam.jpg");
+  mismatchForm.set("verification", new Blob([Buffer.alloc(1024)], { type: "image/png" }), "verification.png");
+  const mismatchResponse = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: mismatchForm,
+  });
+  assert.equal(mismatchResponse.status, 413);
+  assert.equal((await mismatchResponse.json()).code, "PHOTO_TOO_LARGE");
+
+  upstreamMode = "timeout";
+  const timeoutResponse = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: mismatchForm,
+  });
+  assert.equal(timeoutResponse.status, 503);
+  assert.equal((await timeoutResponse.json()).code, "UPLOAD_UNAVAILABLE");
+
+  const oversizedMultipart = new FormData();
+  oversizedMultipart.set("publicId", testPublicId);
+  oversizedMultipart.set("kolam", new Blob([Buffer.alloc(largePhotoBytes + 1)], { type: "image/jpeg" }), "kolam.jpg");
+  oversizedMultipart.set("verification", new Blob([Buffer.alloc(1024)], { type: "image/png" }), "verification.png");
+  const multipartTooLarge = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: oversizedMultipart,
+  });
+  assert.equal(multipartTooLarge.status, 413);
 });

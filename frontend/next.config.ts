@@ -8,7 +8,7 @@ const config: NextConfig = {
       async headers() {
         return [{ source: "/", headers: [{
           key: "Content-Security-Policy",
-          value: "connect-src https://*.clarity.ms; frame-src 'none'; object-src 'none'; form-action 'none'; worker-src 'none'",
+          value: "connect-src https://*.clarity.ms https://www.facebook.com https://connect.facebook.net; frame-src 'none'; object-src 'none'; form-action 'none'; worker-src 'none'",
         }] }];
       },
     }
