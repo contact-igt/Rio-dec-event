@@ -13,6 +13,7 @@ import pg from "pg";
 import sharp from "sharp";
 import express from "express";
 import { boundedPhotoUpload } from "../src/bounded-photo-upload.ts";
+import { largePhotoBytes, multipartPhotoLimit, resolvePhotoLimitBytes, standardPhotoBytes } from "../src/photo-upload-limits.ts";
 import { PrismaClient, Prisma } from "../src/generated/prisma/client.ts";
 import { privatePhotoRoutes, requirePerson } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
@@ -1400,4 +1401,184 @@ test("official hosted adapter allows both exact official origins and enforces st
     body,
   });
   assert.equal(unauthPost.status, 401);
+});
+
+test("resolvePhotoLimitBytes defaults to 5 MiB, supports 20 MiB, and blocks 50 MiB legacy flag", () => {
+  assert.equal(resolvePhotoLimitBytes({}), standardPhotoBytes);
+  assert.equal(resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: "" }), standardPhotoBytes);
+  assert.equal(resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: "5" }), standardPhotoBytes);
+  assert.equal(resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: "20" }), largePhotoBytes);
+  assert.equal(largePhotoBytes, 20 * 1024 * 1024);
+  assert.equal(multipartPhotoLimit(largePhotoBytes), 41 * 1024 * 1024);
+  for (const invalid of ["50", "10", "0", "-5", "abc"]) {
+    assert.throws(() => resolvePhotoLimitBytes({ RIO_PHOTO_LIMIT_MB: invalid }), /Invalid photo limit configuration/);
+  }
+  assert.throws(
+    () => resolvePhotoLimitBytes({ RIO_LARGE_PHOTO_GATEWAY_READY: "true" }),
+    /Invalid photo limit configuration/,
+  );
+  assert.throws(
+    () => resolvePhotoLimitBytes({ RIO_LARGE_PHOTO_GATEWAY_READY: "true", RIO_PHOTO_LIMIT_MB: "20" }),
+    /Invalid photo limit configuration/,
+  );
+});
+
+test("20 MiB adapter advertises limit, accepts two 20 MiB photos, rejects 20 MiB + 1, and handles mismatch or timeout", async (t) => {
+  const proxyToken = randomBytes(32).toString("hex");
+  const returningKey = randomBytes(32).toString("base64url");
+  const competitionId = randomUUID();
+  const roundId = randomUUID();
+  const testPublicId = `RIO-${randomUUID()}`;
+  let upstreamMode = "ok";
+
+  const { app } = createPrivateWebsiteAdapterApp({
+    host: "127.0.0.1",
+    port: 4300,
+    adapterOrigin: "https://event.riochildrenshospital.com",
+    allowedOrigins: ["https://event.riochildrenshospital.com"],
+    upstreamBaseUrl: "http://127.0.0.1:4001",
+    upstreamOrigin: "http://127.0.0.1:4401",
+    operatorToken: token,
+    staticDir: tmpdir(),
+    participantWorkflow: true,
+    indianMobiles: true,
+    clientWorkflow: true,
+    maxPhotoBytes: largePhotoBytes,
+    hosted: {
+      gatewayOrigin: "https://website-adapter-production.up.railway.app",
+      token: proxyToken,
+      returningKey,
+      recovery: true,
+      official: true,
+    },
+  }, async (url, options) => {
+    if (url === "http://127.0.0.1:4001/api/official-profile") {
+      return Response.json({ official: true });
+    }
+    if (url === "http://127.0.0.1:4001/api/registrations") {
+      return Response.json({ publicId: testPublicId }, { status: 201 });
+    }
+    if (url === "http://127.0.0.1:4001/api/returning-codes/verify") {
+      return new Response(null, { status: 204 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions/member-status") {
+      return Response.json({ publicId: testPublicId, submitted: false }, { status: 200 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions/check-person") {
+      assert.equal(options.body.byteLength, largePhotoBytes);
+      return new Response(null, { status: 204 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions/grants") {
+      return Response.json({ uploadGrant: "grant-token", publicId: testPublicId }, { status: 200 });
+    }
+    if (url === "http://127.0.0.1:4001/api/private-photo-submissions") {
+      if (upstreamMode === "mismatch") {
+        return Response.json({ code: "PHOTO_TOO_LARGE" }, { status: 413 });
+      }
+      if (upstreamMode === "timeout") {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }
+      return Response.json({ publicId: testPublicId, stored: true }, { status: 201 });
+    }
+    throw new Error(`Unexpected upstream call: ${url}`);
+  });
+
+  const { origin } = await listen(t, app);
+  const statusResponse = await fetch(`${origin}/api/private-test/status`, {
+    headers: { Authorization: `Bearer ${proxyToken}` },
+  });
+  assert.equal(statusResponse.status, 200);
+  const status = await statusResponse.json();
+  assert.equal(status.maxPhotoBytes, largePhotoBytes);
+
+  const exact20MiB = Buffer.alloc(largePhotoBytes, 0xab);
+  const checkExact = await fetch(`${origin}/api/private-test/submissions?check=person`, {
+    method: "POST",
+    headers: {
+      Origin: "https://event.riochildrenshospital.com",
+      "X-RIO-Demo-Ticket": status.uploadTicket,
+      "Content-Type": "image/jpeg",
+    },
+    body: exact20MiB,
+  });
+  assert.equal(checkExact.status, 204);
+
+  const checkOversized = await fetch(`${origin}/api/private-test/submissions?check=person`, {
+    method: "POST",
+    headers: {
+      Origin: "https://event.riochildrenshospital.com",
+      "X-RIO-Demo-Ticket": status.uploadTicket,
+      "Content-Type": "image/jpeg",
+    },
+    body: Buffer.alloc(largePhotoBytes + 1),
+  });
+  assert.equal(checkOversized.status, 413);
+  assert.match((await checkOversized.json()).message, /20 MB/);
+
+  const registered = await fetch(`${origin}/api/private-test/registrations`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${proxyToken}`,
+      Origin: "https://event.riochildrenshospital.com",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ...fixture, whatsapp: "+916000000160", competitionId, roundId }),
+  });
+  assert.equal(registered.status, 201);
+  const member = await registered.json();
+
+  const twoPhotoForm = new FormData();
+  twoPhotoForm.set("publicId", testPublicId);
+  twoPhotoForm.set("kolam", new Blob([exact20MiB], { type: "image/jpeg" }), "kolam.jpg");
+  twoPhotoForm.set("verification", new Blob([exact20MiB], { type: "image/png" }), "verification.png");
+
+  const uploadHeaders = {
+    Origin: "https://event.riochildrenshospital.com",
+    "X-RIO-Demo-Ticket": status.uploadTicket,
+    "X-RIO-Participant-Code": member.returningCode,
+    "X-RIO-Participant-Mobile": "+916000000160",
+    "X-RIO-Competition": competitionId,
+    "X-RIO-Round": roundId,
+  };
+
+  const twoPhotoOk = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: twoPhotoForm,
+  });
+  assert.equal(twoPhotoOk.status, 201);
+  assert.equal((await twoPhotoOk.json()).publicId, testPublicId);
+
+  upstreamMode = "mismatch";
+  const mismatchForm = new FormData();
+  mismatchForm.set("publicId", testPublicId);
+  mismatchForm.set("kolam", new Blob([Buffer.alloc(6 * 1024 * 1024)], { type: "image/jpeg" }), "kolam.jpg");
+  mismatchForm.set("verification", new Blob([Buffer.alloc(1024)], { type: "image/png" }), "verification.png");
+  const mismatchResponse = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: mismatchForm,
+  });
+  assert.equal(mismatchResponse.status, 413);
+  assert.equal((await mismatchResponse.json()).code, "PHOTO_TOO_LARGE");
+
+  upstreamMode = "timeout";
+  const timeoutResponse = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: mismatchForm,
+  });
+  assert.equal(timeoutResponse.status, 503);
+  assert.equal((await timeoutResponse.json()).code, "UPLOAD_UNAVAILABLE");
+
+  const oversizedMultipart = new FormData();
+  oversizedMultipart.set("publicId", testPublicId);
+  oversizedMultipart.set("kolam", new Blob([Buffer.alloc(largePhotoBytes + 1)], { type: "image/jpeg" }), "kolam.jpg");
+  oversizedMultipart.set("verification", new Blob([Buffer.alloc(1024)], { type: "image/png" }), "verification.png");
+  const multipartTooLarge = await fetch(`${origin}/api/private-test/submissions`, {
+    method: "POST",
+    headers: { ...uploadHeaders, "Idempotency-Key": randomUUID() },
+    body: oversizedMultipart,
+  });
+  assert.equal(multipartTooLarge.status, 413);
 });

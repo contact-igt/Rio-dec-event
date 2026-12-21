@@ -18,7 +18,7 @@ const officialSiteOrigins = [
   "https://event.riochildrenshospital.com",
   "https://rio-dec-event.vercel.app",
 ];
-import { maximumPhotoBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
+import { resolvePhotoLimitBytes, standardPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
 
 const uuidV4Pattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registrationAllowedFields = new Set([
@@ -44,7 +44,7 @@ export type PrivateWebsiteAdapterConfig = {
   participantWorkflow?: boolean;
   indianMobiles?: boolean;
   clientWorkflow?: boolean;
-  largePhotos?: boolean;
+  maxPhotoBytes?: number;
   hosted?: { gatewayOrigin: string; token: string; returningKey: string; demoDeadline?: number; recovery?: boolean; official?: boolean };
 };
 
@@ -201,7 +201,7 @@ export function resolvePrivateWebsiteAdapterConfiguration(
     participantWorkflow: workflow,
     indianMobiles,
     clientWorkflow,
-    largePhotos: environment.RIO_LARGE_PHOTO_GATEWAY_READY === "true",
+    maxPhotoBytes: resolvePhotoLimitBytes(environment, standardPhotoBytes),
     hosted,
   };
 }
@@ -424,7 +424,7 @@ export function createPrivateWebsiteAdapterApp(
   let expectedOrigin = config.adapterOrigin;
   const allowedOrigins = new Set(config.allowedOrigins ?? (expectedOrigin ? [expectedOrigin] : []));
   const hosted = config.hosted;
-  const photoBytes = hosted && !config.largePhotos ? standardPhotoBytes : maximumPhotoBytes;
+  const photoBytes = config.maxPhotoBytes ?? standardPhotoBytes;
   const cap = photoBytes / (1024 * 1024);
   const submissionError = (status: number, code: unknown) => mapSubmissionError(status, code, cap);
   function equalSecret(actual: string, expected: string) {
@@ -619,8 +619,8 @@ export function createPrivateWebsiteAdapterApp(
 
   app.get("/api/private-test/status", requireSameOrigin, (_request, response) => {
     const deadline = response.locals.demoDeadline as number;
-    const advertiseLargePhotos = hosted ? config.largePhotos : config.participantWorkflow;
-    response.json({ enabled: true, ...(advertiseLargePhotos ? { maxPhotoBytes: photoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
+    const advertisePhotoLimit = hosted ? photoBytes > standardPhotoBytes : config.participantWorkflow;
+    response.json({ enabled: true, ...(advertisePhotoLimit ? { maxPhotoBytes: photoBytes } : {}), ...(config.clientWorkflow ? { clientWorkflow: true } : {}), ...(config.participantWorkflow ? { participantWorkflow: true } : {}),
       ...(config.indianMobiles ? { indianMobiles: true } : {}),
       ...(hosted ? { uploadOrigin: hosted.gatewayOrigin, uploadTicket: uploadTicket(Math.min(Date.now() + 300_000, deadline)) } : {}),
       ...(hosted?.official ? { official:true } : demoDeadline !== undefined ? { demoDeadline:deadline } : {}), ...(hosted?.recovery ? { recoveryEnabled: true } : {}) });
@@ -819,7 +819,7 @@ export function createPrivateWebsiteAdapterApp(
     const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions/check-person`, {
       method: "POST", headers: { "Content-Type": request.get("Content-Type")!,
         Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
-      body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(12_000),
+      body: new Uint8Array(request.body), redirect: "error", signal: AbortSignal.timeout(25_000),
     }).catch(() => undefined);
     if (upstream?.status === 204) return response.sendStatus(204);
     const result = submissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
@@ -923,7 +923,7 @@ export function createPrivateWebsiteAdapterApp(
             "Idempotency-Key": idempotencyKey,
           },
           body: upstreamForm,
-          redirect: "error", signal: AbortSignal.timeout(25_000),
+          redirect: "error", signal: AbortSignal.timeout(50_000),
         });
       } catch {
         response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
@@ -998,7 +998,7 @@ function start() {
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private website adapter listening at http://${config.host}:${config.port}`);
   });
-  server.requestTimeout = 35_000;
+  server.requestTimeout = 65_000;
   server.on("error", () => {
     console.error("RIO private website adapter could not listen.");
     process.exitCode = 1;

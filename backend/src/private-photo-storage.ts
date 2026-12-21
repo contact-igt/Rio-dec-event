@@ -52,6 +52,7 @@ export function createPrivatePhotoStorage(
   const target = { Bucket: storage.bucket, ExpectedBucketOwner: expectedBucketOwner };
   let versionCheck: Promise<void> | undefined;
   const options = () => ({ abortSignal: AbortSignal.timeout(4000) });
+  const putOptions = () => ({ abortSignal: AbortSignal.timeout(20_000) });
 
   async function requireUnversionedBucket() {
     versionCheck ??= client.send(new GetBucketVersioningCommand(target), options()).then((response) => {
@@ -82,7 +83,7 @@ export function createPrivatePhotoStorage(
           ServerSideEncryption: "AES256",
           Metadata: { sha256: photo.sha256 },
           IfNoneMatch: "*",
-        }), options());
+        }), putOptions());
       } catch (error) {
         if (!(error instanceof Error) || error.name !== "PreconditionFailed") throw error;
         const existing = await client.send(new HeadObjectCommand(object), options());

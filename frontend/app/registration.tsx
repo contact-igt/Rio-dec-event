@@ -11,7 +11,7 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 import { retryPhotoRequest } from "./photo-upload-retry";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
-const revisedPhotoLimit = 50 * 1024 * 1024;
+const revisedPhotoLimit = 20 * 1024 * 1024;
 const participantIdPattern = /^RIO(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,18}|-[0-9a-f-]{36})$/;
 type EntryContext = { competitionId: string; roundId: string };
 const entryIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -259,7 +259,7 @@ async function checkSelectedPhotos(main: File | undefined, person: File, signal:
     const target = await uploadTarget();
     const response = await fetch(target.url + "?check=person", {
       method: "POST", headers: { ...target.headers, "Content-Type": person.type }, credentials: target.credentials,
-      redirect: "error", body: person, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      redirect: "error", body: person, signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     });
     return { response, payload: await readJsonSafely(response) };
   }, { signal, crossOrigin: hostedPhotoGateway });
@@ -383,7 +383,10 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       .then((payload: unknown) => {
         if (payload && typeof payload === "object" && (payload as { enabled?: unknown }).enabled === true) {
           setPrivateTestActive(true);
-          if ((payload as { maxPhotoBytes?: unknown }).maxPhotoBytes === revisedPhotoLimit) setMaximumPhotoBytes(revisedPhotoLimit);
+          const advertisedLimit = (payload as { maxPhotoBytes?: unknown }).maxPhotoBytes;
+          if (advertisedLimit === previousPhotoLimit || advertisedLimit === revisedPhotoLimit) {
+            setMaximumPhotoBytes(advertisedLimit);
+          }
           setWorkflow((payload as { participantWorkflow?: unknown }).participantWorkflow === true);
           setIndianMobiles((payload as { indianMobiles?: unknown }).indianMobiles === true);
           setRecoveryEnabled((payload as { recoveryEnabled?: unknown }).recoveryEnabled === true);
@@ -654,7 +657,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               } : {}),
             },
             body,
-            signal: AbortSignal.timeout(30_000),
+            signal: AbortSignal.timeout(60_000),
           });
           return { response, payload: await readJsonSafely(response) };
         }
