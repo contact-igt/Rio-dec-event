@@ -79,7 +79,7 @@ async function proxy(request: NextRequest, context: Context) {
     }
     const init: RequestInit & { duplex?: "half" } = {
       method: request.method, headers: forward, cache: "no-store", redirect: "manual",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(10_000),
     };
     if (request.method === "POST" && request.body) { init.body = request.body; init.duplex = "half"; }
     const signedImage = path[0] === "submissions" && path.length === 4 ||
@@ -87,7 +87,8 @@ async function proxy(request: NextRequest, context: Context) {
     const selection = request.nextUrl.searchParams.get("viewCompetition");
     const participantExport = path[0] === "participants" && path[1] === "export.csv";
     if ((signedImage || participantExport || path[0] === "workflow" && path[2] === "certificate") && selection) forward.set("x-rio-view-competition",selection);
-    const query = signedImage ? (request.nextUrl.searchParams.get("variant") === "preview" ? "?variant=preview" : "")
+    const variant = request.nextUrl.searchParams.get("variant");
+    const query = signedImage ? (variant === "preview" || variant === "view" ? `?variant=${variant}` : "")
       : participantExport || path[0] !== "competitions" && path.length === 4 ? "" : request.nextUrl.search;
     const response = await fetch(`${upstream.base}/${path.map(encodeURIComponent).join("/")}${query}`, init);
     const outgoing = new Headers(headers);
