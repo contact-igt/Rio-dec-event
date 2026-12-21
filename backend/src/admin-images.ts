@@ -3,11 +3,13 @@ import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { awsCredentials } from "./backend-config.js";
 import sharp from "sharp";
+import { largePhotoBytes, maximumPhotoPixels } from "./photo-upload-limits.js";
 import { privatePhotoPrefix, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 
 export type AdminImage = { kind: "MAIN" | "VERIFICATION"; objectKey: string; contentType: string };
+export type AdminImageVariant = "preview" | "view";
 export type AdminImageSigner = ((image: AdminImage, roundId: string, submissionId: string) => Promise<string>) & {
-  preview?: (image: AdminImage, roundId: string, submissionId: string) => Promise<Buffer | undefined>;
+  preview?: (image: AdminImage, roundId: string, submissionId: string, variant?: AdminImageVariant) => Promise<Buffer | undefined>;
 };
 export const adminImageLifetimeSeconds = 60;
 
@@ -30,7 +32,15 @@ export function adminImageKey({ kind, objectKey, contentType }: AdminImage, roun
   return objectKey;
 }
 
-export function createImagePreview(load: (key: string) => Promise<Uint8Array>) {
+export function createImagePreview(
+  load: (key: string) => Promise<Uint8Array>,
+  {
+    maxSize = 512,
+    quality = 76,
+    maxOutputBytes = 128 * 1024,
+    maxCacheEntries = 64,
+  }: { maxSize?: number; quality?: number; maxOutputBytes?: number; maxCacheEntries?: number } = {},
+) {
   const cache = new Map<string, Buffer>();
   const pending = new Map<string, Promise<Buffer | undefined>>();
   let tail: Promise<unknown> = Promise.resolve();
@@ -46,14 +56,14 @@ export function createImagePreview(load: (key: string) => Promise<Uint8Array>) {
     if (pending.size >= 8) return;
     const requestedAt = Date.now();
     const work = tail.then(async () => {
-      if (Date.now() - requestedAt > 3000) return;
+      if (Date.now() - requestedAt > 8000) return;
       try {
         const body = await load(key);
-        const preview = await sharp(body, { limitInputPixels: 16_000_000 }).rotate()
-          .resize(512, 512, { fit: "inside", withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
-        if (preview.length <= 128 * 1024) {
+        const preview = await sharp(body, { failOn: "error", limitInputPixels: maximumPhotoPixels }).rotate()
+          .resize(maxSize, maxSize, { fit: "inside", withoutEnlargement: true }).webp({ quality }).toBuffer();
+        if (preview.length <= maxOutputBytes) {
           cache.set(key, preview);
-          if (cache.size > 64) cache.delete(cache.keys().next().value!);
+          if (cache.size > maxCacheEntries) cache.delete(cache.keys().next().value!);
         }
         return preview;
       } catch {
@@ -82,16 +92,26 @@ export function createAdminImageSigner(owner: string, client?: S3Client, readRol
     Bucket: target.bucket, Key: adminImageKey(image, roundId, submissionId,target.prefix),
     ExpectedBucketOwner: owner, ResponseCacheControl: "private, no-store",
   }), { expiresIn: adminImageLifetimeSeconds, hoistableHeaders: new Set(["x-amz-expected-bucket-owner"]) });
-  const preview = createImagePreview(async (key) => {
+  const loadObject = async (key: string) => {
     const result = await storage.send(new GetObjectCommand({
       Bucket: target.bucket, Key: key, ExpectedBucketOwner: owner,
-    }), { abortSignal: AbortSignal.timeout(2500) });
-    if (!result.Body || !result.ContentLength || result.ContentLength > 10 * 1024 * 1024) {
+    }), { abortSignal: AbortSignal.timeout(8000) });
+    if (!result.Body || !result.ContentLength || result.ContentLength > largePhotoBytes) {
       if (result.Body && "destroy" in result.Body) result.Body.destroy();
       throw new Error("Unsupported preview input");
     }
     return result.Body.transformToByteArray();
+  };
+  const preview = createImagePreview(loadObject);
+  const view = createImagePreview(loadObject, {
+    maxSize: 2048,
+    quality: 82,
+    maxOutputBytes: 768 * 1024,
+    maxCacheEntries: 32,
   });
-  signer.preview = (image, roundId, submissionId) => preview(adminImageKey(image, roundId, submissionId, target.prefix));
+  signer.preview = (image, roundId, submissionId, variant = "preview") => {
+    const key = adminImageKey(image, roundId, submissionId, target.prefix);
+    return variant === "view" ? view(key) : preview(key);
+  };
   return signer;
 }

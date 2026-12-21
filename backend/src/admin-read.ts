@@ -292,9 +292,11 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       select: { objectKey: true, kind: true, contentType: true, submission: { select: { id: true, roundId: true } } },
     });
     if (!image) return missing(response);
-    if (request.query.variant === "preview") {
-      const preview = await signImage.preview?.(image, image.submission.roundId, image.submission.id);
-      if (preview) return response.set("Cache-Control", "private, no-store").type("webp").send(preview);
+    const variant = request.query.variant;
+    if (variant === "preview" || variant === "view") {
+      const derived = await signImage.preview?.(image, image.submission.roundId, image.submission.id, variant);
+      if (!derived) return response.status(503).json({ code: "IMAGE_PREVIEW_UNAVAILABLE" });
+      return response.set("Cache-Control", "private, no-store").type("webp").send(derived);
     }
     return response.redirect(302, await signImage(image, image.submission.roundId, image.submission.id));
   });

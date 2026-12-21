@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { S3Client } from "@aws-sdk/client-s3";
+import express from "express";
 import sharp from "sharp";
-import { createAdminAccount, readAdminAccount } from "../src/admin-auth.ts";
+import { adminAuth, createAdminAccount, readAdminAccount } from "../src/admin-auth.ts";
 import { adminLiveImageRole, createAdminImageSigner, createImagePreview } from "../src/admin-images.ts";
+import { adminReadApi } from "../src/admin-read.ts";
 import { createAdminApp } from "../src/admin-server.ts";
 import { createApp } from "../src/app.ts";
 
@@ -143,4 +145,111 @@ test("Sydney photo signer pins owner, region, completed-entry namespace and shor
   assert.equal(url.searchParams.get("response-cache-control"), "private, no-store");
   assert.throws(() => sign({ ...photo, kind: "VERIFICATION" }, round, id), /Invalid stored photo reference/);
   assert.throws(() => sign(photo, round, randomUUID()), /Invalid stored photo reference/);
+});
+
+test("view variant generates bounded 2048px WebP with EXIF orientation, deduplicates reads, and preserves original", async () => {
+  const source = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: "#AE7340" } })
+    .jpeg({ quality: 90 })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  let reads = 0;
+  const view = createImagePreview(async () => {
+    reads++;
+    return source;
+  }, { maxSize: 2048, quality: 82, maxOutputBytes: 768 * 1024, maxCacheEntries: 32 });
+
+  const [first, second] = await Promise.all([view("k1"), view("k1")]);
+  assert.equal(first, second);
+  assert.equal(await view("k1"), first);
+  assert.equal(reads, 1);
+
+  const meta = await sharp(first).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ["webp", 1536, 2048]);
+
+  const origMeta = await sharp(source).metadata();
+  assert.deepEqual([origMeta.width, origMeta.height, origMeta.orientation], [4000, 3000, 6]);
+});
+
+test("admin image routes enforce auth/scope, serve variant=view, and return 503 instead of original fallback on failure", async (t) => {
+  const origin = "https://admin.example.invalid";
+  const password = "judge-test-password-14";
+  const adminAccount = await createAdminAccount("admin@example.com", password);
+  const judgeAccount = await createAdminAccount("judge@example.com", password);
+  const assignedRound = randomUUID();
+  const otherRound = randomUUID();
+  const submissionId = randomUUID();
+  const viewBuffer = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#303573" } }).webp().toBuffer();
+  let previewShouldFail = false;
+
+  const mockDb = {
+    submissionImage: {
+      findFirst: async ({ where }) => {
+        const rounds = where.submission?.roundId?.in;
+        if (Array.isArray(rounds) && !rounds.includes(assignedRound)) return null;
+        return {
+          objectKey: `private-photo-tests/${assignedRound}/${submissionId}/main-${"a".repeat(64)}.jpg`,
+          kind: "MAIN",
+          contentType: "image/jpeg",
+          submission: { id: submissionId, roundId: assignedRound },
+        };
+      },
+    },
+  };
+
+  const signImage = Object.assign(
+    async () => "https://rio-kolam-submissions-dev-sydney.s3.ap-southeast-2.amazonaws.com/original",
+    {
+      preview: async (_img, _round, _sub, variant) => {
+        if (previewShouldFail) return undefined;
+        assert.ok(variant === "preview" || variant === "view");
+        return viewBuffer;
+      },
+    },
+  );
+
+  const app = express();
+  app.use("/api/admin", adminAuth(adminAccount, origin, Date.now, {
+    account: async (email) => email === judgeAccount.email ? { ...judgeAccount, id: randomUUID(), version: 1 } : null,
+    active: async () => true,
+  }));
+  let allowRound = true;
+  app.use("/api/admin", (req, res, next) => {
+    if (res.locals.staff?.role === "JUDGE") {
+      res.locals.judgeScope = { rounds: allowRound ? [assignedRound] : [otherRound], finalized: [] };
+    }
+    next();
+  }, adminReadApi(mockDb, signImage));
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}/api/admin`;
+
+  assert.equal((await fetch(`${base}/submissions/RIO001-W1-01/images/MAIN?variant=view`)).status, 401);
+
+  const login = await fetch(`${base}/auth/judge-login`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: judgeAccount.email, password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  allowRound = false;
+  assert.equal((await fetch(`${base}/submissions/RIO001-W1-01/images/MAIN?variant=view`, { headers: { cookie } })).status, 404);
+
+  allowRound = true;
+  const okView = await fetch(`${base}/submissions/RIO001-W1-01/images/MAIN?variant=view`, { headers: { cookie } });
+  assert.equal(okView.status, 200);
+  assert.equal(okView.headers.get("content-type"), "image/webp");
+  assert.equal(okView.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(Buffer.from(await okView.arrayBuffer()), viewBuffer);
+
+  previewShouldFail = true;
+  const failedView = await fetch(`${base}/submissions/RIO001-W1-01/images/MAIN?variant=view`, { headers: { cookie }, redirect: "manual" });
+  assert.equal(failedView.status, 503);
+  assert.equal((await failedView.json()).code, "IMAGE_PREVIEW_UNAVAILABLE");
+
+  const original = await fetch(`${base}/submissions/RIO001-W1-01/images/MAIN`, { headers: { cookie }, redirect: "manual" });
+  assert.equal(original.status, 302);
 });

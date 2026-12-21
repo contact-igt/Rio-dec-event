@@ -1,6 +1,7 @@
 export const standardPhotoBytes = 5 * 1024 * 1024;
 export const largePhotoBytes = 20 * 1024 * 1024;
 export const maximumPhotoBytes = largePhotoBytes;
+export const maximumPhotoPixels = 50_000_000;
 export const multipartPhotoLimit = (perPhoto: number) => 2 * perPhoto + 1024 * 1024;
 
 export function resolvePhotoLimitBytes(

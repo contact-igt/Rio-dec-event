@@ -11,8 +11,7 @@ import { detectPerson } from "./person-photo.js";
 import { competitionIdPattern } from "./competition-identity.js";
 
 export const privatePhotoUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-import { maximumPhotoBytes, multipartPhotoLimit } from "./photo-upload-limits.js";
-const maximumPixels = 16_000_000;
+import { maximumPhotoBytes, maximumPhotoPixels, multipartPhotoLimit } from "./photo-upload-limits.js";
 const grantLifetimeMs = 10 * 60_000;
 const names = { kolam: "MAIN", verification: "VERIFICATION" } as const;
 const jpegSignature = Buffer.from([0xff, 0xd8, 0xff]);
@@ -60,21 +59,21 @@ function readPhotoParts(body: Buffer, contentType: string, maximumFileBytes: num
   });
 }
 
-async function decodePhoto(photo: RawPhoto, maximumFileBytes: number): Promise<SubmissionPhoto> {
+export async function decodePhoto(photo: RawPhoto, maximumFileBytes: number): Promise<SubmissionPhoto> {
   if (photo.body.length > maximumFileBytes) throw new PrivatePhotoError(413, "PHOTO_TOO_LARGE");
   const format = photo.body.subarray(0, jpegSignature.length).equals(jpegSignature) ? "jpeg"
     : photo.body.subarray(0, pngSignature.length).equals(pngSignature) ? "png" : undefined;
   if (!format || photo.mimeType !== `image/${format}`) throw new PrivatePhotoError(415, "PHOTO_TYPE_UNSUPPORTED");
 
-  let body: Buffer;
   let perceptualHash: string;
   try {
-    const image = sharp(photo.body, { failOn: "warning", limitInputPixels: maximumPixels });
+    const image = sharp(photo.body, { failOn: "error", limitInputPixels: maximumPhotoPixels });
     const info = await image.metadata();
     if (info.format !== format || (info.pages ?? 1) !== 1 || !info.width || !info.height ||
-        info.width * info.height > maximumPixels) throw new Error("Unsupported photo dimensions");
-    body = await image.rotate().toFormat(format).toBuffer();
-    const pixels = await sharp(body).resize(9, 8, { fit: "fill" }).removeAlpha().toColourspace("b-w").raw().toBuffer();
+        info.width * info.height > maximumPhotoPixels) throw new Error("Unsupported photo dimensions");
+    // Hash the oriented visual pixels while preserving photo.body byte-for-byte for S3 storage.
+    const pixels = await sharp(photo.body, { failOn: "error", limitInputPixels: maximumPhotoPixels })
+      .rotate().resize(9, 8, { fit: "fill" }).removeAlpha().toColourspace("b-w").raw().toBuffer();
     let bits = 0n;
     for (let row = 0; row < 8; row++) {
       for (let column = 0; column < 8; column++) {
@@ -86,9 +85,8 @@ async function decodePhoto(photo: RawPhoto, maximumFileBytes: number): Promise<S
   } catch {
     throw new PrivatePhotoError(422, "PHOTO_INVALID");
   }
-  if (body.length > maximumFileBytes) throw new PrivatePhotoError(413, "PHOTO_TOO_LARGE");
-  return { kind: photo.kind, contentType: `image/${format}`, body,
-    sha256: createHash("sha256").update(body).digest("hex"), perceptualHash, filenameHash: filenameFingerprint(photo.filename) };
+  return { kind: photo.kind, contentType: `image/${format}`, body: photo.body,
+    sha256: createHash("sha256").update(photo.body).digest("hex"), perceptualHash, filenameHash: filenameFingerprint(photo.filename) };
 }
 
 let activePersonChecks = 0;

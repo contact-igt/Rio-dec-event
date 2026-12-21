@@ -211,7 +211,13 @@ select { padding-right: 8px; }
 .modal-content { padding: clamp(13px, 2vw, 23px); }
 .modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .image-modal { width: min(1080px, calc(100% - 25px)); }
-.image-full { display: block; width: 100%; max-height: 74dvh; height: auto; object-fit: contain; background: #eff1f8; border-radius: 8px; margin-top: 9px; }
+.image-modal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.image-modal-actions .button { min-height: 40px; }
+.image-modal-status { margin: 8px 0; color: var(--muted); font-size: .88rem; }
+.image-modal-frame { overflow: hidden; border-radius: 8px; background: #eff1f8; touch-action: pinch-zoom; }
+.image-modal-frame--zoomed { overflow: auto; max-height: 74dvh; }
+.image-full { display: block; width: 100%; max-height: 74dvh; height: auto; object-fit: contain; background: #eff1f8; border-radius: 8px; }
+.image-full--zoomed { width: 200%; max-width: none; max-height: none; height: auto; cursor: zoom-out; }
 .history { margin: 8px 0 0; list-style: none; padding: 0; }
 .history li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 9px; border-top: 1px solid var(--line); }
 .history li div > span:not(.status) { display: block; color: var(--muted); font-size: .73rem; }

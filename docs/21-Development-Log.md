@@ -841,3 +841,21 @@ Verification: `cd frontend && npm run lint && npm run typecheck && npm run build
 Replaced the 50 MiB photo limit with a validated configuration (`RIO_PHOTO_LIMIT_MB`: `"5"` default, `"20"` for 20 MiB, failing closed on any other value or `RIO_LARGE_PHOTO_GATEWAY_READY=true`) in `backend/src/photo-upload-limits.ts`, `backend/src/private-website-adapter.ts`, and `backend/src/private-registration-server.ts`. Adjusted upload timeouts in `frontend/app/registration.tsx` (`30_000` ms person check, `60_000` ms submission), `backend/src/private-website-adapter.ts` (`25_000` ms person check, `50_000` ms upload, `65_000` ms `server.requestTimeout`), `backend/src/private-registration-server.ts` (`55_000` ms `server.requestTimeout`), and `backend/src/private-photo-storage.ts` (`20_000` ms `PutObjectCommand`). Added tests for boundary sizes, two 20 MiB photos, mismatch, timeout, and 50 MiB rejection in `backend/test/private-website-adapter.test.mjs`.
 
 Verification: `cd backend && npm run typecheck && npm run build && npm test` (58 passed, 0 failed, 3 skipped requiring `RIO_PRIVATE_TEST_PG_BIN`); `cd frontend && npm run lint && npm run typecheck && npm run build` and `node --test frontend/test/*.mjs` (12 passed). Nothing committed, pushed, or deployed.
+
+## 2026-12-21 — Photo upload UI polish
+
+Updated `frontend/app/registration.tsx` and `frontend/app/globals.css` to improve the Kolam Photo and Person with Kolam upload experience: added MB file-size display (`formatFileSizeMb`), clearer "Choose Photo" / "Change Photo" and "Remove Photo" actions (44px touch targets), framed `84x60` thumbnails, specific unsupported-format/empty/oversized validation messages, and an indeterminate upload/check progress bar (with `prefers-reduced-motion` support) without inventing byte percentages. Dynamic `maximumPhotoBytes` (5 MiB default, 20 MiB when advertised by `/api/private-test/status`), registration fields, and returning-code workflow remain unchanged.
+
+Verification: `cd frontend && npm run lint && npm run typecheck && npm run build` and `node --test frontend/test/*.mjs` (12 passed) succeeded. Nothing committed, pushed, or deployed.
+
+## 2026-12-21 — Byte-for-byte original photo preservation & 50 MP support
+
+Preserved uploaded JPEG/PNG bytes verbatim in S3 by removing `image.rotate().toFormat(format).toBuffer()` from `decodePhoto()` in `backend/src/private-photo-routes.ts` and computing `sha256` directly on `photo.body`. Added `maximumPhotoPixels = 50_000_000` in `backend/src/photo-upload-limits.ts`, updated `decodePhoto()` and `detectPerson()` (`backend/src/person-photo.ts`) with `failOn: "error"` and `.rotate()` for EXIF-oriented perceptual hashing and YOLOX input without mutating originals, and updated `backend/src/admin-images.ts` to support up to `20 MiB` / `50 MP` previews (`8000ms` S3 fetch and queue wait) while leaving sponsor logos (`competition-sponsors.ts`) at 16 MP. Added `backend/test/original-photo-preservation.test.mjs`.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` (64 passed, 0 failed, 3 skipped requiring `RIO_PRIVATE_TEST_PG_BIN`). Nothing committed, pushed, or deployed.
+
+## 2026-12-21 — Judge Panel image enlargement optimization (`variant=view`)
+
+Added `variant=view` in `backend/src/admin-images.ts` and `backend/src/admin-read.ts` to serve a 2048px WebP viewing image (`quality: 82`, `<= 768 KB`, 32-entry LRU cache, request deduplication, 50 MP / 20 MiB bounds, `Cache-Control: private, no-store`, and `503 IMAGE_PREVIEW_UNAVAILABLE` on failure rather than falling back to the full original). Updated `admin/app/api/admin/[...path]/route.ts` to forward `variant=view` (with `10_000ms` timeout) and `admin/components/live.tsx` + `admin/app/globals.css` to load `variant=view` on Enlarge with loading status, retry, Fit / Zoom 2× controls, and an explicit "View Original (Full Resolution)" link. Added unit tests in `backend/test/admin.test.mjs`.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` (69 passed, 0 failed, 3 skipped requiring `RIO_PRIVATE_TEST_PG_BIN`). In `admin/`, `admin/node_modules` is not installed locally so `lint`/`typecheck`/`build` and `standalone.test.mjs` could not run; the 4 non-Next unit tests in `admin/test/*.mjs` passed. Nothing committed, pushed, or deployed.

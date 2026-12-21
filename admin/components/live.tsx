@@ -56,11 +56,18 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false, root
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [modalAttempt, setModalAttempt] = useState(0);
+  const [modalFailed, setModalFailed] = useState(false);
   const [loadedSource, setLoadedSource] = useState("");
+  const [loadedModalSource, setLoadedModalSource] = useState("");
   const label = kind === "MAIN" ? "Kolam Photo" : "Person with Kolam";
   const original = adminAsset(`${root}/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${attempt}`);
   const src = original + "&variant=preview";
+  const viewSrc = adminAsset(`${root}/submissions/${encodeURIComponent(id)}/images/${kind}?attempt=${modalAttempt}&variant=view`);
   function retry() { setFailed(false); setAttempt((value) => value + 1); }
+  function retryModal() { setModalFailed(false); setModalAttempt((value) => value + 1); }
+  function openModal() { setZoomed(false); setModalFailed(false); setOpen(true); }
   function onError() {
     if (attempt === 0) retry();
     else setFailed(true);
@@ -70,15 +77,36 @@ export function PrivatePhoto({ id, kind, available = true, enlarge = false, root
   const image = <Image key={src} src={src} alt={label} fill unoptimized referrerPolicy="no-referrer"
     onLoad={() => setLoadedSource(src)} onError={onError} />;
   const loading = loadedSource !== src && <span className="photo-loading" role="status">Loading {label.toLowerCase()}…</span>;
+  const modalLoading = open && !modalFailed && loadedModalSource !== viewSrc;
   return <>
     {enlarge
-      ? <button type="button" className="photo-button" onClick={() => setOpen(true)} aria-label={`Enlarge ${label}`}>
+      ? <button type="button" className="photo-button" onClick={openModal} aria-label={`Enlarge ${label}`}>
         {image}{loading}
         <span><Maximize2 size={17} aria-hidden /></span></button>
       : <div className="entry-photo">{image}{loading}</div>}
     {open && <Modal title={label} onClose={() => setOpen(false)} className="image-modal">
-      <Image src={original} className="image-full" alt={label} width={1200} height={900} unoptimized referrerPolicy="no-referrer"
-        loading="eager" onError={() => { setOpen(false); if (attempt < 2) retry(); else setFailed(true); }} />
+      <div className="image-modal-actions">
+        <button type="button" className="button button--secondary" onClick={() => setZoomed((value) => !value)} disabled={modalFailed}>
+          {zoomed ? "Fit to screen" : "Zoom 2×"}
+        </button>
+        <a className="button button--secondary" href={original} target="_blank" rel="noopener noreferrer">
+          View Original (Full Resolution)
+        </a>
+      </div>
+      {modalLoading && <p className="image-modal-status" role="status">Loading enlarged {label.toLowerCase()}…</p>}
+      {modalFailed ? (
+        <div className="photo-unavailable">
+          <ImageOff size={21} aria-hidden />
+          <span>Could not load enlarged {label.toLowerCase()}.</span>
+          <button type="button" className="text-button" onClick={retryModal}>Retry enlarged view</button>
+        </div>
+      ) : (
+        <div className={zoomed ? "image-modal-frame image-modal-frame--zoomed" : "image-modal-frame"}>
+          <Image key={viewSrc} src={viewSrc} className={zoomed ? "image-full image-full--zoomed" : "image-full"} alt={label} width={2048} height={1536}
+            unoptimized referrerPolicy="no-referrer" loading="eager"
+            onLoad={() => setLoadedModalSource(viewSrc)} onError={() => setModalFailed(true)} />
+        </div>
+      )}
     </Modal>}
   </>;
 }
