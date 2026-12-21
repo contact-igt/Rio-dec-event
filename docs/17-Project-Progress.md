@@ -1,5 +1,9 @@
 # Current project progress
 
+## 2026-12-21 — Byte-for-byte original photo preservation & 50 MP support
+
+Status: Implemented — Awaiting Review. Updated `backend/src/private-photo-routes.ts`, `backend/src/photo-upload-limits.ts`, `backend/src/person-photo.ts`, and `backend/src/admin-images.ts` to preserve uploaded JPEG/PNG files byte-for-byte in S3 (including EXIF metadata) without re-encoding, raise the centralized participant photo pixel ceiling to `50_000_000` (50 MP, supporting 7008×4672 / 32.74 MP), apply `.rotate()` in EXIF-aware perceptual hashing, person detection, and admin previews, and raise admin preview caps (`20 MiB` input, `8000ms` S3 fetch and queue wait) while keeping presigned full-resolution access and 16 MP sponsor logo limits unchanged. Added tests in `backend/test/original-photo-preservation.test.mjs`. Backend `npm run typecheck`, `npm run build`, and `npm test` (64 passed, 0 failed, 3 skipped requiring `RIO_PRIVATE_TEST_PG_BIN`) succeeded. Nothing committed, pushed, or deployed.
+
 ## 2026-12-21 — Photo upload UI polish
 
 Status: Implemented — Awaiting Review. Improved the two-photo upload experience in `frontend/app/registration.tsx` and `frontend/app/globals.css` while preserving the dynamic backend-advertised `maximumPhotoBytes` (5 MiB default, 20 MiB when advertised), validation rules, and returning-code workflow. Added selected file size display in MB, clearer Change/Remove Photo controls with 44px mobile touch targets, framed image previews, specific unsupported-format/oversized error messages, and an indeterminate upload status bar (without invented percentages) with `prefers-reduced-motion` support. Frontend `lint`, `typecheck`, `build`, and `node --test frontend/test/*.mjs` (12 passed) all succeeded. Nothing committed, pushed, or deployed.

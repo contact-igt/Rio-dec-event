@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { InferenceSession, Tensor } from "onnxruntime-node";
 import sharp from "sharp";
+import { maximumPhotoPixels } from "./photo-upload-limits.js";
 
 const size = 416;
 const pixels = size * size;
@@ -11,7 +12,7 @@ export async function detectPerson(body: Buffer): Promise<"present" | "absent" |
   session ??= InferenceSession.create(model, {
     executionProviders: ["cpu"], intraOpNumThreads: 1, interOpNumThreads: 1,
   }).catch((error: unknown) => { session = undefined; throw error; });
-  const { data, info } = await sharp(body, { limitInputPixels: 16_000_000 }).resize(size, size, {
+  const { data, info } = await sharp(body, { failOn: "error", limitInputPixels: maximumPhotoPixels }).rotate().resize(size, size, {
     fit: "contain", position: "northwest", background: "#727272",
   }).flatten({ background: "#727272" }).toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
   const input = new Float32Array(3 * pixels);

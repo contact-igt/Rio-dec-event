@@ -847,3 +847,9 @@ Verification: `cd backend && npm run typecheck && npm run build && npm test` (58
 Updated `frontend/app/registration.tsx` and `frontend/app/globals.css` to improve the Kolam Photo and Person with Kolam upload experience: added MB file-size display (`formatFileSizeMb`), clearer "Choose Photo" / "Change Photo" and "Remove Photo" actions (44px touch targets), framed `84x60` thumbnails, specific unsupported-format/empty/oversized validation messages, and an indeterminate upload/check progress bar (with `prefers-reduced-motion` support) without inventing byte percentages. Dynamic `maximumPhotoBytes` (5 MiB default, 20 MiB when advertised by `/api/private-test/status`), registration fields, and returning-code workflow remain unchanged.
 
 Verification: `cd frontend && npm run lint && npm run typecheck && npm run build` and `node --test frontend/test/*.mjs` (12 passed) succeeded. Nothing committed, pushed, or deployed.
+
+## 2026-12-21 — Byte-for-byte original photo preservation & 50 MP support
+
+Preserved uploaded JPEG/PNG bytes verbatim in S3 by removing `image.rotate().toFormat(format).toBuffer()` from `decodePhoto()` in `backend/src/private-photo-routes.ts` and computing `sha256` directly on `photo.body`. Added `maximumPhotoPixels = 50_000_000` in `backend/src/photo-upload-limits.ts`, updated `decodePhoto()` and `detectPerson()` (`backend/src/person-photo.ts`) with `failOn: "error"` and `.rotate()` for EXIF-oriented perceptual hashing and YOLOX input without mutating originals, and updated `backend/src/admin-images.ts` to support up to `20 MiB` / `50 MP` previews (`8000ms` S3 fetch and queue wait) while leaving sponsor logos (`competition-sponsors.ts`) at 16 MP. Added `backend/test/original-photo-preservation.test.mjs`.
+
+Verification: `cd backend && npm run typecheck && npm run build && npm test` (64 passed, 0 failed, 3 skipped requiring `RIO_PRIVATE_TEST_PG_BIN`). Nothing committed, pushed, or deployed.

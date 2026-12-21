@@ -3,6 +3,7 @@ import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { awsCredentials } from "./backend-config.js";
 import sharp from "sharp";
+import { largePhotoBytes, maximumPhotoPixels } from "./photo-upload-limits.js";
 import { privatePhotoPrefix, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 
 export type AdminImage = { kind: "MAIN" | "VERIFICATION"; objectKey: string; contentType: string };
@@ -46,10 +47,10 @@ export function createImagePreview(load: (key: string) => Promise<Uint8Array>) {
     if (pending.size >= 8) return;
     const requestedAt = Date.now();
     const work = tail.then(async () => {
-      if (Date.now() - requestedAt > 3000) return;
+      if (Date.now() - requestedAt > 8000) return;
       try {
         const body = await load(key);
-        const preview = await sharp(body, { limitInputPixels: 16_000_000 }).rotate()
+        const preview = await sharp(body, { failOn: "error", limitInputPixels: maximumPhotoPixels }).rotate()
           .resize(512, 512, { fit: "inside", withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
         if (preview.length <= 128 * 1024) {
           cache.set(key, preview);
@@ -85,8 +86,8 @@ export function createAdminImageSigner(owner: string, client?: S3Client, readRol
   const preview = createImagePreview(async (key) => {
     const result = await storage.send(new GetObjectCommand({
       Bucket: target.bucket, Key: key, ExpectedBucketOwner: owner,
-    }), { abortSignal: AbortSignal.timeout(2500) });
-    if (!result.Body || !result.ContentLength || result.ContentLength > 10 * 1024 * 1024) {
+    }), { abortSignal: AbortSignal.timeout(8000) });
+    if (!result.Body || !result.ContentLength || result.ContentLength > largePhotoBytes) {
       if (result.Body && "destroy" in result.Body) result.Body.destroy();
       throw new Error("Unsupported preview input");
     }
