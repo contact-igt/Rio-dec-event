@@ -5,7 +5,7 @@ import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsS
 import { resolveRdsSshTunnelConfig, startRdsSshTunnel, type ActiveRdsSshTunnel } from "./rds-ssh-tunnel.js";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
-import { maximumPhotoBytes, standardPhotoBytes } from "./photo-upload-limits.js";
+import { resolvePhotoLimitBytes, standardPhotoBytes } from "./photo-upload-limits.js";
 import { privatePhotoRoutes, privatePhotoUuid } from "./private-photo-routes.js";
 import { createPrivatePhotoStorage, resolveDemoPhotoTarget } from "./private-photo-storage.js";
 import { createPrivatePhotoSubmissions, PrivatePhotoError, type DemoParticipant } from "./private-photo-submissions.js";
@@ -117,7 +117,8 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
       throw new Error("Invalid private registration fixtures");
     }
   }
-  return { host, port, database, token, fixtures, expiresAt, demoDeadline, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles, official };
+  const maxPhotoBytes = resolvePhotoLimitBytes(environment, standardPhotoBytes);
+  return { host, port, database, token, fixtures, expiresAt, demoDeadline, uploads, flexibleSynthetic, dynamicRounds, demoRoundIds, indianMobiles, official, maxPhotoBytes };
 }
 
 export function createPrivateRegistrationApp(
@@ -275,8 +276,7 @@ async function start() {
     indianMobiles: config.indianMobiles,
     privateMemberLookup: config.official || config.demoDeadline !== undefined,
     profileDb: clientWorkflow ? prisma : undefined,
-    maximumFileBytes: (config.official || config.demoDeadline !== undefined) && process.env.RIO_LARGE_PHOTO_GATEWAY_READY !== "true"
-      ? standardPhotoBytes : maximumPhotoBytes,
+    maximumFileBytes: config.maxPhotoBytes,
   });
   const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
     ? participantResults(prisma, config.indianMobiles, undefined, !config.official, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true",reusable,config.official) : undefined;
@@ -310,7 +310,7 @@ async function start() {
     }).finally(() => { sweep = undefined; });
   }, 15_000);
   cleanup?.unref();
-  if (config.uploads) server.requestTimeout = 30_000;
+  if (config.uploads) server.requestTimeout = 55_000;
   server.on("error", () => {
     clearInterval(cleanup);
     console.error("RIO private registration could not listen.");
@@ -371,6 +371,7 @@ if (import.meta.main) {
       "Invalid private registration fixtures",
       "Client workflow requires the isolated scheduled demo",
       "Reusable competition entry requires the isolated client demo",
+      "Invalid photo limit configuration",
       "Invalid RDS SSH tunnel configuration",
       "RDS SSH client unavailable",
       "RDS SSH tunnel exited before becoming ready",
