@@ -105,6 +105,6 @@ export function competitionHistoryRoutes(db: PrismaClient, judging: PrismaClient
   });
   if (recovery) router.use(recovery);
   if (workflow) router.use((request,response,next) => response.locals.competitionId === null || request.method !== "GET" ? next() : workflow(request,response,next));
-  router.use(judgeReadScope(judging, true, true), adminReadApi(db, signImage, undefined, reviewPhotos, true, true, judging));
+  router.use(judgeReadScope(judging, true, true, db), adminReadApi(db, signImage, undefined, reviewPhotos, true, true, judging));
   return router;
 }

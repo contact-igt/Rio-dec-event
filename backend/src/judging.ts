@@ -42,7 +42,7 @@ export function judgeAuthentication(db: PrismaClient) {
   };
 }
 
-export function judgeReadScope(db: PrismaClient, clientWorkflow = false, weeklyScoring = false): RequestHandler {
+export function judgeReadScope(db: PrismaClient, clientWorkflow = false, weeklyScoring = false, roundDb?: PrismaClient): RequestHandler {
   return async (request, response, next) => {
     const staff = staffFrom(response);
     if (staff.role === "JUDGE") {
@@ -51,29 +51,37 @@ export function judgeReadScope(db: PrismaClient, clientWorkflow = false, weeklyS
       }
       const competitionId = response.locals.competitionId as string | null | undefined;
       const assignments = await db.judgingAssignment.findMany({
-        where: { judgeId: staff.id, ...(competitionId !== undefined ? { round: { competitionId } } : {}) },
+        where: { judgeId: staff.id },
         select: { roundId: true },
       });
-      const roundIds = assignments.map(({ roundId }) => roundId);
+      let roundIds = assignments.map(({ roundId }) => roundId);
+      if (competitionId !== undefined && roundIds.length > 0 && roundDb) {
+        const scopedRounds = await roundDb.round.findMany({
+          where: { id: { in: roundIds }, competitionId },
+          select: { id: true },
+        });
+        roundIds = scopedRounds.map(({ id }) => id);
+      }
+      const filterSubComp = competitionId !== undefined && !roundDb;
       const finalized = request.path.startsWith("/submissions") && roundIds.length > 0 ? await (weeklyScoring
         ? db.$queryRaw<{ submissionId: string }[]>`SELECT s.id AS "submissionId"
           FROM public.submissions s LEFT JOIN LATERAL (SELECT finalized FROM public.weekly_score_revisions r
             WHERE r.submission_id=s.id AND r.judge_id=${staff.id}::uuid ORDER BY version DESC LIMIT 1) v ON true
           LEFT JOIN public.judge_scores j ON j.submission_id=s.id AND j.judge_id=${staff.id}::uuid
           WHERE s.status='SUBMITTED' AND s.round_id=ANY(${roundIds}::uuid[])
-            ${competitionId !== undefined ? Prisma.sql`AND s.competition_id IS NOT DISTINCT FROM ${competitionId}::uuid` : Prisma.empty}
+            ${filterSubComp ? Prisma.sql`AND s.competition_id IS NOT DISTINCT FROM ${competitionId}::uuid` : Prisma.empty}
             AND coalesce(v.finalized,j.finalized_at IS NOT NULL AND j.marks->>'scale'='weighted-tenths-v1' AND NOT EXISTS(
               SELECT 1 FROM public.published_score_amendments a WHERE a.score_id=j.id AND a.approved_at IS NOT NULL))`
         : clientWorkflow
         ? db.$queryRaw<{ submissionId: string }[]>`SELECT sr.submission_id AS "submissionId"
           FROM public.shortlist_reviews sr JOIN public.submissions s ON s.id=sr.submission_id
           WHERE sr.reviewed_by=${staff.id}::uuid AND s.status='SUBMITTED' AND s.round_id=ANY(${roundIds}::uuid[])
-            ${competitionId !== undefined ? Prisma.sql`AND s.competition_id IS NOT DISTINCT FROM ${competitionId}::uuid` : Prisma.empty}`
+            ${filterSubComp ? Prisma.sql`AND s.competition_id IS NOT DISTINCT FROM ${competitionId}::uuid` : Prisma.empty}`
         : db.judgeScore.findMany({
             where: {
               judgeId: staff.id,
               finalizedAt: { not: null },
-              submission: { status: "SUBMITTED", roundId: { in: roundIds }, ...(competitionId !== undefined ? { competitionId } : {}) },
+              submission: { status: "SUBMITTED", roundId: { in: roundIds }, ...(filterSubComp ? { competitionId } : {}) },
             },
             select: { submissionId: true },
           })) : [];

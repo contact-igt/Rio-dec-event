@@ -134,7 +134,7 @@ export function createAdminApp(options: {
       if (options.reusable) {
         const ownedWorkflow = clientWorkflowRoutes(options.judging,options.now ?? Date.now,options.demoDeadline,options.resultsPolicy,true,true,options.official);
         const ownedRead = adminReadApi(options.db,options.signImage,options.now ?? Date.now,options.reviewPhotos,true,true,options.judging);
-        const ownedJudgeScope = judgeReadScope(options.judging,true,true);
+        const ownedJudgeScope = judgeReadScope(options.judging,true,true,options.db);
         const ownedJudging = judgingApi(options.judging,options.account.email,options.candidate?.email,
           options.corrections,options.reviewSafeguards,true,options.official);
         app.use("/api/admin",async (request,response,next) => {
@@ -188,14 +188,21 @@ export function createAdminApp(options: {
         () => demoAccessDeadline(options.db, options.demoDeadline!)));
     } else app.use("/api/admin", eventAdminRoutes(options.judging, options.db, options.resultsPolicy, options.now, options.demoDeadline, true));
     app.use("/api/admin", judgingApi(options.judging, options.account.email, options.candidate?.email, options.corrections,
-      options.reviewSafeguards, options.clientWorkflow), judgeReadScope(options.judging, options.clientWorkflow,options.weeklyScoring));
+      options.reviewSafeguards, options.clientWorkflow), judgeReadScope(options.judging, options.clientWorkflow,options.weeklyScoring,options.db));
   }
   app.use("/api/admin", adminReadApi(options.db, options.signImage,
     options.demoDeadline !== undefined ? options.now ?? Date.now : undefined, options.reviewPhotos ?? options.reviewSafeguards, options.clientWorkflow,
     options.weeklyScoring,options.judging));
   app.use((_request, response) => response.status(404).json({ code: "NOT_FOUND" }));
-  const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
+  const handleError: ErrorRequestHandler = (error, request, response, _next) => {
     const status = [400, 413, 415].includes(error.status) ? error.status : 503;
+    if (status === 503) {
+      const errorName = error instanceof Error && /^[A-Za-z0-9_]{1,64}$/.test(error.name) ? error.name : "Error";
+      const rawCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
+      const errorCode = rawCode && /^[A-Za-z0-9_-]{1,32}$/.test(rawCode) ? rawCode : "UNKNOWN";
+      const safePath = /^\/[A-Za-z0-9_./-]{0,80}$/.test(request.path) ? request.path : "/unknown";
+      console.error(`RIO admin request failed: status=503 path=${safePath} name=${errorName} code=${errorCode}`);
+    }
     response.status(status).json({ code: status === 503 ? "ADMIN_UNAVAILABLE" : "INVALID_INPUT" });
   };
   app.use(handleError);

@@ -255,16 +255,18 @@ test("admin image routes enforce auth/scope, serve variant=view, and return 503 
   assert.equal(original.status, 302);
 });
 
-test("judgeReadScope enforces role/competition isolation and skips finalized scan when unassigned", async () => {
+test("judgeReadScope enforces role/competition isolation via roundDb without touching rounds on judging DB", async () => {
   const activeComp = randomUUID();
   const assignedRound = randomUUID();
+  const otherCompRound = randomUUID();
   const judgeId = randomUUID();
   let queries = [];
   let assignedRounds = [];
 
-  const mockDb = {
+  const restrictedJudgingDb = {
     judgingAssignment: {
       findMany: async ({ where }) => {
+        if ("round" in where) throw new Error("permission denied for table rounds");
         queries.push({ op: "assignments", where });
         return assignedRounds.map((roundId) => ({ roundId }));
       },
@@ -275,12 +277,22 @@ test("judgeReadScope enforces role/competition isolation and skips finalized sca
     },
   };
 
+  const authorizedAdminReaderDb = {
+    round: {
+      findMany: async ({ where }) => {
+        queries.push({ op: "roundDb", where });
+        assert.equal(where.competitionId, activeComp);
+        return (where.id?.in ?? []).filter((id) => id === assignedRound).map((id) => ({ id }));
+      },
+    },
+  };
+
   const app = express();
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.locals.staff = { role: "JUDGE", id: judgeId, email: "judge@example.com", version: 1 };
     res.locals.competitionId = activeComp;
     next();
-  }, judgeReadScope(mockDb, true, true), (_req, res) => res.json(res.locals.judgeScope));
+  }, judgeReadScope(restrictedJudgingDb, true, true, authorizedAdminReaderDb), (_req, res) => res.json(res.locals.judgeScope));
 
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -297,17 +309,116 @@ test("judgeReadScope enforces role/competition isolation and skips finalized sca
     assert.equal(queries.length, 1);
 
     queries = [];
-    assignedRounds = [assignedRound];
+    assignedRounds = [assignedRound, otherCompRound];
     const scopedRes = await fetch(`${base}/submissions`);
     assert.equal(scopedRes.status, 200);
     const scoped = await scopedRes.json();
     assert.deepEqual(scoped.rounds, [assignedRound]);
     assert.equal(scoped.finalized.length, 1);
-    assert.equal(queries.length, 2);
-    assert.equal(queries[0].where.round.competitionId, activeComp);
+    assert.equal(queries.length, 3);
+    assert.equal(queries[1].op, "roundDb");
+    assert.equal(queries[1].where.competitionId, activeComp);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("createAdminApp serves judge /auth/me, /rounds, /participants, /submissions and logs sanitized 503 errors", async (t) => {
+  const origin = "https://admin.example.invalid";
+  const password = "judge-test-password-14";
+  const adminAccount = await createAdminAccount("admin@example.com", password);
+  const judgeAccount = await createAdminAccount("judge@example.com", password);
+  const judgeId = randomUUID();
+  const compId = randomUUID();
+  const roundId = randomUUID();
+  let failDb = false;
+
+  const mockAdminDb = {
+    $queryRaw: async () => [{ id: compId, status: "ACTIVE" }],
+    round: {
+      findMany: async ({ where, select }) => {
+        if (where?.id?.in && select?.id && !select?.opensAt) return [{ id: roundId }];
+        return [{ number: 1, status: "OPEN", opensAt: new Date(Date.now() - 60_000), closesAt: new Date(Date.now() + 60_000), exclusiveFinal: false, _count: { submissions: 1 } }];
+      },
+    },
+    participant: {
+      count: async () => 1,
+      findMany: async () => [{ publicId: "RIO001", name: "Synthetic", createdAt: new Date(), _count: { submissions: 1 } }],
+    },
+    submission: {
+      count: async () => 1,
+      findMany: async () => [{
+        id: randomUUID(), publicId: "RIO-1", roundId, slot: 1, submittedAt: new Date(), status: "SUBMITTED",
+        participant: { publicId: "RIO001", name: "Synthetic" }, round: { number: 1, exclusiveFinal: false }, images: [{ kind: "MAIN" }],
+      }],
+    },
+  };
+
+  const mockJudgingDb = {
+    judge: {
+      findUnique: async ({ where }) => where.email === judgeAccount.email
+        ? { id: judgeId, active: true, sessionVersion: 1, salt: judgeAccount.salt.toString("hex"), passwordHash: judgeAccount.hash.toString("hex") }
+        : null,
+      findFirst: async () => ({ id: judgeId }),
+    },
+    judgingAssignment: {
+      findMany: async () => {
+        if (failDb) {
+          const err = new Error("SELECT * FROM secret WHERE token='super-secret-token' AND phone='+919876543210'");
+          err.code = "42501";
+          throw err;
+        }
+        return [{ roundId }];
+      },
+    },
+    $queryRaw: async () => [],
+  };
+
+  const app = createAdminApp({
+    db: mockAdminDb,
+    judging: mockJudgingDb,
+    account: adminAccount,
+    origin,
+    clientWorkflow: true,
+    weeklyScoring: true,
+    reusable: true,
+    official: true,
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}/api/admin`;
+
+  const login = await fetch(`${base}/auth/judge-login`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: judgeAccount.email, password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  assert.equal((await fetch(`${base}/auth/me`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${base}/rounds`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${base}/participants`, { headers: { cookie } })).status, 200);
+  const subsRes = await fetch(`${base}/submissions`, { headers: { cookie } });
+  assert.equal(subsRes.status, 200);
+  assert.deepEqual((await subsRes.json()).reviewCounts, { reviewed: 0, pending: 1 });
+
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    failDb = true;
+    const errRes = await fetch(`${base}/rounds`, { headers: { cookie } });
+    assert.equal(errRes.status, 503);
+    assert.deepEqual(await errRes.json(), { code: "ADMIN_UNAVAILABLE" });
+  } finally {
+    console.error = origError;
+  }
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /status=503 path=\/api\/admin\/rounds name=Error code=42501/);
+  assert.doesNotMatch(logged[0], /super-secret-token|919876543210|SELECT/);
 });
 
 test("GET /submissions returns single-request reviewCounts for judges with pagination and filtering", async (t) => {
