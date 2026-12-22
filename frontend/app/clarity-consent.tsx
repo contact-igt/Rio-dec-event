@@ -25,6 +25,7 @@ function readChoice(): Choice | undefined {
 
 function saveChoice(choice: Choice) {
   try { localStorage.setItem(consentKey, choice); } catch { /* Keep the current choice in memory. */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("rio-analytics-consent-updated"));
 }
 
 function canRecord() {
