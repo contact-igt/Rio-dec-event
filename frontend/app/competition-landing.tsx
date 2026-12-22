@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { ClarityConsent } from "./clarity-consent";
+import { AdConsentPreference } from "./meta-pixel";
 import { usePublicCompetition } from "./public-competition";
 import { Header } from "./header";
 import { Registration } from "./registration";
@@ -125,6 +126,7 @@ function Footer({ name, publicOnly }: { name: string; publicOnly: boolean }) {
             <li><a href={competition.site}>Official hospital website</a></li>
             <li><a href="#rules">Competition rules</a></li>
             <li><a href={publicOnly ? "#analytics-privacy" : "/#analytics-privacy"} rel="noreferrer">Privacy settings</a></li>
+            <li><AdConsentPreference /></li>
             {legalLinks.terms && <li><a href={legalLinks.terms}>Terms and conditions</a></li>}
             {legalLinks.privacy && <li><a href={legalLinks.privacy}>Privacy policy</a></li>}
             {socials.map(([label, url]) => <li key={label}><a href={url}>{label}</a></li>)}

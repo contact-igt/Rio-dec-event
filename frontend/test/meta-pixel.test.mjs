@@ -7,8 +7,9 @@ import {
   hasAdTrackingConsent,
   initializeMetaPixel,
   metaPixelId,
+  readAdConsent,
   revokeMetaPixel,
-  shouldShowAdConsentBanner,
+  saveAdConsent,
 } from "../lib/meta-pixel.ts";
 
 test("initial consent absent or declined keeps Meta Pixel disabled and blocks Lead", () => {
@@ -140,10 +141,41 @@ test("registration succeeds when Meta Pixel script is blocked or throws", () => 
   assert.equal(throwingTracker.trackLead("RIO001-W1-05"), false);
 });
 
-test("homepage consent sequence waits for Clarity decision without auto-granting ad consent", () => {
-  assert.equal(shouldShowAdConsentBanner({ pathname: "/", adConsent: undefined, clarityConsent: null }), false);
-  assert.equal(shouldShowAdConsentBanner({ pathname: "/", adConsent: undefined, clarityConsent: "allowed" }), true);
-  assert.equal(shouldShowAdConsentBanner({ pathname: "/", adConsent: undefined, clarityConsent: "declined" }), true);
-  assert.equal(shouldShowAdConsentBanner({ pathname: "/registration", adConsent: undefined, clarityConsent: null }), true);
-  assert.equal(shouldShowAdConsentBanner({ pathname: "/", adConsent: "declined", clarityConsent: "allowed" }), false);
+test("saveAdConsent updates ad consent storage and dispatches update without affecting Clarity consent", () => {
+  const store = new Map([[clarityConsentStorageKey, "allowed"]]);
+  let events = 0;
+
+  saveAdConsent("allowed", (k, v) => store.set(k, v), () => { events += 1; });
+  assert.equal(readAdConsent((k) => store.get(k) ?? null), "allowed");
+  assert.equal(hasAdTrackingConsent((k) => store.get(k) ?? null), true);
+  assert.equal(store.get(clarityConsentStorageKey), "allowed");
+  assert.equal(events, 1);
+
+  saveAdConsent("declined", (k, v) => store.set(k, v), () => { events += 1; });
+  assert.equal(readAdConsent((k) => store.get(k) ?? null), "declined");
+  assert.equal(hasAdTrackingConsent((k) => store.get(k) ?? null), false);
+  assert.equal(events, 2);
+});
+
+test("sessionStorage Lead deduplication prevents duplicate Lead across remount or back navigation", () => {
+  const map = new Map();
+  const storage = {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, value),
+  };
+  const fbqCalls = [];
+  const tracker1 = createLeadTracker({
+    hasConsent: () => true,
+    getFbq: () => (...args) => fbqCalls.push(args),
+    storage,
+  });
+  assert.equal(tracker1.trackLead("RIO241-W1-01"), true);
+
+  const tracker2 = createLeadTracker({
+    hasConsent: () => true,
+    getFbq: () => (...args) => fbqCalls.push(args),
+    storage,
+  });
+  assert.equal(tracker2.trackLead("RIO241-W1-01"), false);
+  assert.deepEqual(fbqCalls, [["track", "Lead"]]);
 });

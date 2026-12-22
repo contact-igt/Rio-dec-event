@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { Bilingual, RegistrationText, tamilFields } from "./registration-copy";
 import { TermsAndConditionsLink } from "./competition-rules";
@@ -9,7 +10,9 @@ import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 import { retryPhotoRequest } from "./photo-upload-retry";
-import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
+import { adConsentUpdatedEvent, createLeadTracker, hasAdTrackingConsent, readAdConsent } from "../lib/meta-pixel";
+import { applyAdConsentChoice } from "./meta-pixel";
+import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
 const revisedPhotoLimit = 20 * 1024 * 1024;
@@ -303,6 +306,7 @@ function RegistrationLayout({ introduction, children, credentials, participantId
 const registrationClosedMessage = "Registrations are currently closed. Please check the competition schedule for updates.";
 
 export function Registration({ id, children, competitionOpen, finalOpen = false, revised = false, official = false }: { id: "registration"; children: ReactNode; competitionOpen?:boolean; finalOpen?:boolean; revised?:boolean; official?:boolean }) {
+  const router = useRouter();
   const { returning, toggleMode, clearDrafts, draft, setDraft } = useRegistrationDraft();
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
@@ -320,6 +324,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean; final: boolean }>();
   const [lookupError, setLookupError] = useState<{ mobile: string; code: string; message: string; reason?: string }>();
   const [eligible, setEligible] = useState(false);
+  const [adConsent, setAdConsent] = useState(false);
   const [formIssues, setFormIssues] = useState<FormIssues>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitPhase, setSubmitPhase] = useState<"idle" | "registering" | "uploading" | "retrying">("idle");
@@ -340,6 +345,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     createLeadTracker({
       hasConsent: () => hasAdTrackingConsent((key) => localStorage.getItem(key)),
       getFbq: () => (window as { fbq?: (...args: unknown[]) => void }).fbq,
+      storage: typeof window !== "undefined" ? window.sessionStorage : undefined,
     }),
   );
   const partialConfirmation = useRef<HTMLDListElement>(null);
@@ -702,19 +708,35 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         submissionLock.current = "saved";
         const confirmedId = typeof uploadResult.submissionId === "string" ? uploadResult.submissionId : uploadResult.publicId;
         leadTracker.current.trackLead(confirmedId);
+        const returningCodeValue = workflow && proof ? proof.code : undefined;
+        const weekValue = typeof uploadResult.week === "number" ? uploadResult.week : undefined;
+        const remainingValue = typeof uploadResult.remaining === "number" ? uploadResult.remaining : undefined;
+        const isFinalEntry = Boolean(finalOpen && verifiedMember?.allowance === "FINAL_ONCE");
+        writeThankYouConfirmation(
+          {
+            publicId: registeredParticipantRef.current,
+            submissionId: confirmedId,
+            ...(returningCodeValue ? { returningCode: returningCodeValue } : {}),
+            ...(weekValue !== undefined ? { week: weekValue } : {}),
+            ...(remainingValue !== undefined ? { remaining: remainingValue } : {}),
+            returning: isReturning,
+            final: isFinalEntry,
+          },
+          typeof window !== "undefined" ? window.sessionStorage : undefined,
+        );
         setSubmissionId(confirmedId);
         setPublicId(registeredParticipantRef.current);
-        if (typeof uploadResult.week === "number" && typeof uploadResult.remaining === "number") {
-          setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning,
-            final: finalOpen && verifiedMember?.allowance === "FINAL_ONCE" });
+        if (weekValue !== undefined && remainingValue !== undefined) {
+          setReceipt({ week: weekValue, remaining: remainingValue, returning: isReturning, final: isFinalEntry });
         }
-        if (workflow && proof) setIssuedCode(proof.code);
+        if (returningCodeValue) setIssuedCode(returningCodeValue);
         clearDrafts();
         setReturningCode("");
         setMember(undefined);
         setLookupError(undefined);
         participantProof.current = undefined;
         setEligible(false);
+        router.push("/thank-you");
         return;
       }
 
@@ -741,6 +763,20 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       setSubmitPhase("idle");
     }
   }
+
+  useEffect(() => {
+    const syncConsent = () => {
+      setAdConsent(readAdConsent((key) => localStorage.getItem(key)) === "allowed");
+    };
+    const timer = window.setTimeout(syncConsent, 0);
+    window.addEventListener("storage", syncConsent);
+    window.addEventListener(adConsentUpdatedEvent, syncConsent);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("storage", syncConsent);
+      window.removeEventListener(adConsentUpdatedEvent, syncConsent);
+    };
+  }, []);
 
   function collectIssues(form: HTMLFormElement, profile: RegistrationProfile, editing = false) {
     const issues = needsProfile ? profileIssues(profile) : {};
@@ -1042,6 +1078,31 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
                 onChange={(event) => setEligible(event.currentTarget.checked)} />
               <span><Bilingual tamil="பெண்களுக்கு மட்டுமே இப்போட்டி என்ற தகுதி விதியைப் பூர்த்திசெய்கிறேன்.">I confirm I meet the women-only eligibility requirement.<RequiredMark /></Bilingual></span>
             </label><FieldError id={`${id}-eligible`} message={formIssues.eligible} /></>}
+            <label className="terms">
+              <input
+                name="adMeasurementConsent"
+                id={`${id}-adMeasurementConsent`}
+                type="checkbox"
+                checked={adConsent}
+                onChange={(event) => {
+                  const allowed = event.currentTarget.checked;
+                  setAdConsent(allowed);
+                  applyAdConsentChoice(allowed ? "allowed" : "declined");
+                }}
+              />
+              <span>
+                <Bilingual tamil="போட்டிப் பக்க வருகைகளையும் பதிவு நிறைவையும் மெட்டா பிக்சல் மூலம் அளவிட அனுமதிக்கிறேன். தனிப்பட்ட விவரங்கள் அல்லது படங்கள் பகிரப்படாது. (விருப்பம்)">
+                  I allow optional campaign measurement via Meta Pixel to measure competition visits and registration completions. No personal details or photos are shared. (optional)
+                </Bilingual>{" "}
+                <a
+                  href={legalLinks.privacy ?? "https://www.facebook.com/privacy/policy/"}
+                  target={legalLinks.privacy ? undefined : "_blank"}
+                  rel={legalLinks.privacy ? undefined : "noopener noreferrer"}
+                >
+                  Privacy notice
+                </a>
+              </span>
+            </label>
           </>
         )}
         <div className="form-actions">

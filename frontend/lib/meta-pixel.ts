@@ -4,6 +4,8 @@ export const clarityConsentStorageKey = "rio-analytics-consent-v1";
 
 export type AdConsentChoice = "allowed" | "declined";
 
+export const adConsentUpdatedEvent = "rio-ad-consent-updated";
+
 export function readAdConsent(readStorage: (key: string) => string | null): AdConsentChoice | undefined {
   try {
     const value = readStorage(adConsentStorageKey);
@@ -12,6 +14,23 @@ export function readAdConsent(readStorage: (key: string) => string | null): AdCo
     // Storage access can fail in restricted browser contexts; fail closed.
   }
   return undefined;
+}
+
+export function saveAdConsent(
+  choice: AdConsentChoice,
+  writeStorage?: (key: string, value: string) => void,
+  dispatch?: () => void,
+): void {
+  try {
+    writeStorage?.(adConsentStorageKey, choice);
+  } catch {
+    // Keep choice in-memory if storage is unavailable.
+  }
+  try {
+    dispatch?.();
+  } catch {
+    // Ignore event dispatch errors in non-DOM environments.
+  }
 }
 
 export function hasAdTrackingConsent(readStorage: (key: string) => string | null): boolean {
@@ -80,27 +99,42 @@ export function revokeMetaPixel(
   }
 }
 
-export function shouldShowAdConsentBanner({
-  pathname,
-  adConsent,
-  clarityConsent,
-}: {
-  pathname: string;
-  adConsent: AdConsentChoice | undefined;
-  clarityConsent: string | null;
-}): boolean {
-  if (adConsent !== undefined) return false;
-  return pathname !== "/" || clarityConsent !== null;
+
+
+export const firedLeadsStorageKey = "rio-meta-pixel-fired-leads-v1";
+
+function readFiredLeads(storage?: Pick<Storage, "getItem"> | null): Set<string> {
+  if (!storage) return new Set();
+  try {
+    const raw = storage.getItem(firedLeadsStorageKey);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? new Set(parsed.filter((item): item is string => typeof item === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveFiredLead(storage: Pick<Storage, "getItem" | "setItem"> | null | undefined, submissionKey: string) {
+  if (!storage) return;
+  try {
+    const existing = readFiredLeads(storage);
+    existing.add(submissionKey);
+    storage.setItem(firedLeadsStorageKey, JSON.stringify([...existing].slice(-20)));
+  } catch {
+    // Ignore restricted storage errors.
+  }
 }
 
 export function createLeadTracker({
   hasConsent,
   getFbq,
+  storage,
 }: {
   hasConsent: () => boolean;
   getFbq: () => FbqFn | undefined;
+  storage?: Pick<Storage, "getItem" | "setItem"> | null;
 }) {
-  const firedSubmissions = new Set<string>();
+  const firedSubmissions = readFiredLeads(storage);
   return {
     trackLead(submissionKey: string | undefined): boolean {
       if (!submissionKey || !hasConsent() || firedSubmissions.has(submissionKey)) {
@@ -111,6 +145,7 @@ export function createLeadTracker({
         if (typeof fbq !== "function") return false;
         fbq("track", "Lead");
         firedSubmissions.add(submissionKey);
+        saveFiredLead(storage, submissionKey);
         return true;
       } catch {
         return false;
