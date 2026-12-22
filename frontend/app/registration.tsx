@@ -10,8 +10,7 @@ import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 import { retryPhotoRequest } from "./photo-upload-retry";
-import { adConsentUpdatedEvent, createLeadTracker, hasAdTrackingConsent, readAdConsent } from "../lib/meta-pixel";
-import { applyAdConsentChoice } from "./meta-pixel";
+import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
@@ -324,7 +323,6 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [receipt, setReceipt] = useState<{ week: number; remaining: number; returning: boolean; final: boolean }>();
   const [lookupError, setLookupError] = useState<{ mobile: string; code: string; message: string; reason?: string }>();
   const [eligible, setEligible] = useState(false);
-  const [adConsent, setAdConsent] = useState(false);
   const [formIssues, setFormIssues] = useState<FormIssues>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitPhase, setSubmitPhase] = useState<"idle" | "registering" | "uploading" | "retrying">("idle");
@@ -343,7 +341,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
   const leadTracker = useRef(
     createLeadTracker({
-      hasConsent: () => hasAdTrackingConsent((key) => localStorage.getItem(key)),
+      hasConsent: () =>
+        typeof window !== "undefined" &&
+        hasAdTrackingConsent((key) => localStorage.getItem(key), {
+          origin: window.location.origin,
+          pathname: window.location.pathname,
+        }),
       getFbq: () => (window as { fbq?: (...args: unknown[]) => void }).fbq,
       storage: typeof window !== "undefined" ? window.sessionStorage : undefined,
     }),
@@ -764,20 +767,6 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     }
   }
 
-  useEffect(() => {
-    const syncConsent = () => {
-      setAdConsent(readAdConsent((key) => localStorage.getItem(key)) === "allowed");
-    };
-    const timer = window.setTimeout(syncConsent, 0);
-    window.addEventListener("storage", syncConsent);
-    window.addEventListener(adConsentUpdatedEvent, syncConsent);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("storage", syncConsent);
-      window.removeEventListener(adConsentUpdatedEvent, syncConsent);
-    };
-  }, []);
-
   function collectIssues(form: HTMLFormElement, profile: RegistrationProfile, editing = false) {
     const issues = needsProfile ? profileIssues(profile) : {};
     if (showCompetitionFields && (needsProfile || missing?.instagram) && !profile.instagramConfirmed) {
@@ -1078,31 +1067,6 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
                 onChange={(event) => setEligible(event.currentTarget.checked)} />
               <span><Bilingual tamil="பெண்களுக்கு மட்டுமே இப்போட்டி என்ற தகுதி விதியைப் பூர்த்திசெய்கிறேன்.">I confirm I meet the women-only eligibility requirement.<RequiredMark /></Bilingual></span>
             </label><FieldError id={`${id}-eligible`} message={formIssues.eligible} /></>}
-            <label className="terms">
-              <input
-                name="adMeasurementConsent"
-                id={`${id}-adMeasurementConsent`}
-                type="checkbox"
-                checked={adConsent}
-                onChange={(event) => {
-                  const allowed = event.currentTarget.checked;
-                  setAdConsent(allowed);
-                  applyAdConsentChoice(allowed ? "allowed" : "declined");
-                }}
-              />
-              <span>
-                <Bilingual tamil="போட்டிப் பக்க வருகைகளையும் பதிவு நிறைவையும் மெட்டா பிக்சல் மூலம் அளவிட அனுமதிக்கிறேன். தனிப்பட்ட விவரங்கள் அல்லது படங்கள் பகிரப்படாது. (விருப்பம்)">
-                  I allow optional campaign measurement via Meta Pixel to measure competition visits and registration completions. No personal details or photos are shared. (optional)
-                </Bilingual>{" "}
-                <a
-                  href={legalLinks.privacy ?? "https://www.facebook.com/privacy/policy/"}
-                  target={legalLinks.privacy ? undefined : "_blank"}
-                  rel={legalLinks.privacy ? undefined : "noopener noreferrer"}
-                >
-                  Privacy notice
-                </a>
-              </span>
-            </label>
           </>
         )}
         <div className="form-actions">

@@ -745,7 +745,6 @@ label.terms { display: flex; align-items: flex-start; gap: 9px; min-height: 40px
 .analytics-banner p { font-size: .85rem; margin: 0 0 10px; line-height: 1.45; }
 .analytics-banner .analytics-notice { font-size: .75rem; }
 .analytics-banner a { text-decoration: underline; }
-.footer-ad-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .85rem; margin-top: 6px; }
 .thank-you-section { padding-block: clamp(28px, 5vw, 56px); }
 .thank-you-shell { max-width: 720px; }
 .thank-you-reference { display: grid; gap: 12px; }

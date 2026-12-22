@@ -4,54 +4,50 @@ import {
   adConsentStorageKey,
   clarityConsentStorageKey,
   createLeadTracker,
+  createPageViewTracker,
   hasAdTrackingConsent,
   initializeMetaPixel,
+  isMetaPixelAuthorized,
   metaPixelId,
-  readAdConsent,
   revokeMetaPixel,
-  saveAdConsent,
 } from "../lib/meta-pixel.ts";
 
-test("initial consent absent or declined keeps Meta Pixel disabled and blocks Lead", () => {
+const prodOrigin = "https://event.riochildrenshospital.com";
+
+test("authorization allows eligible production competition routes unless declined", () => {
   const absent = new Map();
-  assert.equal(hasAdTrackingConsent((k) => absent.get(k) ?? null), false);
-
-  const onlyClarity = new Map([[clarityConsentStorageKey, "allowed"]]);
-  assert.equal(hasAdTrackingConsent((k) => onlyClarity.get(k) ?? null), false);
-
-  const declined = new Map([[adConsentStorageKey, "declined"]]);
-  assert.equal(hasAdTrackingConsent((k) => declined.get(k) ?? null), false);
-
-  const target = {};
-  const loadedScripts = [];
+  assert.equal(isMetaPixelAuthorized({ origin: prodOrigin, pathname: "/" }), true);
+  assert.equal(isMetaPixelAuthorized({ origin: prodOrigin, pathname: "/registration" }), true);
+  assert.equal(isMetaPixelAuthorized({ origin: prodOrigin, pathname: "/thank-you" }), true);
   assert.equal(
-    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => hasAdTrackingConsent((k) => declined.get(k) ?? null)),
-    false,
-  );
-  assert.equal(loadedScripts.length, 0);
-  assert.equal(target.fbq, undefined);
-
-  const fbqCalls = [];
-  const tracker = createLeadTracker({
-    hasConsent: () => hasAdTrackingConsent((k) => declined.get(k) ?? null),
-    getFbq: () => (...args) => fbqCalls.push(args),
-  });
-  assert.equal(tracker.trackLead("RIO001-W1-01"), false);
-  assert.equal(fbqCalls.length, 0);
-});
-
-test("consent granted initializes Pixel once with grant -> init -> PageView and fires Lead once with zero PII", () => {
-  const store = new Map([[adConsentStorageKey, "allowed"]]);
-  const target = {};
-  const loadedScripts = [];
-
-  assert.equal(
-    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => hasAdTrackingConsent((k) => store.get(k) ?? null)),
+    hasAdTrackingConsent((k) => absent.get(k) ?? null, { origin: prodOrigin, pathname: "/registration" }),
     true,
   );
-  // Repeated init does not reload script or duplicate init/PageView
+
+  // Ineligible origins and paths are blocked
+  assert.equal(isMetaPixelAuthorized({ origin: "http://127.0.0.1:3000", pathname: "/" }), false);
+  assert.equal(isMetaPixelAuthorized({ origin: prodOrigin, pathname: "/admin" }), false);
+
+  // Explicit opt-out or Clarity-only consent is respected
+  const declined = new Map([[adConsentStorageKey, "declined"]]);
   assert.equal(
-    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => hasAdTrackingConsent((k) => store.get(k) ?? null)),
+    hasAdTrackingConsent((k) => declined.get(k) ?? null, { origin: prodOrigin, pathname: "/" }),
+    false,
+  );
+  const onlyClarity = new Map([[clarityConsentStorageKey, "allowed"]]);
+  assert.equal(hasAdTrackingConsent((k) => onlyClarity.get(k) ?? null), false);
+});
+
+test("Pixel initializes once with grant -> init and tracks PageView once per eligible navigation", () => {
+  const target = {};
+  const loadedScripts = [];
+
+  assert.equal(
+    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => true),
+    true,
+  );
+  assert.equal(
+    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => true),
     true,
   );
 
@@ -59,34 +55,74 @@ test("consent granted initializes Pixel once with grant -> init -> PageView and 
   assert.deepEqual(target.fbq.queue, [
     ["consent", "grant"],
     ["init", metaPixelId],
-    ["track", "PageView"],
     ["consent", "grant"],
   ]);
 
-  const fbqCalls = [];
-  const tracker = createLeadTracker({
-    hasConsent: () => hasAdTrackingConsent((k) => store.get(k) ?? null),
-    getFbq: () => (...args) => fbqCalls.push(args),
+  const pageViews = [];
+  const pvTracker = createPageViewTracker({
+    isAuthorized: (path) => isMetaPixelAuthorized({ origin: prodOrigin, pathname: path }),
+    getFbq: () => (...args) => pageViews.push(args),
   });
 
-  // Unconfirmed/failed submission never fires Lead
+  // Landing -> re-render -> Registration -> re-render -> Thank You
+  assert.equal(pvTracker.trackPageView("/"), true);
+  assert.equal(pvTracker.trackPageView("/"), false);
+  assert.equal(pvTracker.trackPageView("/registration"), true);
+  assert.equal(pvTracker.trackPageView("/registration"), false);
+  assert.equal(pvTracker.trackPageView("/thank-you"), true);
+  assert.equal(pvTracker.trackPageView("/admin"), false);
+
+  assert.deepEqual(pageViews, [
+    ["track", "PageView"],
+    ["track", "PageView"],
+    ["track", "PageView"],
+  ]);
+});
+
+test("Lead fires once per confirmed submission with zero PII and blocks failed/duplicate/declined attempts", () => {
+  const map = new Map();
+  const storage = {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, value),
+  };
+  const fbqCalls = [];
+  const tracker = createLeadTracker({
+    hasConsent: () => hasAdTrackingConsent((k) => map.get(k) ?? null, { origin: prodOrigin, pathname: "/registration" }),
+    getFbq: () => (...args) => fbqCalls.push(args),
+    storage,
+  });
+
+  // Unconfirmed or failed submission never fires Lead
   assert.equal(tracker.trackLead(undefined), false);
   assert.equal(tracker.trackLead(""), false);
   assert.equal(fbqCalls.length, 0);
 
-  // Confirmed submission fires Lead once with no participant identifiers
-  assert.equal(tracker.trackLead("RIO001-W1-01"), true);
-  assert.equal(tracker.trackLead("RIO001-W1-01"), false);
+  // Confirmed submission fires Lead once with no PII
+  assert.equal(tracker.trackLead("RIO241-W1-01"), true);
+  assert.equal(tracker.trackLead("RIO241-W1-01"), false);
+
+  // Remount / back navigation deduplicates via sessionStorage
+  const remountedTracker = createLeadTracker({
+    hasConsent: () => hasAdTrackingConsent((k) => map.get(k) ?? null, { origin: prodOrigin, pathname: "/registration" }),
+    getFbq: () => (...args) => fbqCalls.push(args),
+    storage,
+  });
+  assert.equal(remountedTracker.trackLead("RIO241-W1-01"), false);
+  assert.deepEqual(fbqCalls, [["track", "Lead"]]);
+
+  // Declined preference blocks subsequent Lead
+  map.set(adConsentStorageKey, "declined");
+  assert.equal(remountedTracker.trackLead("RIO241-W1-02"), false);
   assert.deepEqual(fbqCalls, [["track", "Lead"]]);
 });
 
-test("same-tab consent granted -> withdrawn -> re-granted preserves Pixel instance and avoids duplicate PageView", () => {
-  let consent = "allowed";
+test("revoking and re-authorizing preserves Pixel instance without reloading script", () => {
+  let authorized = true;
   const target = {};
   const loadedScripts = [];
 
   assert.equal(
-    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => consent === "allowed"),
+    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => authorized),
     true,
   );
 
@@ -98,32 +134,19 @@ test("same-tab consent granted -> withdrawn -> re-granted preserves Pixel instan
   };
   target._fbq = target.fbq;
 
-  const tracker = createLeadTracker({
-    hasConsent: () => consent === "allowed",
-    getFbq: () => target.fbq,
-  });
-
-  // 1. Withdraw consent in same tab
-  consent = "declined";
+  authorized = false;
   revokeMetaPixel(target);
   assert.equal(typeof target.fbq, "function");
-  assert.equal(target._fbq, target.fbq);
-  assert.equal(tracker.trackLead("RIO001-W1-02"), false);
 
-  // 2. Re-grant consent in same tab without reloading
-  consent = "allowed";
+  authorized = true;
   assert.equal(
-    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => consent === "allowed"),
+    initializeMetaPixel(target, (src) => loadedScripts.push(src), () => authorized),
     true,
   );
-
-  // Script is not loaded twice, PageView is not duplicated, and Lead works on the preserved Pixel instance
   assert.equal(loadedScripts.length, 1);
-  assert.equal(tracker.trackLead("RIO001-W1-03"), true);
   assert.deepEqual(calls, [
     ["consent", "revoke"],
     ["consent", "grant"],
-    ["track", "Lead"],
   ]);
 });
 
@@ -139,43 +162,4 @@ test("registration succeeds when Meta Pixel script is blocked or throws", () => 
     getFbq: () => () => { throw new Error("Blocked by client"); },
   });
   assert.equal(throwingTracker.trackLead("RIO001-W1-05"), false);
-});
-
-test("saveAdConsent updates ad consent storage and dispatches update without affecting Clarity consent", () => {
-  const store = new Map([[clarityConsentStorageKey, "allowed"]]);
-  let events = 0;
-
-  saveAdConsent("allowed", (k, v) => store.set(k, v), () => { events += 1; });
-  assert.equal(readAdConsent((k) => store.get(k) ?? null), "allowed");
-  assert.equal(hasAdTrackingConsent((k) => store.get(k) ?? null), true);
-  assert.equal(store.get(clarityConsentStorageKey), "allowed");
-  assert.equal(events, 1);
-
-  saveAdConsent("declined", (k, v) => store.set(k, v), () => { events += 1; });
-  assert.equal(readAdConsent((k) => store.get(k) ?? null), "declined");
-  assert.equal(hasAdTrackingConsent((k) => store.get(k) ?? null), false);
-  assert.equal(events, 2);
-});
-
-test("sessionStorage Lead deduplication prevents duplicate Lead across remount or back navigation", () => {
-  const map = new Map();
-  const storage = {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => map.set(key, value),
-  };
-  const fbqCalls = [];
-  const tracker1 = createLeadTracker({
-    hasConsent: () => true,
-    getFbq: () => (...args) => fbqCalls.push(args),
-    storage,
-  });
-  assert.equal(tracker1.trackLead("RIO241-W1-01"), true);
-
-  const tracker2 = createLeadTracker({
-    hasConsent: () => true,
-    getFbq: () => (...args) => fbqCalls.push(args),
-    storage,
-  });
-  assert.equal(tracker2.trackLead("RIO241-W1-01"), false);
-  assert.deepEqual(fbqCalls, [["track", "Lead"]]);
 });

@@ -1,18 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import {
   adConsentUpdatedEvent,
+  createPageViewTracker,
   initializeMetaPixel,
+  isMetaPixelAuthorized,
   readAdConsent,
   revokeMetaPixel,
-  saveAdConsent,
-  type AdConsentChoice,
 } from "../lib/meta-pixel";
 
 const scriptId = "rio-meta-pixel-script";
 
-function startMetaPixel(): boolean {
+function currentAuthorization(pathname: string): boolean {
+  if (typeof window === "undefined") return false;
+  return isMetaPixelAuthorized({
+    origin: window.location.origin,
+    pathname,
+    consent: readAdConsent((key) => localStorage.getItem(key)),
+  });
+}
+
+function startMetaPixel(pathname: string): boolean {
   if (typeof window === "undefined") return false;
   return initializeMetaPixel(
     window as unknown as { fbq?: (...args: unknown[]) => void; _fbq?: (...args: unknown[]) => void },
@@ -24,30 +34,27 @@ function startMetaPixel(): boolean {
       script.src = src;
       document.head.appendChild(script);
     },
-    () => readAdConsent((key) => localStorage.getItem(key)) === "allowed",
+    () => currentAuthorization(pathname),
   );
-}
-
-export function applyAdConsentChoice(next: AdConsentChoice): void {
-  saveAdConsent(
-    next,
-    (key, value) => localStorage.setItem(key, value),
-    () => window.dispatchEvent(new Event(adConsentUpdatedEvent)),
-  );
-  if (next === "allowed") {
-    startMetaPixel();
-  } else {
-    revokeMetaPixel(window as unknown as { fbq?: (...args: unknown[]) => void; _fbq?: (...args: unknown[]) => void });
-  }
 }
 
 export function MetaPixelConsent() {
+  const pathname = usePathname() || "/";
+  const pageViewTracker = useRef(
+    createPageViewTracker({
+      isAuthorized: (path) => currentAuthorization(path),
+      getFbq: () => (window as { fbq?: (...args: unknown[]) => void }).fbq,
+    }),
+  );
+
   useEffect(() => {
     const syncState = () => {
-      const saved = readAdConsent((key) => localStorage.getItem(key));
-      if (saved === "allowed") {
-        startMetaPixel();
-      } else if (saved === "declined") {
+      if (currentAuthorization(pathname)) {
+        if (startMetaPixel(pathname)) {
+          pageViewTracker.current.trackPageView(pathname);
+        }
+      } else {
+        pageViewTracker.current.reset();
         revokeMetaPixel(window as unknown as { fbq?: (...args: unknown[]) => void; _fbq?: (...args: unknown[]) => void });
       }
     };
@@ -60,38 +67,7 @@ export function MetaPixelConsent() {
       window.removeEventListener("storage", syncState);
       window.removeEventListener(adConsentUpdatedEvent, syncState);
     };
-  }, []);
+  }, [pathname]);
 
   return null;
-}
-
-export function AdConsentPreference() {
-  const [allowed, setAllowed] = useState(false);
-
-  useEffect(() => {
-    const sync = () => {
-      setAllowed(readAdConsent((key) => localStorage.getItem(key)) === "allowed");
-    };
-    const timer = window.setTimeout(sync, 0);
-    window.addEventListener("storage", sync);
-    window.addEventListener(adConsentUpdatedEvent, sync);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("storage", sync);
-      window.removeEventListener(adConsentUpdatedEvent, sync);
-    };
-  }, []);
-
-  return (
-    <div id="privacy-measurement" className="footer-ad-consent">
-      <span>Campaign measurement: {allowed ? "Allowed" : "Off"}</span>
-      <button
-        type="button"
-        className="text-link"
-        onClick={() => applyAdConsentChoice(allowed ? "declined" : "allowed")}
-      >
-        {allowed ? "Withdraw consent" : "Allow measurement"}
-      </button>
-    </div>
-  );
 }

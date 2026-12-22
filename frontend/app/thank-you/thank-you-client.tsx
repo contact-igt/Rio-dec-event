@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "../header";
-import { AdConsentPreference } from "../meta-pixel";
 import { Bilingual, RegistrationText } from "../registration-copy";
 import {
   clearThankYouConfirmation,
@@ -189,7 +188,6 @@ export function ThankYouClient() {
                     <Bilingual tamil="போட்டி முகப்புக்குத் திரும்பவும்">Back to Event Website</Bilingual>
                   </Link>
                 </div>
-                <AdConsentPreference />
               </section>
             )}
           </div>

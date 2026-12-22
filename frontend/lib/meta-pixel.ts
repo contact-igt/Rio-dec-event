@@ -1,10 +1,13 @@
 export const metaPixelId = "2209604346605021";
 export const adConsentStorageKey = "rio-ad-consent-v1";
 export const clarityConsentStorageKey = "rio-analytics-consent-v1";
+export const firedLeadsStorageKey = "rio-meta-pixel-fired-leads-v1";
+export const adConsentUpdatedEvent = "rio-ad-consent-updated";
+
+export const authorizedMetaPixelOrigins = new Set(["https://event.riochildrenshospital.com"]);
+export const eligibleMetaPixelPaths = new Set(["/", "/registration", "/thank-you"]);
 
 export type AdConsentChoice = "allowed" | "declined";
-
-export const adConsentUpdatedEvent = "rio-ad-consent-updated";
 
 export function readAdConsent(readStorage: (key: string) => string | null): AdConsentChoice | undefined {
   try {
@@ -16,39 +19,41 @@ export function readAdConsent(readStorage: (key: string) => string | null): AdCo
   return undefined;
 }
 
-export function saveAdConsent(
-  choice: AdConsentChoice,
-  writeStorage?: (key: string, value: string) => void,
-  dispatch?: () => void,
-): void {
-  try {
-    writeStorage?.(adConsentStorageKey, choice);
-  } catch {
-    // Keep choice in-memory if storage is unavailable.
-  }
-  try {
-    dispatch?.();
-  } catch {
-    // Ignore event dispatch errors in non-DOM environments.
-  }
+export function isMetaPixelAuthorized({
+  origin,
+  pathname,
+  consent,
+}: {
+  origin: string;
+  pathname: string;
+  consent?: AdConsentChoice;
+}): boolean {
+  if (consent === "declined") return false;
+  return authorizedMetaPixelOrigins.has(origin) && eligibleMetaPixelPaths.has(pathname);
 }
 
-export function hasAdTrackingConsent(readStorage: (key: string) => string | null): boolean {
-  // Clarity homepage analytics consent does not authorize Meta advertising tracking.
-  return readAdConsent(readStorage) === "allowed";
+export function hasAdTrackingConsent(
+  readStorage: (key: string) => string | null,
+  location?: { origin: string; pathname: string },
+): boolean {
+  const consent = readAdConsent(readStorage);
+  if (consent === "declined") return false;
+  if (location) {
+    return isMetaPixelAuthorized({ origin: location.origin, pathname: location.pathname, consent });
+  }
+  return consent === "allowed";
 }
 
 type FbqFn = (...args: unknown[]) => void;
 
 const initializedTargets = new WeakSet<object>();
-const pageViewTrackedTargets = new WeakSet<object>();
 
 export function initializeMetaPixel(
   target: { fbq?: FbqFn; _fbq?: FbqFn },
   loadScript: (src: string) => void,
-  hasConsent: () => boolean,
+  isAuthorized: () => boolean,
 ): boolean {
-  if (!hasConsent()) return false;
+  if (!isAuthorized()) return false;
   try {
     if (!target.fbq) {
       const queue: FbqFn & { callMethod?: FbqFn; queue?: unknown[][]; push?: FbqFn; loaded?: boolean; version?: string } =
@@ -65,9 +70,7 @@ export function initializeMetaPixel(
       loadScript("https://connect.facebook.net/en_US/fbevents.js");
       target.fbq("consent", "grant");
       target.fbq("init", metaPixelId);
-      target.fbq("track", "PageView");
       initializedTargets.add(target);
-      pageViewTrackedTargets.add(target);
       return true;
     }
 
@@ -76,20 +79,44 @@ export function initializeMetaPixel(
       target.fbq("init", metaPixelId);
       initializedTargets.add(target);
     }
-    if (!pageViewTrackedTargets.has(target)) {
-      target.fbq("track", "PageView");
-      pageViewTrackedTargets.add(target);
-    }
     return true;
   } catch {
     return false;
   }
 }
 
+export function createPageViewTracker({
+  isAuthorized,
+  getFbq,
+}: {
+  isAuthorized: (pathname: string) => boolean;
+  getFbq: () => FbqFn | undefined;
+}) {
+  let lastTrackedPath: string | undefined;
+  return {
+    trackPageView(pathname: string): boolean {
+      if (!isAuthorized(pathname) || lastTrackedPath === pathname) {
+        return false;
+      }
+      try {
+        const fbq = getFbq();
+        if (typeof fbq !== "function") return false;
+        fbq("track", "PageView");
+        lastTrackedPath = pathname;
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    reset() {
+      lastTrackedPath = undefined;
+    },
+  };
+}
+
 export function revokeMetaPixel(
   target: { fbq?: FbqFn; _fbq?: FbqFn },
 ): void {
-  // Keep the loaded Pixel instance intact so same-tab re-consent can call consent("grant").
   try {
     if (typeof target.fbq === "function") {
       target.fbq("consent", "revoke");
@@ -98,10 +125,6 @@ export function revokeMetaPixel(
     // Ignore errors from blocked or partially loaded Meta scripts.
   }
 }
-
-
-
-export const firedLeadsStorageKey = "rio-meta-pixel-fired-leads-v1";
 
 function readFiredLeads(storage?: Pick<Storage, "getItem"> | null): Set<string> {
   if (!storage) return new Set();
