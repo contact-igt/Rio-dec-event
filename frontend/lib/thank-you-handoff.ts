@@ -114,9 +114,6 @@ export function formatConfirmationReceiptText(confirmation: ThankYouConfirmation
     `Registration ID: ${confirmation.publicId}`,
     `Submission ID: ${confirmation.submissionId}`,
   ];
-  if (confirmation.returningCode) {
-    lines.push(`Private Returning Code: ${confirmation.returningCode}`);
-  }
   if (confirmation.week !== undefined) {
     lines.push(`Competition Week: Week ${confirmation.week}`);
   }
@@ -125,11 +122,10 @@ export function formatConfirmationReceiptText(confirmation: ThankYouConfirmation
   }
   lines.push(
     "",
-    "How to use your Private Returning Code:",
+    "How to submit another entry or check updates:",
     "1. Visit https://event.riochildrenshospital.com/registration",
-    "2. Choose 'Submit Another Kolam' (Returning Participant).",
-    "3. Enter your registered WhatsApp number and your Private Returning Code.",
-    "4. Keep your Private Returning Code private and do not share it publicly.",
+    "2. Choose 'Submit Another Kolam' or 'Participant Updates & Certificates'.",
+    "3. Enter your Registration ID and your registered WhatsApp number.",
   );
   return lines.join("\n");
 }

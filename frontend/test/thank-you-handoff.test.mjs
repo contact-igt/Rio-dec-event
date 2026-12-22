@@ -46,7 +46,7 @@ test("thank-you handoff stores confirmation, survives refresh within TTL, and cl
   const receipt = formatConfirmationReceiptText(written);
   assert.match(receipt, /Registration ID: RIO241/);
   assert.match(receipt, /Submission ID: RIO241-W1-01/);
-  assert.match(receipt, /Private Returning Code: RIO241\.secret-proof/);
+  assert.doesNotMatch(receipt, /Private Returning Code/);
 
   // Expired handoff is rejected and removed
   now += thankYouTtlMs + 1;

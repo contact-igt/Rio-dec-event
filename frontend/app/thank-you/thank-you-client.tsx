@@ -11,7 +11,7 @@ import {
   type ThankYouConfirmation,
 } from "../../lib/thank-you-handoff";
 
-type CopyTarget = "publicId" | "submissionId" | "returningCode";
+type CopyTarget = "publicId" | "submissionId";
 
 export function ThankYouClient() {
   const [confirmation, setConfirmation] = useState<ThankYouConfirmation | undefined>(undefined);
@@ -139,37 +139,20 @@ export function ThankYouClient() {
                     </button>
                   </div>
 
-                  {confirmation.returningCode && (
-                    <div className="thank-you-row">
-                      <div>
-                        <dt><RegistrationText text="Private Returning Code" /></dt>
-                        <dd><code style={{ overflowWrap: "anywhere" }}>{confirmation.returningCode}</code></dd>
-                      </div>
-                      <button
-                        type="button"
-                        className="button secondary thank-you-copy"
-                        onClick={() => copyValue("returningCode", confirmation.returningCode!)}
-                      >
-                        {copied === "returningCode" ? "Copied" : "Copy Code"}
-                      </button>
-                    </div>
-                  )}
                 </dl>
 
-                {confirmation.returningCode && (
-                  <div className="thank-you-instructions">
-                    <h2>
-                      <Bilingual tamil="மறுபதிவுக் குறியீட்டைப் பயன்படுத்தும் முறை">
-                        How to use your Private Returning Code
-                      </Bilingual>
-                    </h2>
-                    <p>
-                      <Bilingual tamil="எதிர்காலப் போட்டி வாரங்களில் மீண்டும் பதிவு செய்யாமல் புதிய கோலங்களைச் சமர்ப்பிக்க, பதிவுப் பக்கத்தில் உங்கள் வாட்ஸ்அப் எண்ணுடன் இந்தத் தனிப்பட்ட மறுபதிவுக் குறியீட்டைப் பயன்படுத்துங்கள். இதைத் தனிப்பட்டதாக வைத்திருங்கள்.">
-                        Save your Registration ID and Private Returning Code. For future entries, visit the registration page, choose &ldquo;Submit Another Kolam&rdquo;, and enter your registered WhatsApp number with this Private Returning Code. Keep it private.
-                      </Bilingual>
-                    </p>
-                  </div>
-                )}
+                <div className="thank-you-instructions">
+                  <h2>
+                    <Bilingual tamil="அடுத்த சமர்ப்பிப்புகளுக்கு உங்கள் பதிவு எண்ணைப் பயன்படுத்துங்கள்">
+                      Use your Registration ID for future entries
+                    </Bilingual>
+                  </h2>
+                  <p>
+                    <Bilingual tamil="எதிர்காலப் போட்டி நாட்களில் புதிய கோலங்களைச் சமர்ப்பிக்கவும் முடிவுகளைப் பார்க்கவும், பதிவுப் பக்கத்தில் உங்கள் பதிவு எண்ணையும் பதிவுசெய்த வாட்ஸ்அப் எண்ணையும் பயன்படுத்துங்கள்.">
+                      Save your Registration ID and Submission ID. For future entries or to check updates, visit the registration page and enter your Registration ID along with your registered WhatsApp number.
+                    </Bilingual>
+                  </p>
+                </div>
 
                 <div className="thank-you-actions">
                   <button type="button" className="button secondary" onClick={downloadConfirmation}>

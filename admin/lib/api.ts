@@ -12,7 +12,7 @@ export type PersonDetail = Person & { relationName: string; address: string; con
   photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null };
 export type Entry = {
   publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number; exclusiveFinal?: boolean }; slot: number;
-  submittedAt: string; score?: number | null; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
+  entryKey?: string | null; submittedAt: string; score?: number | null; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
 };
 export const roundLabel = (round: Pick<Round, "number" | "exclusiveFinal">) => round.exclusiveFinal ? "Final round" : `Week ${round.number}`;
 export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
@@ -21,7 +21,7 @@ export type EntryDetail = Omit<Entry, "participant"> & { participant: PersonDeta
   photoCheckStatus?: "PENDING" | "COMPLETE" | "FAILED" | "PARTIAL";
   photoMatches?: { entry: string; week: number; kind: ImageKind; sourceKind: ImageKind; exact: boolean; similar: boolean; filename: boolean; accessible: boolean }[] };
 export type ParticipantDetail = PersonDetail & {
-  submissions: Entry[]; page: number; limit: number;
+  submissions: Entry[]; totalPhotos?: number; page: number; limit: number;
   weeks: { week: number; completed: number; remaining: number | null }[];
 };
 export type Page<T> = { rows: T[]; total: number; page: number; limit: number; reviewCounts?: { reviewed: number; pending: number } };

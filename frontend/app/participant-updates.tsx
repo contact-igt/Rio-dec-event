@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { prizes } from "./content";
-import { RegistrationText } from "./registration-copy";
+import { Bilingual, RegistrationText } from "./registration-copy";
 
 type Updates = { competitionId?: string; registered: boolean; submissions: number; weeks: { week: number; place: number; certificate: boolean }[];
   entries?: { week: number; submissionId: string; final?: boolean; submittedOn?: string; underReview?: boolean; status: "PENDING" | "SHORTLISTED" | "NOT_SHORTLISTED" }[];
@@ -11,7 +10,7 @@ type Updates = { competitionId?: string; registered: boolean; submissions: numbe
   finalRound?: { eligible: boolean; submissionOpen: boolean; canSubmit: boolean; published: boolean; shortlisted: boolean };
   final?: { published: boolean; place: number; certificate: boolean; prizeTitle?: string | null } };
 
-type Credentials = { whatsapp: string; returningCode: string };
+type Credentials = { whatsapp: string; registrationId: string };
 const benefits = [
   ["Check your shortlist status", "See whether your Kolam is shortlisted each week.", "M8 5H5v16h14V5h-3M8 3h8v5H8zM8 14l3 3 5-6"],
   ["Check final winner status", "See whether you received a published final prize.", "M8 4h8v6a4 4 0 0 1-8 0Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8"],
@@ -22,7 +21,7 @@ const benefits = [
 function fetchUpdates(credentials: Credentials, week?: number | "FINAL", signal?: AbortSignal, competitionId?: string) {
   return fetch(`/api/private-test/${week ? "certificate" : "updates"}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-    body: JSON.stringify({ ...credentials,week,competitionId }), signal,
+    body: JSON.stringify({ ...credentials, week, competitionId }), signal,
   });
 }
 
@@ -33,11 +32,11 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
   const [busy, setBusy] = useState(false);
   const [mobileInput, setMobileInput] = useState("");
   const whatsapp = credentials?.whatsapp;
-  const returningCode = credentials?.returningCode;
+  const registrationId = credentials?.registrationId;
   useEffect(() => {
-    if (!whatsapp || !returningCode || process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
+    if (!whatsapp || !registrationId || process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return;
     const controller = new AbortController();
-    void fetchUpdates({ whatsapp, returningCode }, undefined, controller.signal).then(async (response) => {
+    void fetchUpdates({ whatsapp, registrationId }, undefined, controller.signal).then(async (response) => {
       if (!response.ok) throw new Error("Updates unavailable");
       const result: Updates = await response.json();
       if (!controller.signal.aborted) { setUpdates(result); setError(""); }
@@ -45,7 +44,7 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
       if (!controller.signal.aborted) setError("Could not load your updates. Use Check updates to try again.");
     });
     return () => controller.abort();
-  }, [whatsapp, returningCode]);
+  }, [whatsapp, registrationId]);
   if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return null;
 
   async function request(week?: number | "FINAL") {
@@ -56,11 +55,12 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
     if (!week) setUpdates(undefined);
     try {
       const response = await fetchUpdates(credentials ?? {
-        whatsapp: String(input?.get("whatsapp") ?? ""), returningCode: String(input?.get("returningCode") ?? "").trim(),
-      }, week,undefined,week === "FINAL" ? updates?.competitionId : undefined);
+        whatsapp: String(input?.get("whatsapp") ?? ""),
+        registrationId: String(input?.get("registrationId") ?? "").trim().toUpperCase(),
+      }, week, undefined, week === "FINAL" ? updates?.competitionId : undefined);
       if (response.status === 401) {
         setUpdates(undefined);
-        setError("Check your mobile number and private returning code.");
+        setError("Check your Registration ID and registered mobile number.");
         return;
       }
       if (!response.ok) {
@@ -100,14 +100,13 @@ export function ParticipantUpdates({ credentials }: { credentials?: Credentials 
       <div className="registration updates-lookup">
       {credentials ? <button type="button" className="text-button" disabled={busy} onClick={() => void request()}>Check Updates</button> :
       <form ref={form} method="post" action="/api/private-test/updates" className="form-grid" onSubmit={check} onChange={() => { setUpdates(undefined); setError(""); }}>
-        <div className="field full"><label htmlFor="updates-mobile">Mobile number</label>
+        <div className="field full"><label htmlFor="updates-registration-id"><Bilingual tamil="பதிவு எண்">Registration ID</Bilingual></label>
+          <input id="updates-registration-id" name="registrationId" type="text" autoComplete="off" required maxLength={22} placeholder="RIO001" /></div>
+        <div className="field full"><label htmlFor="updates-mobile"><Bilingual tamil="பதிவுசெய்த மொபைல் எண்">Registered mobile number</Bilingual></label>
           <input id="updates-mobile" name="whatsapp" type="tel" autoComplete="tel" required maxLength={40}
             value={mobileInput} onChange={(event) => setMobileInput(event.target.value)} /></div>
-        <div className="field full"><label htmlFor="updates-code">Private returning code</label>
-          <input id="updates-code" name="returningCode" type="password" autoComplete="new-password" required maxLength={84} /></div>
         <button type="submit" className="button" disabled={busy}>Check Updates</button>
       </form>}
-      {!credentials && <ReturningCodeRecovery mobile={mobileInput} />}
       {busy && <p className="form-status" role="status">Checking participant updates…</p>}
       {error && <p className="form-status" role="alert">{error}</p>}
       {updates && <div className="form-status" role="status">
