@@ -9,6 +9,7 @@ import { ReturningCodeRecovery } from "./returning-code-recovery";
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 import { retryPhotoRequest } from "./photo-upload-retry";
+import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
 const revisedPhotoLimit = 20 * 1024 * 1024;
@@ -335,6 +336,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const focusInvalid = useRef(false);
   const confirmation = useRef<HTMLElement>(null);
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
+  const leadTracker = useRef(
+    createLeadTracker({
+      hasConsent: () => hasAdTrackingConsent((key) => localStorage.getItem(key)),
+      getFbq: () => (window as { fbq?: (...args: unknown[]) => void }).fbq,
+    }),
+  );
   const partialConfirmation = useRef<HTMLDListElement>(null);
   const normalized = normalizePhone(draft.values.whatsapp);
   const mobilePattern = workflow || official
@@ -693,7 +700,9 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         (!(workflow && official) || (confirmedEntry && entryReference.startsWith(registeredParticipantRef.current + "-W")));
       if (submitted && uploadResult && typeof uploadResult.publicId === "string") {
         submissionLock.current = "saved";
-        setSubmissionId(typeof uploadResult.submissionId === "string" ? uploadResult.submissionId : uploadResult.publicId);
+        const confirmedId = typeof uploadResult.submissionId === "string" ? uploadResult.submissionId : uploadResult.publicId;
+        leadTracker.current.trackLead(confirmedId);
+        setSubmissionId(confirmedId);
         setPublicId(registeredParticipantRef.current);
         if (typeof uploadResult.week === "number" && typeof uploadResult.remaining === "number") {
           setReceipt({ week: uploadResult.week, remaining: uploadResult.remaining, returning: isReturning,
