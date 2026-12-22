@@ -11,7 +11,7 @@ const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
 const competitionWeeks = { number: { gte: 1, lte: 3 } };
 const entrySelect = (exclusiveFinal: boolean) => ({
-  publicId: true, slot: true, submittedAt: true, status: true,
+  publicId: true, slot: true, entryKey: true, submittedAt: true, status: true,
   participant: { select: { publicId: true, name: true } },
   round: { select: { number: true, exclusiveFinal } },
   images: { select: { kind: true }, take: 2 },
@@ -181,20 +181,25 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
       },
     });
     if (!person) return missing(response);
-    const rounds = await db.round.findMany({
-      where: access.rounds,
-      orderBy: { number: "asc" },
-      select: {
-        ...roundSelect, exclusiveFinal: Boolean(access.competitionId),
-        _count: { select: { submissions: { where: { ...access.submissions, participant: { publicId: id } } } } },
-      },
-    });
+    const [rounds, totalPhotos] = await Promise.all([
+      db.round.findMany({
+        where: access.rounds,
+        orderBy: { number: "asc" },
+        select: {
+          ...roundSelect, exclusiveFinal: Boolean(access.competitionId),
+          _count: { select: { submissions: { where: { ...access.submissions, participant: { publicId: id } } } } },
+        },
+      }),
+      db.submissionImage.count({
+        where: { submission: { ...access.submissions, participant: { publicId: id } } },
+      }),
+    ]);
     const currentRound = activeWeek(timing(rounds));
     const weeks = rounds.map(({ number, _count }) => ({
       week: number, completed: _count.submissions,
       remaining: number === currentRound ? Math.max(0, 2 - _count.submissions) : null,
     }));
-    return response.json({ ...person, submissions: person.submissions.map(withSubmissionId), weeks, page, limit });
+    return response.json({ ...person, totalPhotos, submissions: person.submissions.map(withSubmissionId), weeks, page, limit });
   });
 
   router.get("/rounds", async (_request, response) => {
