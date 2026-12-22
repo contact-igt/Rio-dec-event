@@ -484,7 +484,32 @@ export function createPrivateWebsiteAdapterApp(
     if (response.status !== 204 && response.status !== 401) throw new AdapterError(503, "RECOVERY_UNAVAILABLE", "Could not verify your returning code.");
     return response.status === 204 ? reference : undefined;
   }
-  const requireParticipant = "Check the WhatsApp number and its private returning code.";
+  const lookupAttempts = new Map<string, { windowStart: number; count: number }>();
+  function consumeRateLimit(key: string, maxRequests: number, now: number): number | undefined {
+    const current = lookupAttempts.get(key);
+    if (!current || now - current.windowStart >= 60_000) {
+      if (lookupAttempts.size > 4000) lookupAttempts.clear();
+      lookupAttempts.set(key, { windowStart: now, count: 1 });
+      return undefined;
+    }
+    if (++current.count > maxRequests) {
+      return Math.max(1, Math.ceil((60_000 - (now - current.windowStart)) / 1000));
+    }
+    return undefined;
+  }
+  function enforceLookupRateLimit(request: express.Request, response: express.Response, identifier?: string | null): boolean {
+    const now = Date.now();
+    const targetKey = identifier ? `id:${identifier}` : `socket:${request.ip || "unknown"}`;
+    const targetLimit = identifier ? 15 : 30;
+    const retryAfter = consumeRateLimit(targetKey, targetLimit, now) ?? consumeRateLimit("__global__", 300, now);
+    if (retryAfter !== undefined) {
+      response.set("Retry-After", String(retryAfter));
+      response.status(429).json({ code: "RATE_LIMITED", message: "Too many attempts. Please wait a minute and try again." });
+      return false;
+    }
+    return true;
+  }
+  const requireParticipant = "Check your Registration ID and registered mobile number.";
   const mobileInputMessage = config.indianMobiles
     ? "Enter a valid 10-digit Indian mobile number, with or without +91."
     : "Use a fictional test mobile number in the +1 202 555 0100–0199 range.";
@@ -560,7 +585,7 @@ export function createPrivateWebsiteAdapterApp(
     response.set("Access-Control-Expose-Headers", "Retry-After");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "POST");
-      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket, X-RIO-Competition, X-RIO-Round");
+      response.set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, X-RIO-Participant-Code, X-RIO-Participant-Id, X-RIO-Participant-Mobile, X-RIO-Demo-Ticket, X-RIO-Competition, X-RIO-Round");
       response.status(204).end();
       return;
     }
@@ -635,17 +660,27 @@ export function createPrivateWebsiteAdapterApp(
   if (config.participantWorkflow) app.post("/api/private-test/member-status", requireSameOrigin,
     express.json({ limit: "4kb", inflate: false }), async (request, response) => {
       const phone = normalizeMobile(request.body?.whatsapp);
+      if (!enforceLookupRateLimit(request, response, phone)) return;
       if (!phone) {
         return response.status(422).json({ code: "INVALID_PARTICIPANT_INPUT", message: mobileInputMessage });
       }
       const code: unknown = request.body?.returningCode;
-      const authenticated = code === undefined ? undefined : await authorizedReference(code, phone);
-      const suppliedId = request.body?.registrationId;
-      const reference = suppliedId === undefined || typeof suppliedId === "string" && authenticated === suppliedId.trim().toUpperCase()
-        ? authenticated : undefined;
-      if ((code !== undefined || suppliedId !== undefined) && !reference) return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+      const suppliedId: unknown = request.body?.registrationId;
+      const normalizedSuppliedId = typeof suppliedId === "string" ? suppliedId.trim().toUpperCase() : undefined;
+      let reference: string | undefined;
+      let authenticatedByCode = false;
+      if (code !== undefined) {
+        const authenticated = await authorizedReference(code, phone);
+        reference = suppliedId === undefined || authenticated === normalizedSuppliedId ? authenticated : undefined;
+        authenticatedByCode = Boolean(reference);
+      } else if (suppliedId !== undefined) {
+        reference = normalizedSuppliedId && isParticipantId(normalizedSuppliedId) ? normalizedSuppliedId : undefined;
+      }
+      if ((code !== undefined || suppliedId !== undefined) && !reference) {
+        return response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
+      }
       try {
-        if (request.body?.profile !== undefined && (!config.clientWorkflow || !reference)) return response.sendStatus(401);
+        if (request.body?.profile !== undefined && (!config.clientWorkflow || !authenticatedByCode)) return response.sendStatus(401);
         const upstream = await memberStatus(phone, reference, request.body?.profile,request.body?.competitionId,request.body?.roundId);
         const payload = await readJsonSafe(upstream);
         if (upstream.ok && payload) return response.json(payload);
@@ -659,7 +694,13 @@ export function createPrivateWebsiteAdapterApp(
   if (config.participantWorkflow) app.post(["/api/private-test/updates", "/api/private-test/certificate"], requireSameOrigin,
     express.json({ limit: "1kb", inflate: false }), async (request, response) => {
       const phone = normalizeMobile(request.body?.whatsapp);
-      const reference = phone && await authorizedReference(request.body?.returningCode, phone);
+      if (!enforceLookupRateLimit(request, response, phone)) return;
+      const code: unknown = request.body?.returningCode;
+      const suppliedId: unknown = request.body?.registrationId;
+      const normalizedSuppliedId = typeof suppliedId === "string" ? suppliedId.trim().toUpperCase() : undefined;
+      const reference = phone && (code !== undefined
+        ? await authorizedReference(code, phone)
+        : normalizedSuppliedId && isParticipantId(normalizedSuppliedId) ? normalizedSuppliedId : undefined);
       if (!phone || !reference) return response.sendStatus(401);
       const operation = request.path.endsWith("/certificate") ? "certificate" : "updates";
       const competitionId: unknown = request.body?.competitionId;
@@ -840,13 +881,36 @@ export function createPrivateWebsiteAdapterApp(
       }
       if (config.participantWorkflow) {
         const phone = normalizeMobile(request.get("X-RIO-Participant-Mobile"));
+        const participantCode = request.get("X-RIO-Participant-Code");
+        if (!participantCode && !enforceLookupRateLimit(request, response, phone)) return;
+        const participantIdHeader = request.get("X-RIO-Participant-Id")?.trim().toUpperCase();
         try {
-          const reference = phone && await authorizedReference(request.get("X-RIO-Participant-Code"), phone);
+          let reference: string | undefined;
+          let verifiedByLookup = false;
+          if (participantCode) {
+            reference = phone ? await authorizedReference(participantCode, phone) : undefined;
+          } else if (phone && participantIdHeader && isParticipantId(participantIdHeader)) {
+            const status = await memberStatus(phone, participantIdHeader).catch(() => null);
+            const member = status && await readJsonSafe(status);
+            if (!status) {
+              response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
+              return;
+            }
+            if (status.status === 409 || status.status === 403) {
+              const failure = submissionError(status.status, member?.code);
+              response.status(failure.status).json(failure);
+              return;
+            }
+            if (status.ok && member?.registered && typeof member.publicId === "string") {
+              reference = member.publicId;
+              verifiedByLookup = true;
+            }
+          }
           if (!phone || !reference) {
             response.status(401).json({ code: "PARTICIPANT_AUTH_REQUIRED", message: requireParticipant });
             return;
           }
-          response.locals.photoParticipant = { phone, reference };
+          response.locals.photoParticipant = { phone, reference, verifiedByLookup };
         } catch {
           response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
           return;

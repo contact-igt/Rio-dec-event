@@ -1582,3 +1582,201 @@ test("20 MiB adapter advertises limit, accepts two 20 MiB photos, rejects 20 MiB
   });
   assert.equal(multipartTooLarge.status, 413);
 });
+
+test("returning participant workflow accepts Registration ID + mobile without returning code and blocks profile mutations", async (t) => {
+  const origin = "https://event.riochildrenshospital.com";
+  const mobile = "+919876543210";
+  const validId = "RIO241";
+  let dailySubmitted = false;
+
+  const { app: adapterApp } = createPrivateWebsiteAdapterApp(
+    {
+      adapterOrigin: origin,
+      upstreamBaseUrl: "http://127.0.0.1:4001",
+      upstreamOrigin: "https://internal.example",
+      operatorToken: "operator-token",
+      staticDir: ".",
+      participantWorkflow: true,
+      clientWorkflow: true,
+      indianMobiles: true,
+      demoDeadline: Date.now() + 60_000,
+      maxPhotoBytes: standardPhotoBytes,
+    },
+    async (url, init) => {
+      const target = String(url);
+      if (target.endsWith("/api/private-photo-submissions/member-status")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.whatsapp === mobile && body.publicId === validId) {
+          return new Response(JSON.stringify({
+            registered: true,
+            publicId: validId,
+            week: 1,
+            remaining: dailySubmitted ? 0 : 1,
+            allowance: "DAILY",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ code: "PARTICIPANT_AUTH_REQUIRED" }), { status: 401 });
+      }
+      if (target.endsWith("/api/private-results/updates")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.whatsapp === mobile && body.publicId === validId) {
+          return new Response(JSON.stringify({ registered: true, submissions: dailySubmitted ? 2 : 1, weeks: [] }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(null, { status: 401 });
+      }
+      if (target.endsWith("/api/private-photo-submissions/grants")) {
+        return new Response(JSON.stringify({ uploadGrant: "grant-token" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/api/private-photo-submissions")) {
+        if (dailySubmitted) {
+          return new Response(JSON.stringify({ code: "DAILY_LIMIT_REACHED" }), {
+            status: 409, headers: { "Content-Type": "application/json" },
+          });
+        }
+        dailySubmitted = true;
+        return new Response(JSON.stringify({
+          publicId: `RIO-${randomUUID()}`,
+          submissionId: "RIO241-W1-02",
+          week: 1,
+          remaining: 0,
+        }), { status: 201, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(null, { status: 404 });
+    },
+    async () => Date.now() + 60_000,
+  );
+  const server = adapterApp.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" };
+
+  // Valid Registration ID + mobile succeeds on member-status & updates
+  const statusOk = await fetch(`${base}/api/private-test/member-status`, {
+    method: "POST", headers, body: JSON.stringify({ whatsapp: "9876543210", registrationId: "rio241" }),
+  });
+  assert.equal(statusOk.status, 200);
+  assert.equal((await statusOk.json()).publicId, validId);
+
+  const updatesOk = await fetch(`${base}/api/private-test/updates`, {
+    method: "POST", headers, body: JSON.stringify({ whatsapp: mobile, registrationId: validId }),
+  });
+  assert.equal(updatesOk.status, 200);
+  assert.equal((await updatesOk.json()).registered, true);
+
+  // Mismatched Registration ID or unknown mobile fails with 401
+  const mismatch = await fetch(`${base}/api/private-test/member-status`, {
+    method: "POST", headers, body: JSON.stringify({ whatsapp: mobile, registrationId: "RIO999" }),
+  });
+  assert.equal(mismatch.status, 401);
+
+  const updatesMismatch = await fetch(`${base}/api/private-test/updates`, {
+    method: "POST", headers, body: JSON.stringify({ whatsapp: mobile, registrationId: "RIO999" }),
+  });
+  assert.equal(updatesMismatch.status, 401);
+
+  // Profile mutation without returning code is blocked (401)
+  const profileBlocked = await fetch(`${base}/api/private-test/member-status`, {
+    method: "POST", headers, body: JSON.stringify({
+      whatsapp: mobile, registrationId: validId,
+      profile: { address: "New Address", instagramConfirmed: true, photoUsageConsent: false },
+    }),
+  });
+  assert.equal(profileBlocked.status, 401);
+
+  // Returning photo submission succeeds with X-RIO-Participant-Id + X-RIO-Participant-Mobile
+  const form = new FormData();
+  form.set("publicId", validId);
+  form.set("kolam", new Blob([Buffer.from([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }), "kolam.jpg");
+  form.set("verification", new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" }), "person.png");
+  const submitRes = await fetch(`${base}/api/private-test/submissions`, {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "Sec-Fetch-Site": "same-origin",
+      "Idempotency-Key": randomUUID(),
+      "X-RIO-Participant-Id": validId,
+      "X-RIO-Participant-Mobile": mobile,
+    },
+    body: form,
+  });
+  assert.equal(submitRes.status, 201);
+  assert.equal((await submitRes.json()).submissionId, "RIO241-W1-02");
+
+  // Second submission on the same IST day is rejected with 409 DAILY_LIMIT_REACHED
+  const dupRes = await fetch(`${base}/api/private-test/submissions`, {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "Sec-Fetch-Site": "same-origin",
+      "Idempotency-Key": randomUUID(),
+      "X-RIO-Participant-Id": validId,
+      "X-RIO-Participant-Mobile": mobile,
+    },
+    body: form,
+  });
+  assert.equal(dupRes.status, 409);
+  assert.equal((await dupRes.json()).code, "DAILY_LIMIT_REACHED");
+});
+
+test("lookup rate limiting isolates concurrent participants behind shared proxy and ignores spoofed X-Forwarded-For", async (t) => {
+  const origin = "https://event.riochildrenshospital.com";
+  const { app: adapterApp } = createPrivateWebsiteAdapterApp(
+    {
+      adapterOrigin: origin,
+      upstreamBaseUrl: "http://127.0.0.1:4001",
+      upstreamOrigin: "https://internal.example",
+      operatorToken: "operator-token",
+      staticDir: ".",
+      participantWorkflow: true,
+      clientWorkflow: true,
+      indianMobiles: true,
+      demoDeadline: Date.now() + 60_000,
+      maxPhotoBytes: standardPhotoBytes,
+    },
+    async () => new Response(JSON.stringify({ registered: true, publicId: "RIO241", week: 1, remaining: 1 }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+    async () => Date.now() + 60_000,
+  );
+  const server = adapterApp.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" };
+
+  // 35 distinct concurrent participants behind the same proxy socket IP do not trigger false 429
+  for (let i = 0; i < 35; i++) {
+    const mobile = `+9198765430${String(i).padStart(2, "0")}`;
+    const res = await fetch(`${base}/api/private-test/member-status`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ whatsapp: mobile, registrationId: `RIO${100 + i}` }),
+    });
+    assert.equal(res.status, 200);
+  }
+
+  // Repeated lookups targeting one mobile fail with 429 even when X-Forwarded-For / X-Real-IP are spoofed
+  const targetMobile = "+919999988888";
+  for (let i = 0; i < 15; i++) {
+    const res = await fetch(`${base}/api/private-test/member-status`, {
+      method: "POST",
+      headers: { ...headers, "X-Forwarded-For": `203.0.113.${i + 1}`, "X-Real-IP": `198.51.100.${i + 1}` },
+      body: JSON.stringify({ whatsapp: targetMobile, registrationId: "RIO241" }),
+    });
+    assert.equal(res.status, 200);
+  }
+  const throttled = await fetch(`${base}/api/private-test/member-status`, {
+    method: "POST",
+    headers: { ...headers, "X-Forwarded-For": "203.0.113.250", "X-Real-IP": "198.51.100.250" },
+    body: JSON.stringify({ whatsapp: targetMobile, registrationId: "RIO241" }),
+  });
+  assert.equal(throttled.status, 429);
+  assert.equal((await throttled.json()).code, "RATE_LIMITED");
+  assert.ok(Number(throttled.headers.get("Retry-After")) >= 1);
+});

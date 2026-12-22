@@ -389,3 +389,95 @@ test("GET /submissions returns single-request reviewCounts for judges with pagin
 
   t.diagnostic(`Single /submissions call with reviewCounts completed in ${elapsedMs}ms (${dbCalls} parallel DB calls vs 3 HTTP requests)`);
 });
+
+test("admin participant detail returns multi-day submission history and total photograph count for RIO241", async (t) => {
+  const origin = "https://admin.example";
+  const account = await createAdminAccount("admin@example.invalid", "AdminPass123456!");
+  const db = {
+    participant: {
+      findUnique: async ({ where }) => {
+        if (where.publicId !== "RIO241") return null;
+        return {
+          publicId: "RIO241",
+          name: "Ananya",
+          age: 29,
+          whatsapp: "+919876543210",
+          email: null,
+          locality: "Adyar",
+          address: "10 Temple Street",
+          consentAt: new Date("2026-12-20T09:00:00Z"),
+          createdAt: new Date("2026-12-20T09:00:00Z"),
+          _count: { submissions: 3 },
+          submissions: [
+            {
+              publicId: "RIO-sub-3",
+              slot: 3,
+              entryKey: "2026-12-22",
+              submittedAt: new Date("2026-12-22T08:00:00Z"),
+              status: "SUBMITTED",
+              participant: { publicId: "RIO241", name: "Ananya" },
+              round: { number: 1, exclusiveFinal: false },
+              images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
+            },
+            {
+              publicId: "RIO-sub-2",
+              slot: 2,
+              entryKey: "2026-12-21",
+              submittedAt: new Date("2026-12-21T08:00:00Z"),
+              status: "SUBMITTED",
+              participant: { publicId: "RIO241", name: "Ananya" },
+              round: { number: 1, exclusiveFinal: false },
+              images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
+            },
+            {
+              publicId: "RIO-sub-1",
+              slot: 1,
+              entryKey: "2026-12-20",
+              submittedAt: new Date("2026-12-20T09:05:00Z"),
+              status: "SUBMITTED",
+              participant: { publicId: "RIO241", name: "Ananya" },
+              round: { number: 1, exclusiveFinal: false },
+              images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
+            },
+          ],
+        };
+      },
+    },
+    round: {
+      findMany: async () => [{
+        number: 1,
+        status: "OPEN",
+        opensAt: new Date("2026-12-19T00:00:00Z"),
+        closesAt: new Date("2026-12-26T00:00:00Z"),
+        exclusiveFinal: false,
+        _count: { submissions: 3 },
+      }],
+    },
+    submissionImage: {
+      count: async ({ where }) => (where?.submission?.participant?.publicId === "RIO241" ? 6 : 0),
+    },
+  };
+
+  const app = createAdminApp({ db, account, origin });
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}/api/admin`;
+
+  const login = await fetch(`${base}/auth/login`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: account.email, password: "AdminPass123456!" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  const res = await fetch(`${base}/participants/RIO241?page=1&limit=30`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  const detail = await res.json();
+  assert.equal(detail.publicId, "RIO241");
+  assert.equal(detail._count.submissions, 3);
+  assert.equal(detail.totalPhotos, 6);
+  assert.equal(detail.submissions.length, 3);
+  assert.deepEqual(detail.submissions.map((s) => s.entryKey), ["2026-12-22", "2026-12-21", "2026-12-20"]);
+  assert.ok(detail.submissions.every((s) => s.images.length === 2));
+});
