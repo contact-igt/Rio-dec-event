@@ -80,6 +80,7 @@ const tamilCopy: Record<string, string> = {
   "Too many attempts. Please wait a minute and try again.": "பல முறை முயன்றுவிட்டீர்கள். ஒரு நிமிடம் காத்திருந்து மீண்டும் முயலுங்கள்.",
   "This WhatsApp number is registered. Use your private returning code.": "இந்த வாட்ஸ்அப் எண் ஏற்கெனவே பதிவாகியுள்ளது. உங்கள் தனிப்பட்ட குறியீட்டைப் பயன்படுத்துங்கள்.",
   "This WhatsApp number is already registered.": "இந்த வாட்ஸ்அப் எண் ஏற்கெனவே பதிவாகியுள்ளது.",
+  "This WhatsApp number is already registered. If you would like to submit another Kolam entry, click the button below.": "இந்த WhatsApp எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது. நீங்கள் மேலும் ஒரு கோலத்தைச் சமர்ப்பிக்க விரும்பினால், கீழே உள்ள பொத்தானைக் கிளிக் செய்யவும்.",
   "Could not save your additional registration details. Check them and try again.": "கூடுதல் பதிவு விவரங்களைச் சேமிக்க முடியவில்லை. அவற்றைச் சரிபார்த்து மீண்டும் முயலுங்கள்.",
   "The private participant proof could not be confirmed.": "பங்கேற்பாளரின் தனிப்பட்ட அடையாளத்தை உறுதிசெய்ய முடியவில்லை.",
   "Photo upload did not complete. Your registration is saved—retry uploading your photographs without registering again.": "புகைப்படப் பதிவேற்றம் முடியவில்லை. உங்கள் பதிவு சேமிக்கப்பட்டுள்ளது. மீண்டும் பதிவு செய்யாமல் புகைப்படங்களைப் பதிவேற்றுங்கள்.",

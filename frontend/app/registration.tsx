@@ -11,7 +11,7 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 import { retryPhotoRequest } from "./photo-upload-retry";
 import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
-import { clearVerificationIssues, isReturningVerificationPending, matchesVerifiedMember } from "../lib/returning-lookup";
+import { clearVerificationIssues, isReturningVerificationPending, matchesVerifiedMember, resolveDuplicateRegistrationError } from "../lib/returning-lookup";
 import { clearRegistrationRecovery, readRegistrationRecovery, writeRegistrationRecovery } from "../lib/mobile-registration-recovery";
 import { createPhotoThumbnail } from "../lib/photo-thumbnail";
 
@@ -356,6 +356,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [registeredParticipantId, setRegisteredParticipantId] = useState<string>();
   const [submissionId, setSubmissionId] = useState<string>();
   const [error, setError] = useState("");
+  const [duplicateRegistered, setDuplicateRegistered] = useState(false);
   const submissionLock = useRef<"idle" | "saving" | "saved">("idle");
   const lookupSequenceRef = useRef(0);
   const registeredParticipantRef = useRef<string | undefined>(undefined);
@@ -588,6 +589,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     setRegistrationId("");
     setFormIssues({});
     setError("");
+    setDuplicateRegistered(false);
     heading.current?.focus();
   }
 
@@ -676,19 +678,28 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           } else if (regResult?.code === "ROUND_CLOSED") {
             setError(registrationClosedMessage);
             return;
-          } else if (regResponse.status === 409 && (!workflow || regResult?.code === "ALREADY_REGISTERED")) {
-            if (workflow) {
-              setMember((current) => current && current.mobile === mobile ? { ...current, registered: true, remaining: null } : current);
-            }
-            setError(workflow ? "This WhatsApp number is already registered. Use Submit Another Kolam with your Registration ID." : "This WhatsApp number is already registered.");
-            return;
-          } else if (regResponse.ok || regResponse.status >= 500) {
-            setError(registrationUnconfirmed);
-            return;
-          } else if (typeof regResult?.message === "string") {
-            setError(regResult.message);
-            return;
           } else {
+            const duplicate = resolveDuplicateRegistrationError({
+              status: regResponse.status,
+              code: typeof regResult?.code === "string" ? regResult.code : undefined,
+              workflow,
+            });
+            if (duplicate) {
+              if (workflow) {
+                setMember((current) => current && current.mobile === mobile ? { ...current, registered: true, remaining: null } : current);
+              }
+              setDuplicateRegistered(duplicate.showReturningAction);
+              setError(duplicate.message);
+              return;
+            }
+            if (regResponse.ok || regResponse.status >= 500) {
+              setError(registrationUnconfirmed);
+              return;
+            }
+            if (typeof regResult?.message === "string") {
+              setError(regResult.message);
+              return;
+            }
             setError("Registration is temporarily unavailable. Please try again.");
             return;
           }
@@ -846,6 +857,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     event.preventDefault();
     if (submissionLock.current !== "idle" || checkingMobile) return;
     setError("");
+    setDuplicateRegistered(false);
     if (submissionWindowClosed) {
       setFormIssues({});
       setError(finalOpen ? finalEligibilityMessage : registrationClosedMessage);
@@ -994,6 +1006,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       <form ref={formRef} key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" noValidate
         onChange={(event) => {
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
+          if (field === "whatsapp" && duplicateRegistered) setDuplicateRegistered(false);
           if (!formIssues[field] || field === "photo-1" || field === "photo-2") return;
           const form = event.currentTarget;
           const issue = collectIssues(form, readRegistrationProfile(form), true)[field];
@@ -1130,6 +1143,15 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             {error ? (
               <>
                 <p><RegistrationText text={error} /></p>
+                {duplicateRegistered && workflow && !returning && (
+                  <div className="form-actions">
+                    <button type="button" className="button" onClick={() => {
+                      changeMode();
+                    }}>
+                      <RegistrationText text="Submit Another Kolam" />
+                    </button>
+                  </div>
+                )}
                 {registeredParticipantId && (
                   <p>
                     <Bilingual tamil={`உங்கள் பதிவு எண் ${registeredParticipantId} சேமிக்கப்பட்டுள்ளது. மேலே உள்ள Retry Photo Upload பொத்தானை அழுத்தவும் அல்லது உங்கள் பதிவு எண் மற்றும் வாட்ஸ்அப் எண்ணுடன் 'Submit Another Kolam' வழியாக முயற்சிக்கவும்.`}>

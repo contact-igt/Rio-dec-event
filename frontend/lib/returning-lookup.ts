@@ -59,3 +59,28 @@ export function clearVerificationIssues<T extends { registrationId?: string; wha
   delete next.whatsapp;
   return next;
 }
+
+export const duplicateRegistrationWorkflowMessage =
+  "This WhatsApp number is already registered. If you would like to submit another Kolam entry, click the button below.";
+
+export const duplicateRegistrationSimpleMessage =
+  "This WhatsApp number is already registered.";
+
+export function resolveDuplicateRegistrationError({
+  status,
+  code,
+  workflow,
+}: {
+  status: number;
+  code?: string;
+  workflow: boolean;
+}): { isDuplicate: boolean; showReturningAction: boolean; message: string } | undefined {
+  if (status !== 409 || code !== "ALREADY_REGISTERED") {
+    return undefined;
+  }
+  return {
+    isDuplicate: true,
+    showReturningAction: workflow,
+    message: workflow ? duplicateRegistrationWorkflowMessage : duplicateRegistrationSimpleMessage,
+  };
+}
