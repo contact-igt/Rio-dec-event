@@ -11,6 +11,7 @@ import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./reg
 import { retryPhotoRequest } from "./photo-upload-retry";
 import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
+import { clearVerificationIssues, isReturningVerificationPending, matchesVerifiedMember } from "../lib/returning-lookup";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
 const revisedPhotoLimit = 20 * 1024 * 1024;
@@ -321,6 +322,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [submissionId, setSubmissionId] = useState<string>();
   const [error, setError] = useState("");
   const submissionLock = useRef<"idle" | "saving" | "saved">("idle");
+  const lookupSequenceRef = useRef(0);
   const registeredParticipantRef = useRef<string | undefined>(undefined);
   const participantProof = useRef<{ mobile: string; registrationId: string; code?: string; context?: EntryContext } | undefined>(undefined);
   const uploadIdempotencyKeyRef = useRef<string | undefined>(undefined);
@@ -350,11 +352,10 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     ? indianMobiles || official ? "Enter a valid 10-digit Indian mobile number, with or without +91." : "Enter an approved test WhatsApp number."
     : "Enter a 10-digit Indian number or an international number with its + country code.";
   const mobile = mobilePattern.test(normalized) ? normalized : "";
-  const currentMember = member?.mobile === mobile ? member : undefined;
   const isReturning = returning;
   const trimmedRegistrationId = registrationId.trim().toUpperCase();
   const lookupRegistrationId = returning && participantIdPattern.test(trimmedRegistrationId) ? trimmedRegistrationId : "";
-  const verifiedMember = currentMember?.registrationId === lookupRegistrationId ? currentMember : undefined;
+  const verifiedMember = matchesVerifiedMember(member, { mobile, registrationId: lookupRegistrationId });
   const finalEligibilityMessage = "Only published shortlisted participants may enter the final round.";
   const finalAllowanceMessage = "Each shortlisted participant can submit only one Kolam entry during the entire final round.";
   const finalSubmittedMessage = "You have already submitted your final-round entry.";
@@ -364,7 +365,17 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
     : verifiedMember?.allowance === "FINAL_ONCE" ? finalSubmittedMessage : weeklyLimitMessage;
   const activeLookupError = lookupError?.mobile === mobile && lookupError?.registrationId === lookupRegistrationId ? lookupError : undefined;
   const submissionWindowClosed = competitionOpen === false && !(finalOpen && isReturning);
-  const checkingMobile = !submissionWindowClosed && workflow && mobile && (!isReturning || Boolean(lookupRegistrationId)) && !verifiedMember && !activeLookupError && !registeredParticipantId && !publicId;
+  const checkingMobile = isReturningVerificationPending({
+    submissionWindowClosed,
+    workflow,
+    mobile,
+    isReturning,
+    lookupRegistrationId,
+    hasVerifiedMember: Boolean(verifiedMember),
+    hasLookupError: Boolean(activeLookupError),
+    registeredParticipantId,
+    publicId,
+  });
   const missing = !registeredParticipantId && isReturning ? verifiedMember?.missingProfile : undefined;
   const fields: FieldName[] = isReturning ? ["whatsapp", ...(missing?.address ? ["address" as const] : [])] : Object.keys(registrationFields) as FieldName[];
   const headingId = `${id}-heading`;
@@ -481,9 +492,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
 
   useEffect(() => {
     if (submissionWindowClosed || !workflow || !mobile || (isReturning && !lookupRegistrationId) || registeredParticipantId || publicId) return;
+    const sequence = ++lookupSequenceRef.current;
     const controller = new AbortController();
     const report = (message: string, reason?: string) => {
-      if (!controller.signal.aborted) setLookupError({ mobile, registrationId: lookupRegistrationId, message, reason });
+      if (!controller.signal.aborted && lookupSequenceRef.current === sequence) {
+        setLookupError({ mobile, registrationId: lookupRegistrationId, message, reason });
+      }
     };
     const timer = setTimeout(async () => {
       try {
@@ -493,7 +507,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           body: JSON.stringify({ whatsapp: mobile, ...(isReturning && lookupRegistrationId ? { registrationId: lookupRegistrationId } : {}) }),
         });
         const result = await readJsonSafely(response);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || lookupSequenceRef.current !== sequence) return;
         if (response.status === 401 && result?.code === "PARTICIPANT_AUTH_REQUIRED") {
           report("Check your Registration ID and registered mobile number.", result.code);
           return;
@@ -506,6 +520,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
         }
         const resolvedPublicId = typeof result.publicId === "string" && participantIdPattern.test(result.publicId) ? result.publicId : undefined;
         setLookupError(undefined);
+        setFormIssues((current) => clearVerificationIssues(current));
         const requirements = result.missingProfile as Partial<MissingProfile> | undefined;
         const missingProfile = requirements ? { address: requirements.address === true, instagram: requirements.instagram === true,
           consent: requirements.consent === true } : undefined;
@@ -779,7 +794,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submissionLock.current !== "idle") return;
+    if (submissionLock.current !== "idle" || checkingMobile) return;
     setError("");
     if (submissionWindowClosed) {
       setFormIssues({});
@@ -919,7 +934,12 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
             <input id={`${id}-registrationId`} name="registrationId" type="text" value={registrationId} required autoComplete="off" maxLength={22}
               placeholder="RIO001" aria-invalid={formIssues.registrationId ? true : undefined}
               aria-describedby={formIssues.registrationId ? `${id}-registrationId-error` : undefined}
-              onChange={(event) => { setRegistrationId(event.target.value); setLookupError(undefined); setError(""); }} />
+              onChange={(event) => {
+                setRegistrationId(event.target.value);
+                setLookupError(undefined);
+                setError("");
+                clearIssue("registrationId");
+              }} />
             <FieldError id={`${id}-registrationId`} message={formIssues.registrationId} />
           </div>}
           {fields.map((field) => <RegistrationField key={field} field={field} prefix={id}
@@ -1028,8 +1048,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           </>
         )}
         <div className="form-actions">
-          <button type="submit" className="button" disabled={submitting} aria-describedby={previewNote ? previewId : undefined}>
-            {submitLabel}
+          <button type="submit" className="button" disabled={submitting || Boolean(checkingMobile)} aria-describedby={previewNote ? previewId : undefined}>
+            {checkingMobile ? "Verifying Registration…" : submitLabel}
           </button>
         </div>
         </>}
