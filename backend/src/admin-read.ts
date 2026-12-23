@@ -11,7 +11,7 @@ const completed = { status: "SUBMITTED" } as const;
 const roundSelect = { number: true, status: true, opensAt: true, closesAt: true } as const;
 const competitionWeeks = { number: { gte: 1, lte: 3 } };
 const entrySelect = (exclusiveFinal: boolean) => ({
-  publicId: true, slot: true, entryKey: true, submittedAt: true, status: true,
+  publicId: true, slot: true, submittedAt: true, status: true,
   participant: { select: { publicId: true, name: true } },
   round: { select: { number: true, exclusiveFinal } },
   images: { select: { kind: true }, take: 2 },
