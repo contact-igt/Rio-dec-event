@@ -13,7 +13,7 @@ import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
 import { clearVerificationIssues, isReturningVerificationPending, matchesVerifiedMember, resolveDuplicateRegistrationError } from "../lib/returning-lookup";
 import { clearRegistrationRecovery, readRegistrationRecovery, writeRegistrationRecovery } from "../lib/mobile-registration-recovery";
-import { createPhotoThumbnail } from "../lib/photo-thumbnail";
+import { arePhotoFilesIdentical, createPhotoThumbnail } from "../lib/photo-thumbnail";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
 const revisedPhotoLimit = 20 * 1024 * 1024;
@@ -297,10 +297,8 @@ const photoBusy = "Photo uploads are busy. Your photos are still selected. Wait 
 const hostedPhotoGateway = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
 
 async function checkSelectedPhotos(main: File | undefined, person: File, signal: AbortSignal) {
-  if (main) {
-    const [first, second] = await Promise.all([main, person].map(async file =>
-      new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))));
-    if (first.every((byte, index) => byte === second[index])) return "Choose two different photos.";
+  if (main && await arePhotoFilesIdentical(main, person)) {
+    return "Choose two different photos.";
   }
   const { response, payload: result } = await retryPhotoRequest(async () => {
     const target = await uploadTarget();
@@ -483,7 +481,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
 
   useEffect(() => {
     if (!submitting && error) {
-      (partialConfirmation.current ?? errorSummaryRef.current)?.focus();
+      (errorSummaryRef.current ?? partialConfirmation.current)?.focus();
     }
   }, [submitting, error]);
 

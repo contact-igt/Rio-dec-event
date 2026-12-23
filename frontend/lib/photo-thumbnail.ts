@@ -26,7 +26,14 @@ export async function createPhotoThumbnail(
   }
   let bitmap: ImageBitmap | undefined;
   try {
-    bitmap = await createImageBitmap(file);
+    try {
+      bitmap = await createImageBitmap(file, {
+        resizeWidth: maxDimension,
+        resizeQuality: "medium",
+      });
+    } catch {
+      bitmap = await createImageBitmap(file);
+    }
     const target = scaledThumbnailSize(bitmap.width, bitmap.height, maxDimension);
     const canvas = document.createElement("canvas");
     canvas.width = target.width;
@@ -47,4 +54,20 @@ export async function createPhotoThumbnail(
   } finally {
     bitmap?.close();
   }
+}
+
+export async function arePhotoFilesIdentical(
+  firstFile: Pick<Blob, "size" | "arrayBuffer">,
+  secondFile: Pick<Blob, "size" | "arrayBuffer">,
+): Promise<boolean> {
+  if (firstFile.size !== secondFile.size) {
+    return false;
+  }
+  const firstDigest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", await firstFile.arrayBuffer()),
+  );
+  const secondDigest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", await secondFile.arrayBuffer()),
+  );
+  return firstDigest.every((byte, index) => byte === secondDigest[index]);
 }

@@ -170,11 +170,12 @@ function dateRange(opens: string, closes: string, exclusiveClose = false, format
 
 export function CompetitionLanding({ publicOnly = false }: { publicOnly?: boolean }) {
   // The recording document must neither fetch participant results nor mount participant workflows.
-  const { state,loading,failed,retry } = usePublicCompetition(!publicOnly);
+  const { state,draftKey: ownedDraftKey,loading,failed,retry } = usePublicCompetition(!publicOnly);
   const registrationHref = publicOnly ? "/registration#registration" : "#registration";
   const hosted = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
   const official = process.env.NEXT_PUBLIC_RIO_OFFICIAL_SITE === "true" || state?.reusable===true && state.demo===false;
   const owned = official || state?.reusable === true || hosted && (loading || failed);
+  const draftKey = owned ? ownedDraftKey : "standard";
   const active = state?.reusable && state.active;
   const displayState = official ? undefined : state;
   const displayActive = displayState?.reusable && displayState.active;
@@ -207,7 +208,7 @@ export function CompetitionLanding({ publicOnly = false }: { publicOnly?: boolea
       <a className="skip-link" href="#main-content">Skip to content</a>
       <div id="top" />
       <Header publicOnly={publicOnly} />
-      <RegistrationDraftProvider key={owned ? `${state?.id ?? ""}:${state?.activeRound ?? ""}` : "standard"}>
+      <RegistrationDraftProvider key={draftKey}>
         <main id="main-content" className="landing">
           {hosted && state?.demo && !official && (
             <p className="shell demo-notice">Client demo only. Use fictional details and non-sensitive sample photos. Official competition registration is closed.</p>
