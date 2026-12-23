@@ -390,12 +390,55 @@ test("GET /submissions returns single-request reviewCounts for judges with pagin
   t.diagnostic(`Single /submissions call with reviewCounts completed in ${elapsedMs}ms (${dbCalls} parallel DB calls vs 3 HTTP requests)`);
 });
 
-test("admin participant detail returns multi-day submission history and total photograph count for RIO241", async (t) => {
+test("admin participant detail returns multi-day submission history and total photograph count for RIO241 without selecting entryKey", async (t) => {
   const origin = "https://admin.example";
   const account = await createAdminAccount("admin@example.invalid", "AdminPass123456!");
+  const requestedEntrySelects = [];
+  const sampleEntries = [
+    {
+      id: "00000000-0000-4000-8000-000000000103",
+      roundId: "00000000-0000-4000-8000-000000000001",
+      publicId: "RIO-00000000-0000-4000-8000-000000000103",
+      slot: 3,
+      submittedAt: new Date("2026-12-22T08:00:00Z"),
+      status: "SUBMITTED",
+      participant: { publicId: "RIO241", name: "Ananya" },
+      round: { number: 1, exclusiveFinal: false },
+      images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000102",
+      roundId: "00000000-0000-4000-8000-000000000001",
+      publicId: "RIO-sub-2",
+      slot: 2,
+      submittedAt: new Date("2026-12-21T08:00:00Z"),
+      status: "SUBMITTED",
+      participant: { publicId: "RIO241", name: "Ananya" },
+      round: { number: 1, exclusiveFinal: false },
+      images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000101",
+      roundId: "00000000-0000-4000-8000-000000000001",
+      publicId: "RIO-sub-1",
+      slot: 1,
+      submittedAt: new Date("2026-12-20T09:05:00Z"),
+      status: "SUBMITTED",
+      participant: { publicId: "RIO241", name: "Ananya" },
+      round: { number: 1, exclusiveFinal: false },
+      images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
+    },
+  ];
+  function assertNoEntryKey(select) {
+    requestedEntrySelects.push(select);
+    assert.equal("entryKey" in (select ?? {}), false);
+  }
   const db = {
+    $transaction: async (fn) => fn(db),
     participant: {
-      findUnique: async ({ where }) => {
+      count: async () => 1,
+      findUnique: async ({ where, select }) => {
+        assertNoEntryKey(select?.submissions?.select);
         if (where.publicId !== "RIO241") return null;
         return {
           publicId: "RIO241",
@@ -408,38 +451,7 @@ test("admin participant detail returns multi-day submission history and total ph
           consentAt: new Date("2026-12-20T09:00:00Z"),
           createdAt: new Date("2026-12-20T09:00:00Z"),
           _count: { submissions: 3 },
-          submissions: [
-            {
-              publicId: "RIO-sub-3",
-              slot: 3,
-              entryKey: "2026-12-22",
-              submittedAt: new Date("2026-12-22T08:00:00Z"),
-              status: "SUBMITTED",
-              participant: { publicId: "RIO241", name: "Ananya" },
-              round: { number: 1, exclusiveFinal: false },
-              images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
-            },
-            {
-              publicId: "RIO-sub-2",
-              slot: 2,
-              entryKey: "2026-12-21",
-              submittedAt: new Date("2026-12-21T08:00:00Z"),
-              status: "SUBMITTED",
-              participant: { publicId: "RIO241", name: "Ananya" },
-              round: { number: 1, exclusiveFinal: false },
-              images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
-            },
-            {
-              publicId: "RIO-sub-1",
-              slot: 1,
-              entryKey: "2026-12-20",
-              submittedAt: new Date("2026-12-20T09:05:00Z"),
-              status: "SUBMITTED",
-              participant: { publicId: "RIO241", name: "Ananya" },
-              round: { number: 1, exclusiveFinal: false },
-              images: [{ kind: "MAIN" }, { kind: "VERIFICATION" }],
-            },
-          ],
+          submissions: sampleEntries,
         };
       },
     },
@@ -452,6 +464,37 @@ test("admin participant detail returns multi-day submission history and total ph
         exclusiveFinal: false,
         _count: { submissions: 3 },
       }],
+    },
+    submission: {
+      count: async () => 3,
+      findMany: async ({ select }) => {
+        assertNoEntryKey(select);
+        return sampleEntries;
+      },
+      findUnique: async ({ select }) => {
+        assertNoEntryKey(select);
+        return {
+          ...sampleEntries[0],
+          participant: {
+            publicId: "RIO241", name: "Ananya", age: 29, whatsapp: "+919876543210",
+            email: null, locality: "Adyar", address: "10 Temple Street",
+            consentAt: new Date("2026-12-20T09:00:00Z"), createdAt: new Date("2026-12-20T09:00:00Z"),
+            _count: { submissions: 3 },
+          },
+        };
+      },
+      findFirst: async ({ select }) => {
+        assertNoEntryKey(select);
+        return {
+          ...sampleEntries[0],
+          participant: {
+            publicId: "RIO241", name: "Ananya", age: 29, whatsapp: "+919876543210",
+            email: null, locality: "Adyar", address: "10 Temple Street",
+            consentAt: new Date("2026-12-20T09:00:00Z"), createdAt: new Date("2026-12-20T09:00:00Z"),
+            _count: { submissions: 3 },
+          },
+        };
+      },
     },
     submissionImage: {
       count: async ({ where }) => (where?.submission?.participant?.publicId === "RIO241" ? 6 : 0),
@@ -478,6 +521,14 @@ test("admin participant detail returns multi-day submission history and total ph
   assert.equal(detail._count.submissions, 3);
   assert.equal(detail.totalPhotos, 6);
   assert.equal(detail.submissions.length, 3);
-  assert.deepEqual(detail.submissions.map((s) => s.entryKey), ["2026-12-22", "2026-12-21", "2026-12-20"]);
+  assert.deepEqual(
+    detail.submissions.map((s) => s.submittedAt.slice(0, 10)),
+    ["2026-12-22", "2026-12-21", "2026-12-20"],
+  );
   assert.ok(detail.submissions.every((s) => s.images.length === 2));
+
+  assert.equal((await fetch(`${base}/dashboard`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${base}/submissions`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${base}/submissions/RIO241-W1-03`, { headers: { cookie } })).status, 200);
+  assert.equal(requestedEntrySelects.length, 6);
 });
