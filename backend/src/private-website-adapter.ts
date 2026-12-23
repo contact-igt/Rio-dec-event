@@ -811,11 +811,18 @@ export function createPrivateWebsiteAdapterApp(
       }
       if (upstream.status === 409) {
         if (payload?.code === "ROUND_CLOSED") return response.status(409).json(submissionError(409,payload.code));
+        if (payload?.code === "ALREADY_REGISTERED") {
+          response.status(409).json({
+            code: "ALREADY_REGISTERED",
+            message: config.participantWorkflow
+              ? "This WhatsApp number is already registered. If you would like to submit another Kolam entry, click the button below."
+              : "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
+          });
+          return;
+        }
         response.status(409).json({
-          code: (demoDeadline !== undefined || hosted?.official) ? "REGISTRATION_NOT_COMPLETED" : "ALREADY_REGISTERED",
-          message: (demoDeadline !== undefined || hosted?.official) ? "Registration could not be completed. If you already registered, use your private returning code or request recovery."
-            : config.participantWorkflow ? "This mobile number is registered. Use its returning code to continue."
-            : "This WhatsApp number is already registered. Returning-participant verification is not available yet.",
+          code: typeof payload?.code === "string" ? payload.code : "REGISTRATION_NOT_COMPLETED",
+          message: "Registration could not be completed. Please try again.",
         });
         return;
       }

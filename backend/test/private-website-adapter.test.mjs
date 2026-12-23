@@ -1780,3 +1780,64 @@ test("lookup rate limiting isolates concurrent participants behind shared proxy 
   assert.equal((await throttled.json()).code, "RATE_LIMITED");
   assert.ok(Number(throttled.headers.get("Retry-After")) >= 1);
 });
+
+test("adapter forwards ALREADY_REGISTERED 409 with returning-flow message and never maps arbitrary 409s", async (t) => {
+  const origin = "https://event.riochildrenshospital.com";
+  let upstreamCode = "ALREADY_REGISTERED";
+  const { app: adapterApp } = createPrivateWebsiteAdapterApp(
+    {
+      adapterOrigin: origin,
+      upstreamBaseUrl: "http://127.0.0.1:4101",
+      upstreamOrigin: "https://internal.example",
+      operatorToken: "test-operator-token",
+      staticDir: ".",
+      participantWorkflow: true,
+      indianMobiles: true,
+      demoDeadline: Date.now() + 60_000,
+    },
+    async (url) => {
+      if (String(url).includes("/member-status")) {
+        return new Response(JSON.stringify({ registered: false, week: 1, remaining: 2 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ code: upstreamCode, message: "Upstream conflict" }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  );
+  const server = adapterApp.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" };
+  const body = JSON.stringify({
+    fullName: "Test Participant",
+    age: 25,
+    whatsapp: "+919876543210",
+    locality: "Chennai",
+    address: "12 Sample Street",
+    accepted: true,
+    eligible: true,
+  });
+
+  const duplicate = await fetch(`${base}/api/private-test/registrations`, { method: "POST", headers, body });
+  assert.equal(duplicate.status, 409);
+  const dupPayload = await duplicate.json();
+  assert.equal(dupPayload.code, "ALREADY_REGISTERED");
+  assert.equal(
+    dupPayload.message,
+    "This WhatsApp number is already registered. If you would like to submit another Kolam entry, click the button below.",
+  );
+  assert.doesNotMatch(dupPayload.message, /returning code/i);
+
+  upstreamCode = "OTHER_CONFLICT";
+  const otherConflict = await fetch(`${base}/api/private-test/registrations`, { method: "POST", headers, body });
+  assert.equal(otherConflict.status, 409);
+  const otherPayload = await otherConflict.json();
+  assert.equal(otherPayload.code, "OTHER_CONFLICT");
+  assert.doesNotMatch(otherPayload.message, /already registered/i);
+  assert.doesNotMatch(otherPayload.message, /returning code/i);
+});
