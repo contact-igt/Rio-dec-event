@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { Bilingual, RegistrationText, tamilFields } from "./registration-copy";
 import { TermsAndConditionsLink } from "./competition-rules";
 import { competition, instagram, legalLinks, photoGuidelines, registrationFields } from "./content";
@@ -12,6 +12,8 @@ import { retryPhotoRequest } from "./photo-upload-retry";
 import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
 import { clearVerificationIssues, isReturningVerificationPending, matchesVerifiedMember } from "../lib/returning-lookup";
+import { clearRegistrationRecovery, readRegistrationRecovery, writeRegistrationRecovery } from "../lib/mobile-registration-recovery";
+import { createPhotoThumbnail } from "../lib/photo-thumbnail";
 
 const previousPhotoLimit = 5 * 1024 * 1024;
 const revisedPhotoLimit = 20 * 1024 * 1024;
@@ -160,6 +162,7 @@ function PhotoInput({
   const selection = draft.photos[index];
   const photoError = selection?.error ?? error;
   const input = useRef<HTMLInputElement>(null);
+  const thumbnailRequestRef = useRef(0);
 
   useEffect(() => {
     const field = input.current;
@@ -170,7 +173,10 @@ function PhotoInput({
   }, [selection]);
 
   function updateSelection(next?: PhotoSelection, failedUrl?: string) {
-    if (!failedUrl) onPhotoChanged?.(index);
+    if (!failedUrl) {
+      thumbnailRequestRef.current += 1;
+      onPhotoChanged?.(index);
+    }
     setDraft((current) => {
       if (failedUrl && current.photos[index]?.url !== failedUrl) return current;
       const photos: typeof current.photos = [...current.photos];
@@ -179,14 +185,41 @@ function PhotoInput({
     });
   }
 
-  function validateSelectedFile(file: File): PhotoSelection {
+  function handleFileSelected(file: File) {
     if (strictPhotos) {
-      const error = privatePhotoIssue(file, maximumPhotoBytes);
-      return error ? { error } : { file, url: URL.createObjectURL(file) };
+      const issue = privatePhotoIssue(file, maximumPhotoBytes);
+      if (issue) {
+        updateSelection({ error: issue });
+        return;
+      }
+    } else if (!file.type.startsWith("image/")) {
+      updateSelection({ error: "Choose an image file." });
+      return;
     }
-    return file.type.startsWith("image/")
-      ? { file, url: URL.createObjectURL(file) }
-      : { error: "Choose an image file." };
+
+    const requestId = ++thumbnailRequestRef.current;
+    onPhotoChanged?.(index);
+    setDraft((current) => {
+      const photos: typeof current.photos = [...current.photos];
+      photos[index] = { file, url: "" };
+      return { ...current, photos };
+    });
+
+    void createPhotoThumbnail(file).then((thumbUrl) => {
+      if (thumbnailRequestRef.current !== requestId) {
+        URL.revokeObjectURL(thumbUrl);
+        return;
+      }
+      setDraft((current) => {
+        if (current.photos[index]?.file !== file) {
+          URL.revokeObjectURL(thumbUrl);
+          return current;
+        }
+        const photos: typeof current.photos = [...current.photos];
+        photos[index] = { file, url: thumbUrl };
+        return { ...current, photos };
+      });
+    });
   }
 
   return (
@@ -202,7 +235,7 @@ function PhotoInput({
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               if (!file) return;
-              updateSelection(validateSelectedFile(file));
+              handleFileSelected(file);
             }}
           />
         </div>
@@ -300,8 +333,10 @@ function RegistrationLayout({ introduction, children, credentials, participantId
 const registrationClosedMessage = "Registrations are currently closed. Please check the competition schedule for updates.";
 
 export function Registration({ id, children, competitionOpen, finalOpen = false, revised = false, official = false }: { id: "registration"; children: ReactNode; competitionOpen?:boolean; finalOpen?:boolean; revised?:boolean; official?:boolean }) {
+  const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
   const router = useRouter();
   const { returning, toggleMode, clearDrafts, draft, setDraft } = useRegistrationDraft();
+  const [sessionRecoveryId, setSessionRecoveryId] = useState<string | undefined>(undefined);
   const [privateTestActive, setPrivateTestActive] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [indianMobiles, setIndianMobiles] = useState(false);
@@ -328,6 +363,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const uploadIdempotencyKeyRef = useRef<string | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
   const focusInvalid = useRef(false);
   const confirmation = useRef<HTMLElement>(null);
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
@@ -437,7 +473,17 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   }, [local, privateSubmission, publicId, submissionId]);
 
   useEffect(() => {
-    if (!submitting && error) partialConfirmation.current?.focus();
+    const timer = window.setTimeout(() => {
+      const saved = readRegistrationRecovery(window.sessionStorage);
+      if (saved) setSessionRecoveryId(saved.publicId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!submitting && error) {
+      (partialConfirmation.current ?? errorSummaryRef.current)?.focus();
+    }
   }, [submitting, error]);
 
   function clearIssue(field: keyof FormIssues) {
@@ -615,6 +661,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           if (registered && typeof regResult?.publicId === "string") {
             registeredParticipantRef.current = regResult.publicId;
             setRegisteredParticipantId(regResult.publicId);
+            writeRegistrationRecovery(regResult.publicId, typeof window !== "undefined" ? window.sessionStorage : undefined);
+            setSessionRecoveryId(undefined);
             participantProof.current = {
               mobile: values.whatsapp ?? "",
               registrationId: regResult.publicId,
@@ -724,6 +772,8 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           setReceipt({ week: weekValue, remaining: remainingValue, returning: isReturning, final: isFinalEntry });
         }
         clearDrafts();
+        clearRegistrationRecovery(typeof window !== "undefined" ? window.sessionStorage : undefined);
+        setSessionRecoveryId(undefined);
         setRegistrationId("");
         setMember(undefined);
         setLookupError(undefined);
@@ -917,9 +967,31 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       credentials={isReturning && lookupRegistrationId && verifiedMember?.registered ? { whatsapp: mobile, registrationId: lookupRegistrationId } : undefined}>
     <section className="registration registration-entry" id={id} aria-labelledby={headingId}>
       <h2 ref={heading} id={headingId} tabIndex={-1}><RegistrationText text={isReturning ? "Submit Another Kolam" : "Register for the Competition"} /></h2>
+      {!isReturning && !registeredParticipantId && sessionRecoveryId && (
+        <div className="registration-reference" role="status">
+          <p>
+            <Bilingual tamil={`உங்கள் பதிவு (${sessionRecoveryId}) இந்த உலாவியில் சேமிக்கப்பட்டுள்ளது. புகைப்படங்களைப் பதிவேற்ற உங்கள் வாட்ஸ்அப் எண்ணுடன் தொடரவும்.`}>
+              Your registration ({sessionRecoveryId}) was saved earlier in this browser session. Continue with your registered WhatsApp number to upload your photos.
+            </Bilingual>
+          </p>
+          <div className="form-actions">
+            <button type="button" className="button secondary" onClick={() => {
+              if (!returning) toggleMode();
+              setRegistrationId(sessionRecoveryId);
+              setSessionRecoveryId(undefined);
+              setLookupError(undefined);
+              setError("");
+            }}>Continue with {sessionRecoveryId}</button>
+            <button type="button" className="text-button" onClick={() => {
+              clearRegistrationRecovery(window.sessionStorage);
+              setSessionRecoveryId(undefined);
+            }}>Dismiss</button>
+          </div>
+        </div>
+      )}
       {finalOpen && <p className="form-status"><RegistrationText text={finalEligibilityMessage} /></p>}
       {previewNote && <p className="preview-note" id={previewId}>{previewNote}</p>}
-      <form ref={formRef} key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" method="post" noValidate
+      <form ref={formRef} key={returning ? "repeat" : "new"} aria-labelledby={headingId} autoComplete="off" noValidate
         onChange={(event) => {
           const field = (event.target as HTMLElement).id.slice(id.length + 1) as keyof FormIssues;
           if (!formIssues[field] || field === "photo-1" || field === "photo-2") return;
@@ -1048,12 +1120,29 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
           </>
         )}
         <div className="form-actions">
-          <button type="submit" className="button" disabled={submitting || Boolean(checkingMobile)} aria-describedby={previewNote ? previewId : undefined}>
+          <button type="submit" className="button" disabled={!hydrated || submitting || Boolean(checkingMobile)} aria-describedby={previewNote ? previewId : undefined}>
             {checkingMobile ? "Verifying Registration…" : submitLabel}
           </button>
         </div>
         </>}
-        {error && <p className="form-status" role="alert"><RegistrationText text={error} /></p>}
+        {(error || Object.keys(formIssues).length > 0) && (
+          <div ref={errorSummaryRef} className="form-status" role="alert" tabIndex={-1}>
+            {error ? (
+              <>
+                <p><RegistrationText text={error} /></p>
+                {registeredParticipantId && (
+                  <p>
+                    <Bilingual tamil={`உங்கள் பதிவு எண் ${registeredParticipantId} சேமிக்கப்பட்டுள்ளது. மேலே உள்ள Retry Photo Upload பொத்தானை அழுத்தவும் அல்லது உங்கள் பதிவு எண் மற்றும் வாட்ஸ்அப் எண்ணுடன் 'Submit Another Kolam' வழியாக முயற்சிக்கவும்.`}>
+                      Your Registration ID ({registeredParticipantId}) is saved. Tap Retry Photo Upload above, or use Submit Another Kolam with your Registration ID and registered WhatsApp number.
+                    </Bilingual>
+                  </p>
+                )}
+              </>
+            ) : (
+              <p><RegistrationText text="Check the highlighted fields above and try submitting again." /></p>
+            )}
+          </div>
+        )}
       </form>
       <button type="button" className="text-button returning" disabled={submitting || awaitingPhotoRetry} onClick={() => {
         changeMode();
