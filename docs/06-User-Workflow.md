@@ -52,3 +52,8 @@ The full first-time form is visible and editable immediately. The WhatsApp field
 - **Judges → Round assignments → Final round → Save required judges** assigns reviewers before scores start. Judge **Scoring → Final round → View entry → Finalize score** uses the four criteria. The Judge Gallery uses the same assigned-round filter.
 - **Rankings → Final round → Select Top 10 → Publish shortlist → Confirm & Publish** selects and publishes finalists. **Winners → Assign First Prize / Assign Second Prize / Assign Third Prize → Save selection → Approve final winners → Confirm & publish winners → Confirm publication** publishes awards once eligible and the announcement window opens. **Published Winner Certificates → Download Certificate** downloads an authorized certificate.
 - Participants open **Registered? Submit another Kolam**, enter their registered WhatsApp number and private returning code, and can include their Registration ID to verify the match. The final form appears only for an authenticated, eligible finalist with an unused allowance. After submission, the receipt confirms that the final-round entry is already submitted. **Participant Updates & Certificates** retains the results flow. Eligible published winners use **Download Final Certificate**.
+
+## 2026-12-28 — Publish with reviewed unscored entries
+
+- **Rankings → Round → Select Top N**, tick **All N unscored entries were reviewed and not selected.**, then **Publish shortlist → Confirm & Publish**. If the number changes, the tick clears and must be given again.
+- To add a missed entry: **Prepare shortlist republication**, have the judge finalise its score, select again, tick again if entries remain unscored, and publish. The earlier shortlist stays public until then.

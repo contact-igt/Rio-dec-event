@@ -387,3 +387,14 @@ Accepted by the user on 2026-12-28 and committed locally. Backend on `fix/droppe
 Checks: backend `npm test` 115 passed, 0 failed, 0 skipped with PostgreSQL 16.16; typecheck and build passed. Website lint, typecheck, build and 39 tests passed. In a browser at 0.8 Mbps with two 5 MB synthetic photos, the live version failed its photo check at 31 seconds; the new version passed the check in about 5 seconds and submitted in 105 seconds. After a lost answer, a retry returned the same entry. The resized copy gave the same verdict as the original in 145 of 145 generated scenes. The separate test-only commit `0e4395e` passed 111 of 111. Nothing pushed, migrated or deployed.
 
 Release preparation (2026-12-28): Tasks 1, 2 and 4 are accepted and ready on `fix/dropped-photo-uploads` and `release/tasks-1-2-4-sites`; the release itself is Pending Approval. Next approved action: none until the user pushes. Task 3 starts only after this release is live and checked.
+
+## 2026-12-28 — Publish with reviewed unscored entries
+
+Implemented — Awaiting Review. Local branches `release/shortlist-unscored-backend` (`c9dcc62`) and `release/shortlist-unscored-sites` (`54a7fef`), on top of the Tasks 1, 2 and 4 release branches. No migration or grant change.
+
+- `backend/src/client-workflow.ts`: publishing needs `unscoredReviewed`, recounted under the workflow lock. Refusals: `UNSCORED_CONFIRMATION_REQUIRED` (422) and `UNSCORED_COUNT_CHANGED` (409). An empty shortlist is refused while entries are unscored. Each publication logs the round, version and unscored count.
+- Same file: an entry left unscored at publication could never be scored, even after Reopen, because the server asked for a revision of a score that did not exist. It can now be scored after Reopen. While the shortlist is published the answer is `SHORTLIST_PUBLISHED` (409).
+- `backend/src/admin-read.ts`, `admin/`: the tick, the reason text, and the label "Unscored" instead of "Pending Review" once a round is published. The dashboard's Pending reviews total leaves those entries out.
+- Tests: `backend/test/unscored-shortlist.test.mjs`, `backend/test-support/shortlist-desk.mjs`.
+
+Checks: backend 132 of 132 tests, admin 8 of 8, frontend 39 of 39; lint, typecheck and builds passed. In a browser with 290 synthetic entries: tick, refused stale count, publication, dashboard, schedule and gallery labels, landing page, Participant Updates for a shortlisted and a non-shortlisted participant, and judge scoring after Reopen. Next approved action: none until the user reviews.

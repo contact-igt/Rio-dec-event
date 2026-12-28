@@ -288,3 +288,7 @@ The user accepted Task 1 and approved Task 2 for local implementation. Task 2 wa
 ## 2026-12-28 — Dropped photo uploads (Task 4)
 
 The user accepted Task 2, authorized its local commit and a separate test-only commit, and approved Task 4 and a written release plan for local work. Task 4 was reviewed and Accepted, with local commits and a local release branch authorized. The release plan is Pending Approval. Push, deployment, migration and production changes remain locked. Task 3 stays locked until this release is live and checked.
+
+## 2026-12-28 — Publish with reviewed unscored entries
+
+Approved for local implementation on top of the release branches. Implemented — Awaiting Review. Push, deployment, migration and production changes remain locked. Task 3 stays locked until the release is live and checked.

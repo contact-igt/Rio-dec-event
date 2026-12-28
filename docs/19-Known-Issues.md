@@ -140,3 +140,9 @@ Local checks used PostgreSQL 16.16. PostgreSQL 17 is not installed on this Mac.
 - An entry is dated when the photos finish arriving. A slow upload that crosses midnight IST counts for the new day, as before.
 - Local tests did not include Railway's own network, a real phone or the hosted cross-origin upload address.
 - `backend/deploy/rio-ip-gateway.nginx.conf` describes the earlier server, with an 11 MB limit. It was not changed.
+
+## 2026-12-28 — Publish with reviewed unscored entries
+
+- The confirmation is a count, not a record of each entry being opened. The system does not check that every photograph was viewed.
+- A judge's gallery still counts unscored entries as pending after publication.
+- The browser check used a local stand-in for the upload gateway and had no photographs.

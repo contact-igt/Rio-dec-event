@@ -56,3 +56,7 @@ Current event final-round allowance confirmed. Each participant whose general-ro
 ### December 17 — Season 2 Instagram implementation
 
 The participant confirms following the official RIO Hospital Instagram account at registration. Participants are no longer asked to supply a personal Instagram profile URL under the client-approved change. Historical manual profile-review statuses do not affect score-ranked recommendations, shortlist publication or winner selection. All existing photo requirements, schedule, entry limits and eligibility rules remain in force.
+
+## 2026-12-28 — Publish with reviewed unscored entries
+
+A general-round shortlist in the revised workflow may be published while entries are unscored, after an administrator confirms that all of them were reviewed and not selected. Every shortlisted entry still needs a finalised score. Unscored entries stay unscored and their participants see "Not shortlisted". The final round still needs every entry scored.

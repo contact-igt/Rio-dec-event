@@ -390,3 +390,7 @@ The user approved Task 2 without an import-by-ID feature or any way to bypass sc
 ## 2026-12-28 — Dropped photo uploads (Task 4)
 
 The user accepted Task 2, required the outdated tests to be repaired in a separate commit, and approved Task 4 before Task 3. A resized copy may be used only for the early person check; originals are submitted unchanged. The upload limit is five minutes because Railway's documented limits end request bodies there. Receiving photos no longer uses a processing place, since a longer limit alone would let two slow phones block everyone else.
+
+## 2026-12-28 — Publish with reviewed unscored entries
+
+The user replaced the rule that every entry must be scored before any shortlist is published, for general rounds of the revised workflow only. The confirmation carries the number of unscored entries and the server recounts it. A draft score counts as unscored. Implementation choices awaiting review: an empty shortlist cannot be published this way, and unscored entries in a published round are labelled "Unscored".
