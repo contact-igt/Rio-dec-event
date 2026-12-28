@@ -1,6 +1,6 @@
 # Release plan — Tasks 1, 2 and 4, and unscored shortlists
 
-Status: contents approved by the user on 2026-12-28. **Do not push until the user says "go".** Done so far: only the `rio-registration` setting in step 2 of Before release. Nothing has been pushed.
+Status: contents approved by the user on 2026-12-28. **Do not push until the user says "go".** Done so far: steps 2 and 3 of Before release. **Step 4 has not passed**, so the release is on hold. Nothing has been pushed.
 
 No database migration, grant or data change is included. Archiving (Task 3) is excluded: `12c22c7`, `39a8368` and `5cc1554` must not be pushed, so never push the local `development` or `feature/admin-panel` branches as they stand.
 
@@ -23,12 +23,17 @@ The branches have diverged and a full merge conflicts in eight files, including 
 
 1. Confirm both remote branches are still at the commits above. If not, stop and recheck.
 2. **Done:** `RIO_EVENT_PARTICIPANT_UPDATES_ENABLED` was set on `rio-registration` on 28 December at 12:54 IST. The service now runs deployment `f2ddb93c` at `68a82fb`, live since 12:56 IST.
-3. **Required before the push:** set `RIO_EVENT_PUBLICATION_ENABLED=true` on the admin backend and let it deploy. No shortlist can be selected or published until it is on. Check that the new deployment is healthy and still on `68a82fb`, then record its id in the rollback table below.
+3. **Done:** the user set `RIO_EVENT_PUBLICATION_ENABLED=true` on the admin backend. The service now runs deployment `d38a3bad` at `68a82fb`, live since 13:22 IST on 28 December. The variable exists on the service; its value was not read.
 4. **Required before the push:** confirm both of these on the live service:
    - at least one photo upload has succeeded (`POST /api/private-test/submissions`, 201) since 12:56 IST on 28 December;
    - `rio-registration` has logged no new connection timeouts since then.
 
    If either fails, stop and do not push.
+
+   **Result at 13:25 IST on 28 December: not passed.**
+   - Uploads: no 201 since 12:56 IST. The last one was at 12:50. One person check passed at 13:24, so photos do reach the service.
+   - Timeouts: seven new database connection timeouts between 12:57 and 13:21 IST, each matching a 503 on `/api/private-test/status`. There were none from 22 December until then. Photo cleanup also failed ten times between 13:07 and 13:21, against twice earlier that day.
+   - `rio-registration` allows two seconds to open a database connection. Its own code did not change between `ce9fadf` and `68a82fb`. The cause of the slower connections is not confirmed, and this release does not change that limit.
 5. Confirm that `RIO_PHOTO_LIMIT_MB` is equal on the gateway and `rio-registration`; both have it, but the values were not read.
 6. Record the current deployment of each site. Check that the Railway rollback targets below are still the live deployments.
 7. Choose a quiet hour, away from midnight IST. A restart drops uploads in progress, and those can now last up to five minutes. Check the Railway draining time.
@@ -38,13 +43,13 @@ The branches have diverged and a full merge conflicts in eight files, including 
 | Service | Roll back to | Commit |
 | --- | --- | --- |
 | `rio-registration` | `f2ddb93c` | `68a82fb` |
-| Admin backend | To be recorded after step 3 | `68a82fb` |
+| Admin backend | `d38a3bad` | `68a82fb` |
 | `website-adapter` (gateway) | `ce6492aa` | `68a82fb` |
 
 A Railway rollback also restores the variables that deployment had:
 
 - Do not use `2ecae587` for `rio-registration`. It would turn Participant Updates off again.
-- Do not use `6a0d7f32` for the admin backend once step 3 is done. It would turn publishing off again.
+- Do not use `6a0d7f32` for the admin backend. It would turn publishing off again.
 
 Gateway memory is confirmed: the limit is 24 GB. The gateway may hold up to 220 MB of incoming photos, plus working copies of the two uploads being processed.
 
