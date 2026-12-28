@@ -7,6 +7,7 @@ import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { EmptyState, Modal, PageHeading, Status } from "./ui";
 import { ScoreForm, type Criterion, type Score } from "./judging-score";
 import { formatJudgingScore } from "../lib/judging-scale";
+import { publicationReasons } from "../lib/shortlist-publication";
 import { PublishedWinnerCertificates, prizePosition } from "./published-winner-certificates";
 import { useCompetitionSelection } from "./shell";
 
@@ -151,7 +152,7 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
   const { data, error, refresh } = useAdminData<{
     competitionId?: string;
     limit: number; pending: number; completed: number; eligible: number; recommended: string[]; selectable: string[]; selected: string[]; published: string[];
-    version: number; state: string; canPublish: boolean; canSelect: boolean; canReopen: boolean; selectionIssue?: string;
+    version: number; state: string; canPublish: boolean; canSelect: boolean; canReopen: boolean; selectionIssue?: string; publishBlockers?: string[]; publishFrom?: string;
     page: number; pages: number;
     selectedRows: {participantId:string;name:string;submissionId:string;value?:{sum:number}}[];
     entries: { participantId: string; name: string; submissionId: string; score: number | null; rank: number | null; status: string }[];
@@ -164,9 +165,12 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
   const showShortlistActions = data?.canSelect;
   const selectedRows = (data?.selectedRows ?? []).map(row=>({...row,score:row.value ? row.value.sum/1000 : null}));
   const missingPlaces = Boolean(revised && data && selected.length < Math.min(data.limit,data.eligible));
+  const blockedReasons = data && data.state !== "PUBLISHED" ? publicationReasons(data,dateTime) : [];
+  const reasonsId = `publish-reasons-${week}`;
   return <section className="panel inset">
     <h2>{week === "final" ? "Final round rankings" : `Week ${week} rankings`}</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
+      <p>Shortlist limit: <strong>{data.limit}</strong></p>
       <p>{selected.length}/{data.limit} selected · {data.completed} scored · {data.pending} pending</p>
       {data.canSelect && data.recommended.length > 0 && <button type="button" className="button button--secondary"
         disabled={action.busy || (!data.selectionIssue && selected.length === data.recommended.length && data.recommended.every((id) => selected.includes(id)))}
@@ -177,11 +181,14 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         <option value="ALL">All participants</option>
         <option value="DRAFT">Draft shortlist ({selected.length})</option>
       </select></label>}
-      <p>{data.pending ? "Provisional ranking. Finalize all reviews before publishing." : data.state === "PUBLISHED" ?
-        <strong role="status">Shortlist published.</strong> : !data.canPublish ? "Publication opens after submissions close and the scheduled publication time arrives." :
+      {data.pending > 0 && <p>Provisional ranking until every entry is scored.</p>}
+      {blockedReasons.length > 0 ? <div id={reasonsId} role="status">
+        <p><strong>Publish shortlist is unavailable:</strong></p>
+        <ul className="publish-reasons">{blockedReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+      </div> : <p>{data.state === "PUBLISHED" ? <strong role="status">Shortlist published.</strong> :
         data.selectionIssue ? "Review the updated recommendations before publishing." :
         missingPlaces ? "Fill the remaining shortlist places before publishing." :
-        selected.length || !data.recommended.length ? "Ready to publish." : "Select the recommended entries you want to publish."}</p>
+        selected.length || !data.recommended.length ? "Ready to publish." : "Select the recommended entries you want to publish."}</p>}
       {data.selectionIssue && <p className="field-error" role="status">{shortlistChanges[data.selectionIssue]}</p>}
       {data.selectionIssue === "SHORTLIST_SCORES_CHANGED" && <button type="button" className="button button--secondary"
         disabled={action.busy || !data.canSelect} onClick={() => void action.act(`${path}/select`, { version:data.version, entryIds:selected })}>
@@ -218,7 +225,7 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         <button type="button" className="button button--secondary" disabled={data.page>=data.pages} onClick={()=>setPage(data.page+1)}>Next page</button>
       </div>}
       {data.state !== "PUBLISHED" && <div className="form-actions shortlist-actions">
-        <button type="button" className="button button--primary"
+        <button type="button" className="button button--primary" aria-describedby={blockedReasons.length ? reasonsId : undefined}
           disabled={missingPlaces || Boolean(data.selectionIssue) || !data.canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
           onClick={() => {setConfirmShortfall(false);setConfirmation(true);}}>Publish shortlist</button>
       </div>}

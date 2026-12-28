@@ -335,6 +335,7 @@ select { padding-right: 8px; }
 
 .ranking-action { min-width: 110px; }
 .ranking-action .button { width: 100%; justify-content: center; margin: 0; }
+.publish-reasons { margin: 6px 0 12px; padding-left: 20px; list-style: disc; }
 .shortlist-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .shortlist-modal { max-width: 580px; }
 .shortlist-modal p + p { margin-top: 8px; }
