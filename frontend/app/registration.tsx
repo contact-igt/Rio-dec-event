@@ -9,6 +9,8 @@ import { competition, instagram, legalLinks, photoGuidelines, registrationFields
 import { ParticipantUpdates } from "./participant-updates";
 import { useRegistrationDraft, type FieldName, type PhotoSelection } from "./registration-draft";
 import { retryPhotoRequest } from "./photo-upload-retry";
+import { checkCopyThenOriginal, createPersonCheckCopy } from "../lib/person-check-copy";
+import { PhotoUploadTooSlow, sendPhotoUpload } from "../lib/photo-upload";
 import { createLeadTracker, hasAdTrackingConsent } from "../lib/meta-pixel";
 import { writeThankYouConfirmation } from "../lib/thank-you-handoff";
 import { clearVerificationIssues, isReturningVerificationPending, matchesVerifiedMember, resolveDuplicateRegistrationError } from "../lib/returning-lookup";
@@ -277,9 +279,9 @@ async function readJsonSafely(response: Response) {
   }
 }
 
-async function uploadTarget(): Promise<{ url: string; headers: Record<string, string>; credentials: RequestCredentials }> {
+async function uploadTarget(): Promise<{ url: string; headers: Record<string, string> }> {
   const path = "/api/private-test/submissions";
-  if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return { url: path, headers: {}, credentials: "same-origin" as const };
+  if (process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO !== "true") return { url: path, headers: {} };
   const status = await fetch("/api/private-test/status", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
   const payload = await readJsonSafely(status);
   if (!status.ok || typeof payload?.uploadOrigin !== "string" || typeof payload.uploadTicket !== "string") {
@@ -287,11 +289,12 @@ async function uploadTarget(): Promise<{ url: string; headers: Record<string, st
   }
   const origin = new URL(payload.uploadOrigin);
   if (origin.protocol !== "https:" || origin.origin !== payload.uploadOrigin) throw new Error("Invalid demo upload origin");
-  return { url: origin.origin + path, headers: { "X-RIO-Demo-Ticket": payload.uploadTicket }, credentials: "omit" as const };
+  return { url: origin.origin + path, headers: { "X-RIO-Demo-Ticket": payload.uploadTicket } };
 }
 
 const registrationUnconfirmed = "We could not confirm your registration. Try again. If your number is already registered and you did not receive a code, request code recovery below.";
 const uploadUnconfirmed = "We could not confirm that your entry was submitted. Both photos are still selected. Retry the upload to confirm.";
+const uploadTooSlow = "Your connection was too slow to send both photos within five minutes. They are still selected. Move to a stronger signal or Wi-Fi, then retry the upload.";
 const checkRetry = "Could not verify this photo. Retry or choose a clearer Person with Kolam photo.";
 const photoBusy = "Photo uploads are busy. Your photos are still selected. Wait a moment and retry.";
 const hostedPhotoGateway = process.env.NEXT_PUBLIC_RIO_HOSTED_DEMO === "true";
@@ -300,14 +303,11 @@ async function checkSelectedPhotos(main: File | undefined, person: File, signal:
   if (main && await arePhotoFilesIdentical(main, person)) {
     return "Choose two different photos.";
   }
-  const { response, payload: result } = await retryPhotoRequest(async () => {
+  const check = (photo: Blob) => retryPhotoRequest(async () => {
     const target = await uploadTarget();
-    const response = await fetch(target.url + "?check=person", {
-      method: "POST", headers: { ...target.headers, "Content-Type": person.type }, credentials: target.credentials,
-      redirect: "error", body: person, signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-    });
-    return { response, payload: await readJsonSafely(response) };
+    return sendPhotoUpload({ url: target.url + "?check=person", headers: { ...target.headers, "Content-Type": photo.type }, body: photo, signal });
   }, { signal, crossOrigin: hostedPhotoGateway });
+  const { response, payload: result } = await checkCopyThenOriginal(person, await createPersonCheckCopy(person), check);
   if (response.status === 204) return "";
   if (response.status === 429) return photoBusy;
   return result?.code === "PERSON_NOT_DETECTED" ? "No person detected. Please upload a photo of yourself with your Kolam." : checkRetry;
@@ -350,6 +350,7 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   const [formIssues, setFormIssues] = useState<FormIssues>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitPhase, setSubmitPhase] = useState<"idle" | "registering" | "uploading" | "retrying">("idle");
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [publicId, setPublicId] = useState<string>();
   const [registeredParticipantId, setRegisteredParticipantId] = useState<string>();
   const [submissionId, setSubmissionId] = useState<string>();
@@ -723,10 +724,9 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
       try {
         async function send() {
           const target = await uploadTarget();
-          const response = await fetch(target.url, {
-            method: "POST",
-            credentials: target.credentials,
-            redirect: "error",
+          setUploadPercent(0);
+          return sendPhotoUpload({
+            url: target.url,
             headers: {
               ...target.headers,
               "Idempotency-Key": idempotencyKey,
@@ -739,15 +739,14 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
               } : {}),
             },
             body,
-            signal: AbortSignal.timeout(60_000),
+            onProgress: setUploadPercent,
           });
-          return { response, payload: await readJsonSafely(response) };
         }
         ({ response: uploadResponse, payload: uploadResult } = await retryPhotoRequest(send, {
           crossOrigin: hostedPhotoGateway, onWait: waiting => setSubmitPhase(waiting ? "retrying" : "uploading"),
         }));
-      } catch {
-        setError(uploadUnconfirmed);
+      } catch (failure) {
+        setError(failure instanceof PhotoUploadTooSlow ? uploadTooSlow : uploadUnconfirmed);
         return;
       }
 
@@ -945,9 +944,16 @@ export function Registration({ id, children, competitionOpen, finalOpen = false,
   if (submitting) return (
     <RegistrationLayout introduction={children}><section className="registration registration-confirmation" id={id} aria-busy="true" aria-labelledby={headingId}>
       <h2 id={headingId}>Submitting…</h2>
-      <div className="upload-progress-bar" aria-hidden="true" />
+      {submitPhase === "uploading" && uploadPercent < 100
+        ? <div className="upload-progress">
+          <progress max={100} value={uploadPercent} aria-label="Photo upload progress" />
+          <span aria-hidden="true">{uploadPercent}%</span>
+        </div>
+        : <div className="upload-progress-bar" aria-hidden="true" />}
       <p role="status" className="form-status">{submitPhase === "registering" || local ? "Saving your registration details…"
-        : submitPhase === "retrying" ? "Photo uploads are busy. Retrying your photos automatically…" : "Uploading both photos securely. Large photos may take up to a minute…"}</p>
+        : submitPhase === "retrying" ? "Photo uploads are busy. Retrying your photos automatically…" : uploadPercent < 100
+          ? "Uploading both photos securely. Keep this page open. A slow connection may take a few minutes…"
+          : "Photos sent. Confirming your entry…"}</p>
       {registeredParticipantId && (
         <div className="registration-reference">
           <p><RegistrationText text="Registration ID" /> <strong>{registeredParticipantId}</strong></p>

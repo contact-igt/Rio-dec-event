@@ -226,6 +226,11 @@ h2 + p { margin-top: 12px; }
   border-radius: 999px; background: var(--blue);
   animation: upload-indeterminate 1.2s ease-in-out infinite;
 }
+.upload-progress { display: flex; align-items: center; gap: 10px; max-width: 320px; margin-block: 6px 2px; font-size: .81rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.upload-progress progress { appearance: none; flex: 1; min-width: 0; height: 8px; border: 0; border-radius: 999px; overflow: hidden; background: var(--blue-soft); }
+.upload-progress progress::-webkit-progress-bar { background: var(--blue-soft); }
+.upload-progress progress::-webkit-progress-value { background: var(--blue); }
+.upload-progress progress::-moz-progress-bar { background: var(--blue); }
 @keyframes upload-indeterminate {
   0% { left: -40%; }
   100% { left: 100%; }
