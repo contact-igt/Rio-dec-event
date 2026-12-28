@@ -887,3 +887,7 @@ Verification: typecheck and build passed; full suite results are recorded in Pro
 ## 2026-12-28 — Shortlist publication reasons (Task 2)
 
 Added server-provided reasons for a disabled Publish button (setting off, entries pending, date not reached, places unfilled, changed selection, inactive competition, ended access) and displayed them with the shortlist limit in Rankings. Added an end-to-end revised-mode test with the official database roles, including one unscored entry that keeps publication blocked. Results are recorded in Project Progress. Committed locally; nothing pushed or deployed.
+
+## 2026-12-28 — Dropped photo uploads (Task 4)
+
+Repaired the outdated photo-size tests in a separate commit. Reproduced the dropped uploads on throttled local connections, then added a small copy for the person check, movement-based upload limits, upload progress, and separate receiving and processing in the upload gateway. Confirmed with the official photo role that retries never create a second entry. Wrote the release plan for Tasks 1, 2 and 4 without carrying it out. Results are recorded in Project Progress. Task 4 was accepted and committed locally; nothing pushed or deployed.

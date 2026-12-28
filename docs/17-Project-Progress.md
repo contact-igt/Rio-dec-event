@@ -373,3 +373,15 @@ Accepted by the user on 2026-12-28. Local branch `fix/shortlist-publish-reasons`
 - `backend/test/shortlist-publication.test.mjs`, `backend/test-support/official-database.mjs`, `admin/test/shortlist-publication.test.mjs`: score, select, publish, public feed and Participant Updates in revised mode with the official database roles.
 
 Checks: backend typecheck and build passed; `npm test` 78 passed, 0 failed, 5 skipped without PostgreSQL, and 100 passed, 10 failed with PostgreSQL 16.16 (the ten names already listed in Known Issues). Admin lint, typecheck, build and 7 tests passed. The Rankings screen was checked in a browser with synthetic data from blocked to published, and the public shortlist component rendered the published feed. Committed locally; nothing pushed, migrated or deployed.
+
+## 2026-12-28 — Dropped photo uploads (Task 4)
+
+Accepted by the user on 2026-12-28 and committed locally. Backend on `fix/dropped-photo-uploads`; website on `fix/dropped-photo-uploads-web`, based on the live `15a56c5` in `.claude/worktrees/dropped-photo-uploads-web`.
+
+- Cause: the browser gave up at 30 seconds (person check) and 60 seconds (submission), and the upload gateway at 65 seconds. The gateway also let each sending phone hold one of two processing places.
+- `frontend/lib/person-check-copy.ts`: checks a 1280 px copy. If the copy is refused, the original is checked before the participant is told. The server still checks the original on submission.
+- `frontend/lib/photo-upload.ts`, `frontend/app/registration.tsx`, `frontend/app/globals.css`: uploads continue while data moves; they stop after 45 seconds without movement or 290 seconds in total. Progress is shown as a percentage. Originals are submitted unchanged and a retry keeps its upload key.
+- `backend/src/bounded-photo-upload.ts`, `backend/src/private-website-adapter.ts`: the gateway accepts uploads for 300 seconds, drops them after 60 seconds without data, and separates receiving from the two processing places. It holds at most 20 submissions or 160 MB, and retries a busy registration service itself. Other requests keep the 65 second limit.
+- Tests: `backend/test/slow-photo-uploads.test.mjs`, `frontend/test/photo-upload.test.mjs`. Release steps: [[22-Release-Plan-Tasks-1-2-4]].
+
+Checks: backend `npm test` 115 passed, 0 failed, 0 skipped with PostgreSQL 16.16; typecheck and build passed. Website lint, typecheck, build and 39 tests passed. In a browser at 0.8 Mbps with two 5 MB synthetic photos, the live version failed its photo check at 31 seconds; the new version passed the check in about 5 seconds and submitted in 105 seconds. After a lost answer, a retry returned the same entry. The resized copy gave the same verdict as the original in 145 of 145 generated scenes. The separate test-only commit `0e4395e` passed 111 of 111. Nothing pushed, migrated or deployed.

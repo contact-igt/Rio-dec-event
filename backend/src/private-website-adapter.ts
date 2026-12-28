@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Server } from "node:http";
 import { isAbsolute, join, resolve } from "node:path";
 import Busboy from "busboy";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
@@ -13,6 +14,11 @@ const railwayInternalHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-
 const reservedPorts = new Set([3001, 4000, 4001, 4002, 4401, 4402]);
 const defaultPort = 4300;
 const defaultUpstreamBaseUrl = "http://127.0.0.1:4401";
+const megabyte = 1024 * 1024;
+// Railway closes any request whose body takes longer than five minutes, so a longer limit here would have no effect.
+const uploadReceiveMs = 300_000;
+const uploadIdleMs = 60_000;
+const requestReceiveMs = 65_000;
 const approvedIpGateway = "https://13.239.85.156";
 const officialSiteOrigins = [
   "https://event.riochildrenshospital.com",
@@ -611,6 +617,14 @@ export function createPrivateWebsiteAdapterApp(
     }
     next();
   };
+  // The server-wide limit suits slow photo uploads. Every other request keeps the shorter limit.
+  app.use((request, response, next) => {
+    if (request.path !== uploadPath) {
+      const timer = setTimeout(() => { if (!request.complete) request.destroy(); }, requestReceiveMs);
+      response.once("close", () => clearTimeout(timer));
+    }
+    next();
+  });
   if (hosted) app.options(uploadPath, allowHostedUpload);
 
   app.use((_request, response, next) => {
@@ -904,7 +918,7 @@ export function createPrivateWebsiteAdapterApp(
     if (upstream?.status === 204) return response.sendStatus(204);
     const result = submissionError(upstream?.status ?? 503, (await readJsonSafe(upstream ?? new Response()))?.code ?? "PERSON_CHECK_UNAVAILABLE");
     return response.status(result.status).json(result);
-  }, ["image/jpeg", "image/png"]));
+  }, ["image/jpeg", "image/png"], { capacity: 10, timeoutMs: 10_000, maxBytes: Math.max(60 * megabyte, photoBytes), idleMs: uploadIdleMs }));
 
   app.post(
     uploadPath,
@@ -1015,19 +1029,26 @@ export function createPrivateWebsiteAdapterApp(
         parsed.verification.filename,
       );
 
+      const forward = () => fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.operatorToken}`,
+          Origin: config.upstreamOrigin,
+          "X-RIO-Upload-Grant": uploadGrant,
+          "Idempotency-Key": idempotencyKey,
+        },
+        body: upstreamForm,
+        redirect: "error", signal: AbortSignal.timeout(50_000),
+      });
       let uploadResponse: Response;
       try {
-        uploadResponse = await fetchImpl(`${config.upstreamBaseUrl}/api/private-photo-submissions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${config.operatorToken}`,
-            Origin: config.upstreamOrigin,
-            "X-RIO-Upload-Grant": uploadGrant,
-            "Idempotency-Key": idempotencyKey,
-          },
-          body: upstreamForm,
-          redirect: "error", signal: AbortSignal.timeout(50_000),
-        });
+        uploadResponse = await forward();
+        // Retry a briefly busy service here, so the phone does not have to send both photos again.
+        for (let retry = 0; retry < 3 && uploadResponse.status === 429 && !response.destroyed; retry++) {
+          await uploadResponse.body?.cancel();
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          uploadResponse = await forward();
+        }
       } catch {
         response.status(503).json(submissionError(503, "UPLOAD_UNAVAILABLE"));
         return;
@@ -1047,7 +1068,7 @@ export function createPrivateWebsiteAdapterApp(
       const mapped = submissionError(uploadResponse.status, uploadPayload?.code);
       if (mapped.status === 429) response.set("Retry-After", "2");
       response.status(mapped.status).json({ code: mapped.code, message: mapped.message });
-    }, "multipart/form-data", { capacity: 3, timeoutMs: 4000 }),
+    }, "multipart/form-data", { capacity: 18, timeoutMs: 45_000, maxBytes: 160 * megabyte, idleMs: uploadIdleMs }),
   );
 
   const handleApiError: ErrorRequestHandler = (error, request, response, next) => {
@@ -1095,13 +1116,17 @@ export function createPrivateWebsiteAdapterApp(
   };
 }
 
+export function applyGatewayTimeouts(server: Server) {
+  server.requestTimeout = uploadReceiveMs;
+}
+
 function start() {
   const config = resolvePrivateWebsiteAdapterConfiguration();
   const { app } = createPrivateWebsiteAdapterApp(config);
   const server = app.listen(config.port, config.host, () => {
     console.log(`RIO private website adapter listening at http://${config.host}:${config.port}`);
   });
-  server.requestTimeout = 65_000;
+  applyGatewayTimeouts(server);
   server.on("error", () => {
     console.error("RIO private website adapter could not listen.");
     process.exitCode = 1;

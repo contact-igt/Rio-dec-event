@@ -115,7 +115,7 @@ Blocked on fresh Sydney RDS recovery evidence. The 11:55 IST point expired at 12
 
 ## 2026-12-28 — Participant Updates diagnostics (Task 1)
 
-Ten PostgreSQL-backed test results fail identically on `68a82fb` and with Task 1. They run only when `RIO_PRIVATE_TEST_PG_BIN` is set.
+Resolved on 2026-12-28 by the test-only commit `0e4395e`; the full suite passes with PostgreSQL. Previously, ten PostgreSQL-backed test results failed identically on `68a82fb` and with Task 1. They run only when `RIO_PRIVATE_TEST_PG_BIN` is set.
 
 - "revised policy isolates IST limits…": uploads 9–10 MB photos, but the default limit is now 5 MB.
 - "2,000 participants…", "official draft edits…", "exact official test cleanup…": the failure above leaves its competition active, so theirs cannot start.
@@ -131,3 +131,12 @@ Local checks used PostgreSQL 16.16. PostgreSQL 17 is not installed on this Mac.
 - The live Week 1 limit was not read. No source file contains a shortlist limit of 8, so a displayed limit of 8 can only be a saved setting; a count such as "8 shortlisted participants" is the number published.
 - Any new or approved score clears an unpublished saved selection, so the places must be selected again.
 - The full public website was not run against the local backend because it accepts only an HTTPS backend address.
+
+## 2026-12-28 — Dropped photo uploads (Task 4)
+
+- Railway ends any upload after five minutes. Two 5 MB photos need about 0.3 Mbps, two 10 MB photos about 0.6 Mbps, and two 20 MB photos about 1.2 Mbps. Slower participants see a message asking for a stronger signal. Going further needs resumable or separate photo uploads.
+- The person-check comparison used generated scenes based on one demonstration photograph, not real participant photographs.
+- The registration service keeps its 55 second limit. It only receives photos from the gateway over the private network, so slow phones do not affect it.
+- An entry is dated when the photos finish arriving. A slow upload that crosses midnight IST counts for the new day, as before.
+- Local tests did not include Railway's own network, a real phone or the hosted cross-origin upload address.
+- `backend/deploy/rio-ip-gateway.nginx.conf` describes the earlier server, with an 11 MB limit. It was not changed.

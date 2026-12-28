@@ -284,3 +284,7 @@ Task 1 was approved for local implementation, reviewed and Accepted by the user,
 ## 2026-12-28 — Shortlist publication reasons (Task 2)
 
 The user accepted Task 1 and approved Task 2 for local implementation. Task 2 was reviewed and Accepted, with a local commit authorized. Push, deployment, migration and production changes remain locked.
+
+## 2026-12-28 — Dropped photo uploads (Task 4)
+
+The user accepted Task 2, authorized its local commit and a separate test-only commit, and approved Task 4 and a written release plan for local work. Task 4 was reviewed and Accepted, with local commits and a local release branch authorized. The release plan is Pending Approval. Push, deployment, migration and production changes remain locked. Task 3 stays locked until this release is live and checked.

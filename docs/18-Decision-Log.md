@@ -386,3 +386,7 @@ The user approved Task 1 from `68a82fb` on a new branch and accepted the result.
 ## 2026-12-28 — Shortlist publication reasons (Task 2)
 
 The user approved Task 2 without an import-by-ID feature or any way to bypass scoring. The server decides and returns the publication reasons; the admin only words them. The Week 1 shortlist limit is the value saved in Competition Settings. The value 10 in `admin/lib/rio-event-schedule.ts` only prefills a new competition, and the 10 in `frontend/app/content.ts` only appears while no active competition is loaded.
+
+## 2026-12-28 — Dropped photo uploads (Task 4)
+
+The user accepted Task 2, required the outdated tests to be repaired in a separate commit, and approved Task 4 before Task 3. A resized copy may be used only for the early person check; originals are submitted unchanged. The upload limit is five minutes because Railway's documented limits end request bodies there. Receiving photos no longer uses a processing place, since a longer limit alone would let two slow phones block everyone else.

@@ -1,10 +1,31 @@
-import express, { type RequestHandler } from "express";
+import express, { type Request, type RequestHandler } from "express";
+
+const processingSlots = 2;
+
+export type UploadQueue = {
+  /** Uploads that may be received or waiting beyond the two being processed. */
+  capacity: number;
+  /** How long a fully received upload may wait for processing. */
+  timeoutMs: number;
+  /** Declared bytes that may be held in memory at once. Needs a numeric upload limit. */
+  maxBytes?: number;
+  /** Drops an upload that sends nothing for this long. */
+  idleMs?: number;
+};
 
 export function boundedPhotoUpload(limit: string | number, handler: RequestHandler, type: string | string[] = "multipart/form-data",
-  wait?: { capacity: number; timeoutMs: number }): RequestHandler {
+  queue?: UploadQueue): RequestHandler {
   const read = express.raw({ type, limit, inflate: false });
-  let active = 0;
+  let admitted = 0;
+  let admittedBytes = 0;
+  let processing = 0;
   const waiting = new Set<() => void>();
+  function expectedBytes(request: Request) {
+    const declared = Number(request.get("Content-Length") ?? NaN);
+    const most = Number(limit);
+    // A request without a usable length is counted as the largest one allowed.
+    return Number.isSafeInteger(declared) && declared >= 0 ? Math.min(declared, most) : most;
+  }
   return (request, response, next) => {
     if (response.destroyed) return;
     function busy() {
@@ -12,43 +33,68 @@ export function boundedPhotoUpload(limit: string | number, handler: RequestHandl
         code: "PHOTO_UPLOAD_BUSY", message: "Photo uploads are busy. Wait two seconds and retry the same photos.",
       });
     }
-    function begin() {
-      active++;
-      let released = false;
-      function release() {
-        if (released) return;
-        released = true;
-        active--;
+    const bytes = queue?.maxBytes ? expectedBytes(request) : 0;
+    if (admitted >= processingSlots + (queue?.capacity ?? 0) || admittedBytes + bytes > (queue?.maxBytes ?? 0)) return busy();
+    admitted++;
+    admittedBytes += bytes;
+    let released = false;
+    function release() {
+      if (released) return;
+      released = true;
+      admitted--;
+      admittedBytes -= bytes;
+    }
+    function process() {
+      processing++;
+      void Promise.resolve().then(() => handler(request, response, next)).catch(next).finally(() => {
+        processing--;
+        release();
         waiting.values().next().value?.();
-      }
-      response.once("close", release);
-      read(request, response, (error?: unknown) => {
-        // A disconnect during processing must not free capacity until the work finishes.
-        response.off("close", release);
-        if (error || response.destroyed) {
-          release();
-          if (error) next(error);
-          return;
-        }
-        void Promise.resolve().then(() => handler(request, response, next)).catch(next).finally(release);
       });
     }
-    if (active < 2) return begin();
-    if (!wait || waiting.size >= wait.capacity) return busy();
+    // Slow phones may take minutes to send, so receiving must not occupy a processing slot.
+    function received() {
+      if (processing < processingSlots) return process();
+      function dequeue() {
+        waiting.delete(start);
+        response.off("close", abandon);
+        clearTimeout(timer);
+      }
+      function start() {
+        dequeue();
+        process();
+      }
+      function abandon() {
+        dequeue();
+        release();
+      }
+      const timer = setTimeout(() => { abandon(); busy(); }, queue?.timeoutMs ?? 0);
+      waiting.add(start);
+      response.once("close", abandon);
+    }
 
-    // Delay body parsing, so a waiting upload does not allocate a multipart buffer.
-    function dequeue() {
-      waiting.delete(start);
-      response.off("close", dequeue);
-      clearTimeout(timer);
+    const idle = queue?.idleMs ? setTimeout(() => request.destroy(), queue.idleMs) : undefined;
+    function stopReceiving() {
+      clearTimeout(idle);
+      response.off("close", disconnected);
     }
-    function start() {
-      dequeue();
-      if (response.destroyed) waiting.values().next().value?.();
-      else begin();
+    function disconnected() {
+      stopReceiving();
+      release();
     }
-    const timer = setTimeout(() => { dequeue(); if (!response.destroyed) busy(); }, wait.timeoutMs);
-    waiting.add(start);
-    response.once("close", dequeue);
+    response.once("close", disconnected);
+    read(request, response, (error?: unknown) => {
+      // A disconnect during processing must not free capacity until the work finishes.
+      stopReceiving();
+      if (released) return;
+      if (error || response.destroyed) {
+        release();
+        if (error) next(error);
+        return;
+      }
+      received();
+    });
+    // Attached after the body parser, which must see the first bytes.
+    if (idle) request.on("data", () => idle.refresh());
   };
 }
