@@ -276,3 +276,7 @@ The user authorized updating the competition start date to December 19, 2026 (wi
 ## 2026-12-19 — Railway backend deployment preparation
 
 The user authorized preparing `backend/src/` on `development` for Railway deployment (`server.ts`, `admin-server.ts`, and `private-registration-server.ts`) without changing production database records, running migrations, modifying EC2, weakening TLS/S3 security, or pushing/deploying. Implemented — Awaiting Review locally. Push, Railway deployment, AWS security group / IAM changes, and Vercel upstream updates remain pending review and approval.
+
+## 2026-12-28 — Participant Updates diagnostics (Task 1)
+
+Task 1 was approved for local implementation, reviewed and Accepted by the user, who authorized a local commit on `fix/participant-updates-diagnostics`. Push, deployment, migration and production changes remain locked.

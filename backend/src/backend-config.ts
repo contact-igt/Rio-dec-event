@@ -8,6 +8,19 @@ const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const sydneyEndpoint = /^rio-kolam-db\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ap-southeast-2\.rds\.amazonaws\.com$/;
 const pgOverride = /^PG(?:HOST(?:ADDR)?|PORT|USER|DATABASE|OPTIONS|SERVICE(?:FILE)?|REPLICATION|PASSWORD|PASSFILE|SSL.*)$/i;
 
+const featureFlags = {
+  RIO_EVENT_PARTICIPANT_UPDATES_ENABLED: ["PARTICIPANT_UPDATES_DISABLED", "Participant Updates lookups will return 404."],
+  RIO_EVENT_PUBLICATION_ENABLED: ["PUBLICATION_DISABLED", "Administrators cannot select or publish shortlists and winners."],
+} as const;
+
+// A missing flag is a valid configuration, so the service still starts, but the effect must be visible in its logs.
+export function featureEnabled(environment: NodeJS.ProcessEnv, flag: keyof typeof featureFlags) {
+  if (environment[flag] === "true") return true;
+  const [code, effect] = featureFlags[flag];
+  console.warn(`RIO startup warning: code=${code} ${flag} is not "true". ${effect}`);
+  return false;
+}
+
 export function isolatedDemoDeadline(environment: NodeJS.ProcessEnv) {
   const value = environment.RIO_PASSWORDLESS_DEMO_UNTIL;
   if (value === undefined) return undefined;

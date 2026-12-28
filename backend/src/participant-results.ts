@@ -1,4 +1,4 @@
-import { Router, json } from "express";
+import { Router, json, type Response } from "express";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile } from "./registration.js";
 import { eventPolicy, publishedResults } from "./event-results.js";
@@ -8,13 +8,41 @@ import { shortSubmissionId } from "./submission-reference.js";
 import { finalRoundEligible, istEntryDate, openCompetitionEntry } from "./competition-entry.js";
 import { competitionIdPattern } from "./competition-identity.js";
 
+type LookupFailure = "PARTICIPANT_INPUT_INVALID" | "PARTICIPANT_ID_UNKNOWN" | "PARTICIPANT_MOBILE_MISMATCH" |
+  "PARTICIPANT_COMPETITION_UNAVAILABLE" | "PARTICIPANT_NOT_MATCHED" | "PARTICIPANT_REQUEST_INVALID" | "PARTICIPANT_DATABASE_FAILED";
+
+// Codes only. Registration IDs, mobile numbers and database messages must never reach the logs.
+function logLookupFailure(code: LookupFailure, status: number, detail?: unknown) {
+  const reason = typeof detail === "string" && /^[A-Z0-9_]{1,32}$/.test(detail) ? ` detail=${detail}` : "";
+  console.warn(`RIO participant updates failed: code=${code} status=${status}${reason}`);
+}
+
+function notMatched(response: Response, code: LookupFailure) {
+  logLookupFailure(code, 401);
+  // Every mismatch gets one public response, so callers cannot learn which Registration IDs exist.
+  return response.status(401).json({ code: "PARTICIPANT_NOT_MATCHED" });
+}
+
+// Always runs the same single query, so response time does not separate an unknown ID from a wrong mobile.
+async function unmatchedReason(db: PrismaClient, reference: string, phone: string): Promise<LookupFailure> {
+  try {
+    const [found] = await db.$queryRaw<{ known: boolean; matched: boolean }[]>`
+      SELECT count(*)>0 AS known,coalesce(bool_or(whatsapp=${phone}),false) AS matched FROM public.participants
+      WHERE public_id=${reference} OR legacy_public_id=${reference}`;
+    return found.matched ? "PARTICIPANT_COMPETITION_UNAVAILABLE" : found.known ? "PARTICIPANT_MOBILE_MISMATCH" : "PARTICIPANT_ID_UNKNOWN";
+  } catch {
+    // Diagnostics must not change the participant's response.
+    return "PARTICIPANT_NOT_MATCHED";
+  }
+}
+
 export function participantResults(db: PrismaClient, indianMobiles: boolean, policy = eventPolicy(), demo = false, clientWorkflow = false,
   weeklyScoring = false, reusable = false, official = false) {
   const router = Router();
   router.post(["/updates", "/certificate"], json({ limit: "1kb", inflate: false }), async (request, response) => {
     const phone = normalizePrivateDemoMobile(request.body?.whatsapp, indianMobiles);
     const reference = request.body?.publicId;
-    if (!phone || typeof reference !== "string" || !/^RIO(?:\d{3,19}|-[a-f0-9-]{36})$/.test(reference)) return response.sendStatus(401);
+    if (!phone || typeof reference !== "string" || !/^RIO(?:\d{3,19}|-[a-f0-9-]{36})$/.test(reference)) return notMatched(response, "PARTICIPANT_INPUT_INVALID");
     const competitionId: unknown = request.body?.competitionId;
     if (competitionId !== undefined) {
       if (!clientWorkflow || typeof competitionId !== "string" || !competitionIdPattern.test(competitionId) ||
@@ -85,11 +113,11 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
       }, { isolationLevel:"RepeatableRead" });
       if (owned) return response.json(owned);
     }
-    if (official) return response.sendStatus(401);
+    if (official) return notMatched(response, await unmatchedReason(db, reference, phone));
     const participant = await db.participant.findFirst({ where: { whatsapp: phone, ...(reusable ? { competitionId:null } : {}),
       OR: [{ publicId: reference }, { legacyPublicId: reference }] },
       select: { id: true, publicId: true, name: true } });
-    if (!participant) return response.sendStatus(401);
+    if (!participant) return notMatched(response, await unmatchedReason(db, reference, phone));
     if (clientWorkflow && weeklyScoring) {
       const publicState = await publicClientResults(db,true,reusable);
       const place = publicState.winners.findIndex(({ participantId }) => participantId === participant.publicId) + 1;
@@ -137,7 +165,10 @@ export function participantResults(db: PrismaClient, indianMobiles: boolean, pol
     const { certificateId, bytes } = await winnerCertificate(participant.name, participant.publicId, week.week, week.place, demo);
     response.type("application/pdf").attachment(`${certificateId}.pdf`).send(Buffer.from(bytes));
   });
-  router.use(((_error, _request, response, _next) => {
+  router.use(((error, _request, response, _next) => {
+    // Body parsing errors carry an HTTP status. Everything else raised here comes from the results queries.
+    if (error?.status >= 400 && error.status < 500) logLookupFailure("PARTICIPANT_REQUEST_INVALID", 503);
+    else logLookupFailure("PARTICIPANT_DATABASE_FAILED", 503, error?.code);
     response.status(503).json({ code: "PARTICIPANT_RESULTS_UNAVAILABLE" });
   }) satisfies import("express").ErrorRequestHandler);
   return router;

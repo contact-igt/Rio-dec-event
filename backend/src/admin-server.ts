@@ -12,7 +12,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { readAdminAccount, adminAuth, type AdminAccount } from "./admin-auth.js";
 import { adminReadApi } from "./admin-read.js";
 import { adminLiveImageRole, createAdminImageSigner, type AdminImageSigner } from "./admin-images.js";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
+import { featureEnabled, isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
 import { resolveRdsSshTunnelConfig, startRdsSshTunnel, type ActiveRdsSshTunnel } from "./rds-ssh-tunnel.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { resolveDemoPhotoTarget } from "./private-photo-storage.js";
@@ -388,6 +388,7 @@ export async function start(
     const port = Number(environment.PORT ?? 4002);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid admin port");
     const host = environment.HOST || "127.0.0.1";
+    featureEnabled(environment, "RIO_EVENT_PUBLICATION_ENABLED");
     server = app.listen(port, host, () => console.log(`RIO read-only admin API listening on ${host}:${port}`));
     server.on("error", () => {
       process.exitCode = 1;

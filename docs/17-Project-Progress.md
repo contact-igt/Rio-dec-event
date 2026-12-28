@@ -353,3 +353,13 @@ Implemented — Awaiting Review locally on `development`. Added a GET-only `/api
 ## 2026-12-21 — Meta Pixel on public frontend
 
 Implemented — Awaiting Review locally on `development`. Added Meta Pixel (`2209604346605021`) via `next/script` and `<noscript>` fallback in `frontend/app/layout.tsx`, and added `https://www.facebook.com https://connect.facebook.net` to `connect-src` in `frontend/next.config.ts`. Frontend `npm run lint`, `npm run typecheck`, `npm run build`, and `node --test frontend/test/*.mjs` (12/12) passed. Nothing committed, pushed, or deployed.
+
+## 2026-12-28 — Participant Updates diagnostics (Task 1)
+
+Accepted by the user on 2026-12-28. Local branch `fix/participant-updates-diagnostics`, branched from `68a82fb`. The user reported the cause of the live 404s: `RIO_EVENT_PARTICIPANT_UPDATES_ENABLED` was unset on the registration service.
+
+- `backend/src/backend-config.ts`, `private-registration-server.ts`, `admin-server.ts`: startup warnings `PARTICIPANT_UPDATES_DISABLED` (registration service) and `PUBLICATION_DISABLED` (admin service).
+- `backend/src/participant-results.ts`, `private-website-adapter.ts`: one log code per lookup failure, without Registration IDs, mobile numbers or database messages. Every mismatch keeps the same public 401.
+- `backend/test/participant-updates.test.mjs`, `backend/test-support/official-database.mjs`: scenarios through gateway, service and a disposable PostgreSQL with the official grant scripts.
+
+Checks: `npm run typecheck` and a `tsc` build passed. `npm test`: 78 passed, 0 failed, 4 skipped without PostgreSQL; 90 passed, 10 failed with PostgreSQL 16.16. The same ten test names fail on `68a82fb` (81 passed, 10 failed); causes are in Known Issues. A later added check confirms that an unknown ID and a wrong mobile run the same six database statements (10 of 10 focused results pass). Committed locally; nothing pushed, migrated or deployed.

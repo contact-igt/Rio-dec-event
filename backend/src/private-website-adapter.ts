@@ -532,15 +532,18 @@ export function createPrivateWebsiteAdapterApp(
     response.set("Cache-Control", "no-store");
     response.set("X-Content-Type-Options", "nosniff");
     if (hosted && !equalSecret(request.get("Authorization") ?? "", `Bearer ${hosted.token}`)) {
+      response.locals.failure = "UPDATES_GATEWAY_TOKEN_REJECTED";
       response.status(401).json({ code: "TEST_ACCESS_REQUIRED" });
       return;
     }
     if (request.method === "POST" && ((request.get("X-RIO-Client-Demo") === "true") !== (demoDeadline !== undefined))) {
+      response.locals.failure = "UPDATES_PROFILE_MISMATCH";
       response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
     }
     const fetchSite = request.get("Sec-Fetch-Site");
     if (fetchSite && fetchSite !== "same-origin") {
+      response.locals.failure = "UPDATES_ORIGIN_REJECTED";
       response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
       return;
     }
@@ -548,12 +551,14 @@ export function createPrivateWebsiteAdapterApp(
       const requestOrigin = request.get("Origin");
       if (config.allowedOrigins) {
         if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
+          response.locals.failure = "UPDATES_ORIGIN_REJECTED";
           response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
           return;
         }
       } else {
         const origin = expectedRequestOrigin(request);
         if (!origin || requestOrigin !== origin) {
+          response.locals.failure = "UPDATES_ORIGIN_REJECTED";
           response.status(403).json({ code: "ORIGIN_NOT_ALLOWED", message: "Only same-origin requests are allowed." });
           return;
         }
@@ -561,10 +566,12 @@ export function createPrivateWebsiteAdapterApp(
     }
     const deadline = await currentDemoDeadline();
     if (deadline === undefined) {
+      response.locals.failure = "UPDATES_PROFILE_CHECK_FAILED";
       response.status(503).json({ code: "DEMO_UNAVAILABLE" });
       return;
     }
     if (Date.now() >= deadline) {
+      response.locals.failure = "UPDATES_ACCESS_ENDED";
       response.status(403).json({ code: "DEMO_ENDED", demoDeadline:deadline });
       return;
     }
@@ -691,10 +698,21 @@ export function createPrivateWebsiteAdapterApp(
       return response.status(503).json({ code: "REGISTRATION_UNAVAILABLE", message: "Could not check the current competition week. Try again shortly." });
     });
 
-  if (config.participantWorkflow) app.post(["/api/private-test/updates", "/api/private-test/certificate"], requireSameOrigin,
+  const updatesPaths = ["/api/private-test/updates", "/api/private-test/certificate"];
+  // One line per failed lookup. Codes and statuses only: never the Registration ID, mobile number or address.
+  const logUpdatesFailure: RequestHandler = (_request, response, next) => {
+    response.once("finish", () => {
+      if (response.statusCode < 400) return;
+      console.warn(`RIO participant updates gateway failed: code=${response.locals.failure ?? "UPDATES_REQUEST_REJECTED"} status=${response.statusCode}`);
+    });
+    next();
+  };
+  if (config.participantWorkflow) app.post(updatesPaths, logUpdatesFailure, requireSameOrigin,
     express.json({ limit: "1kb", inflate: false }), async (request, response) => {
       const phone = normalizeMobile(request.body?.whatsapp);
+      response.locals.failure = "UPDATES_RATE_LIMITED";
       if (!enforceLookupRateLimit(request, response, phone)) return;
+      response.locals.failure = "UPDATES_INPUT_INVALID";
       const code: unknown = request.body?.returningCode;
       const suppliedId: unknown = request.body?.registrationId;
       const normalizedSuppliedId = typeof suppliedId === "string" ? suppliedId.trim().toUpperCase() : undefined;
@@ -706,13 +724,25 @@ export function createPrivateWebsiteAdapterApp(
       const competitionId: unknown = request.body?.competitionId;
       if (competitionId !== undefined && (!config.clientWorkflow || operation !== "certificate" ||
           typeof competitionId !== "string" || !uuidV4Pattern.test(competitionId))) return response.sendStatus(404);
+      response.locals.failure = undefined;
       try {
         const upstream = await fetchImpl(`${config.upstreamBaseUrl}/api/private-results/${operation}`, {
           method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.operatorToken}`, Origin: config.upstreamOrigin },
           body: JSON.stringify({ whatsapp: phone, publicId: reference, week: request.body?.week, competitionId }),
           redirect: "error", signal: AbortSignal.timeout(8000),
         });
-        if (!upstream.ok) return response.sendStatus([401, 404].includes(upstream.status) ? upstream.status : 503);
+        if (!upstream.ok) {
+          const code = (await readJsonSafe(upstream))?.code;
+          // A rejected service token is our fault, so it must not tell participants to check their details.
+          const serviceRejected = upstream.status === 401 && code === "UNAUTHORIZED";
+          response.locals.failure = serviceRejected ? "UPDATES_SERVICE_AUTH_FAILED"
+            : upstream.status === 401 ? "UPDATES_NOT_MATCHED"
+            : code === "PARTICIPANT_UPDATES_DISABLED" ? "UPDATES_DISABLED"
+            : upstream.status === 404 ? operation === "certificate" ? "CERTIFICATE_UNAVAILABLE" : "UPDATES_ROUTE_MISSING"
+            : "UPDATES_SERVICE_FAILED";
+          return response.sendStatus(!serviceRejected && [401, 404].includes(upstream.status) ? upstream.status : 503);
+        }
+        response.locals.failure = "UPDATES_RESPONSE_INVALID";
         if (operation === "certificate") {
           const disposition = upstream.headers.get("content-disposition") ?? "";
           const file = /^attachment; filename=("?)(RIO-(?:DEMO-)?(2026|[0-9a-f-]{36})-(W[1-3]|FINAL)-P(?:[1-9]|1[0-9]|20)-RIO\d{3,19}\.pdf)\1$/i.exec(disposition);
@@ -721,8 +751,10 @@ export function createPrivateWebsiteAdapterApp(
           return response.type("application/pdf").set("Content-Disposition", `attachment; filename="${file[2]}"`)
             .send(Buffer.from(await upstream.arrayBuffer()));
         }
-        return response.json(await readJsonSafe(upstream));
-      } catch {
+        const updates = await readJsonSafe(upstream);
+        return updates ? response.json(updates) : response.sendStatus(503);
+      } catch (error) {
+        response.locals.failure = error instanceof Error && error.name === "TimeoutError" ? "UPDATES_SERVICE_TIMEOUT" : "UPDATES_SERVICE_UNREACHABLE";
         return response.sendStatus(503);
       }
     });

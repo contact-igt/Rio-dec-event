@@ -112,3 +112,16 @@ The new hosted test needs approved Indian fixture numbers and permitted photos. 
 ### December 17 — Instagram profile release cutover
 
 Blocked on fresh Sydney RDS recovery evidence. The 11:55 IST point expired at 12:15 IST, and the EC2 role cannot read the live RDS backup timestamp. The existing production release continues to serve the active Season 2 competition.
+
+## 2026-12-28 — Participant Updates diagnostics (Task 1)
+
+Ten PostgreSQL-backed test results fail identically on `68a82fb` and with Task 1. They run only when `RIO_PRIVATE_TEST_PG_BIN` is set.
+
+- "revised policy isolates IST limits…": uploads 9–10 MB photos, but the default limit is now 5 MB.
+- "2,000 participants…", "official draft edits…", "exact official test cleanup…": the failure above leaves its competition active, so theirs cannot start.
+- "22 IST dates…": same first cause, then the 15-per-minute lookup limit when that is removed.
+- "private photos persist…": expects a 10 MB file to be too large, but this route now allows 20 MB and rejects it later by type.
+- "isolated admin reads…", "separate judges score…": expect entries that the stopped photo test never created.
+- "competition ownership…", "private registration succeeds…": parent tests that fail because their subtests fail.
+
+Local checks used PostgreSQL 16.16. PostgreSQL 17 is not installed on this Mac.

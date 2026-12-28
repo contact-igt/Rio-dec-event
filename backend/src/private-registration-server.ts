@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type RequestHandler, type Router } from "express";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
+import { featureEnabled, isolatedDemoDeadline, officialCompetitionProfile, readRdsFile, readRdsSecret, sydneyRdsDatabase } from "./backend-config.js";
 import { resolveRdsSshTunnelConfig, startRdsSshTunnel, type ActiveRdsSshTunnel } from "./rds-ssh-tunnel.js";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 import { normalizePrivateDemoMobile, registrationRouter, type Participants } from "./registration.js";
@@ -168,7 +168,10 @@ export function createPrivateRegistrationApp(
     allowFixture: (details) => allowDemoParticipant(fixtures, official || flexibleSynthetic, indianMobiles, details),
   }));
   if (uploads) app.use("/api/private-photo-submissions", authenticate, requireActiveWindow, uploads);
-  if (results) app.use("/api/private-results", authenticate, requireActiveWindow, results);
+  // Answer explicitly when the feature is off, so the gateway can tell it apart from a missing record or route.
+  app.use("/api/private-results", authenticate, requireActiveWindow, results ?? ((_request, response) => {
+    response.status(404).json({ code: "PARTICIPANT_UPDATES_DISABLED" });
+  }));
   if (recovery) app.use("/api/returning-codes", authenticate, requireActiveWindow, recovery);
   if (competitionDb) app.get("/api/competition-entry", authenticate, requireActiveWindow, async (_request,response) => {
     const current = await openCompetitionEntry(competitionDb,now());
@@ -278,7 +281,7 @@ async function start() {
     profileDb: clientWorkflow ? prisma : undefined,
     maximumFileBytes: config.maxPhotoBytes,
   });
-  const results = process.env.RIO_EVENT_PARTICIPANT_UPDATES_ENABLED === "true"
+  const results = featureEnabled(process.env, "RIO_EVENT_PARTICIPANT_UPDATES_ENABLED")
     ? participantResults(prisma, config.indianMobiles, undefined, !config.official, clientWorkflow, process.env.RIO_WEEKLY_SCORING === "true",reusable,config.official) : undefined;
   const recovery = (config.official || config.demoDeadline !== undefined && process.env.RIO_DEMO_CORRECTIONS_ENABLED === "true") ? privateReturningCodes(prisma,reusable,config.official) : undefined;
   const app = createPrivateRegistrationApp(prisma.participant, { ...config, clientWorkflow, readDeadline,
