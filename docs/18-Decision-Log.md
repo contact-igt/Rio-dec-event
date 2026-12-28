@@ -394,3 +394,8 @@ The user accepted Task 2, required the outdated tests to be repaired in a separa
 ## 2026-12-28 — Publish with reviewed unscored entries
 
 The user replaced the rule that every entry must be scored before any shortlist is published, for general rounds of the revised workflow only. The confirmation carries the number of unscored entries and the server recounts it. A draft score counts as unscored. Implementation choices awaiting review: an empty shortlist cannot be published this way, and unscored entries in a published round are labelled "Unscored".
+
+## 2026-12-28 — Approvals
+
+- The user approved the unscored-shortlist change for the Tasks 1, 2 and 4 release. The push waits for the user's "go".
+- The user asked for the `rio-registration` connection fix, then Task 3 on a separate branch for the next release.

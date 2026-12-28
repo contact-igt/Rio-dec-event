@@ -146,3 +146,8 @@ Local checks used PostgreSQL 16.16. PostgreSQL 17 is not installed on this Mac.
 - The confirmation is a count, not a record of each entry being opened. The system does not check that every photograph was viewed.
 - A judge's gallery still counts unscored entries as pending after publication.
 - The browser check used a local stand-in for the upload gateway and had no photographs.
+
+## 2026-12-28 — Slow database connections in rio-registration
+
+- Eight database connection timeouts were logged between 12:57 and 13:26 IST on 28 December, after none since 22 December. The cause of the slower connections through the SSH tunnel is not confirmed.
+- With the fix, a visitor may wait up to 7.5 seconds instead of seeing an error after 2 or 3 seconds.

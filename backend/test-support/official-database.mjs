@@ -51,7 +51,7 @@ export async function officialDatabase(t, pgBin) {
   for (const name of ["official-competition", "judge-assignment-history", "revised-competition", "official-instagram"]) {
     await owner.query(await readFile(new URL(`../deploy/${name}-grants.sql`, import.meta.url), "utf8"));
   }
-  return { owner, connect(user, options = {}) {
+  return { owner, target, connect(user, options = {}) {
     const client = new PrismaClient({ adapter: new PrismaPg({ ...target, user, options: "-c search_path=public -c timezone=UTC", ...options }) });
     clients.push(client);
     return client;

@@ -292,3 +292,9 @@ The user accepted Task 2, authorized its local commit and a separate test-only c
 ## 2026-12-28 — Publish with reviewed unscored entries
 
 Approved for local implementation on top of the release branches. Implemented — Awaiting Review. Push, deployment, migration and production changes remain locked. Task 3 stays locked until the release is live and checked.
+
+## 2026-12-28 — Release approval and next work
+
+- Unscored shortlists: Accepted by the user for the Tasks 1, 2 and 4 release. Not pushed.
+- `rio-registration` connection limit: Implemented — Awaiting Review.
+- Task 3 (archive participants): Approved for Implementation, local only, on a separate branch for the next release. Push, deployment and production migration remain locked. Permanent delete stays disabled.

@@ -419,6 +419,9 @@ function mapSubmissionError(status: number, code: unknown, cap: number): { statu
   };
 }
 
+// Covers a slow database connection in the registration service (5 s) and its query (2 s), within the website's 10 s wait.
+const availabilityCheckMs = 7500;
+
 export function createPrivateWebsiteAdapterApp(
   config: Omit<PrivateWebsiteAdapterConfig, "host" | "port">,
   fetchImpl: typeof fetch = fetch,
@@ -450,7 +453,7 @@ export function createPrivateWebsiteAdapterApp(
     if (hosted?.official) {
       try {
         const response = await fetchImpl(`${config.upstreamBaseUrl}/api/official-profile`, {
-          headers:{ Authorization:`Bearer ${config.operatorToken}` },redirect:"error",signal:AbortSignal.timeout(3000),
+          headers:{ Authorization:`Bearer ${config.operatorToken}` },redirect:"error",signal:AbortSignal.timeout(availabilityCheckMs),
         });
         return response.ok && (await readJsonSafe(response))?.official === true ? Infinity : undefined;
       } catch { return undefined; }
@@ -460,7 +463,7 @@ export function createPrivateWebsiteAdapterApp(
     try {
       const response = await fetchImpl(`${config.upstreamBaseUrl}/api/client-demo`, {
         headers: { Authorization: `Bearer ${config.operatorToken}` },
-        redirect: "error", signal: AbortSignal.timeout(3000),
+        redirect: "error", signal: AbortSignal.timeout(availabilityCheckMs),
       });
       const state = await readJsonSafe(response);
       if (response.ok && state && Number.isSafeInteger(state.expiresAt) &&

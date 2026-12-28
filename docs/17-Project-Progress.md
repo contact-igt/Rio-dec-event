@@ -398,3 +398,13 @@ Implemented — Awaiting Review. Local branches `release/shortlist-unscored-back
 - Tests: `backend/test/unscored-shortlist.test.mjs`, `backend/test-support/shortlist-desk.mjs`.
 
 Checks: backend 132 of 132 tests, admin 8 of 8, frontend 39 of 39; lint, typecheck and builds passed. In a browser with 290 synthetic entries: tick, refused stale count, publication, dashboard, schedule and gallery labels, landing page, Participant Updates for a shortlisted and a non-shortlisted participant, and judge scoring after Reopen. Next approved action: none until the user reviews.
+
+## 2026-12-28 — Slow database connections in rio-registration
+
+Implemented — Awaiting Review. Local branch `fix/registration-connection-limit`, one step ahead of `release/shortlist-unscored-backend`. The release branch itself is unchanged.
+
+- `backend/src/private-registration-server.ts`: opening a database connection, or waiting to start a transaction, may take 5 seconds instead of 2. The 2-second query limit is unchanged.
+- `backend/src/private-website-adapter.ts`: the gateway waited only 3 seconds for the availability check that runs before each request, so the first change alone would not have helped. It now waits 7.5 seconds.
+- `backend/test/registration-connection.test.mjs`: a connection that takes 3 seconds succeeds, a dead one is given up after 5 seconds, and the gateway accepts a slow answer but refuses a stuck one.
+
+This reduces failed requests. It does not make connections faster, and the reason they became slower on 28 December is not known.

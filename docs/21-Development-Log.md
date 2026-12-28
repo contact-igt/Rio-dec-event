@@ -901,3 +901,7 @@ Verification: lint, typecheck and production builds passed for `admin/` and `fro
 ## 2026-12-28 — Publish with reviewed unscored entries
 
 Added a counted confirmation that lets an administrator publish a general-round shortlist with unscored entries, fixed scoring of a missed entry after Reopen, and added the change to the release plan. Tests cover 290 entries with 10 scored and limits of 8 and 10 with the official database roles. Results are recorded in Project Progress. Committed locally for review; nothing pushed or deployed.
+
+## 2026-12-28 — Slow database connections in rio-registration
+
+Raised the connection limits in `rio-registration` and the matching wait in the gateway, with tests against a deliberately slow connection. Committed locally for review; nothing pushed or deployed.
