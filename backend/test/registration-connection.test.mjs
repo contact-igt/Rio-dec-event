@@ -25,28 +25,59 @@ async function slowTunnel(t, port, delay) {
     socket.pipe(upstream).pipe(socket);
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => { for (const socket of sockets) socket.destroy(); server.close(); });
-  return server.address().port;
+  const drop = () => { for (const socket of sockets) socket.destroy(); sockets.clear(); };
+  t.after(() => { drop(); server.close(); });
+  return { port: server.address().port, drop };
 }
 
 test("registration survives a slow connection but still gives up on a dead one",
   { skip: !pgBin && "requires local PostgreSQL", timeout: 40_000 }, async (t) => {
     const { target } = await officialDatabase(t, pgBin);
     const open = async (delay) => {
-      const db = registrationDatabase({ ...target, user: "rio_official_photo_writer", port: await slowTunnel(t, target.port, delay) });
+      const db = registrationDatabase({ ...target, user: "rio_official_photo_writer", port: (await slowTunnel(t, target.port, delay)).port });
       t.after(() => db.$disconnect());
       return db;
     };
-    const [query, transaction, dead] = await Promise.all([open(3000), open(3000), open(20_000)]);
+    const [query, transaction, dead] = await Promise.all([open(2400), open(2400), open(20_000)]);
     const started = Date.now();
     await Promise.all([
       query.$queryRaw`SELECT 1`,
       transaction.$transaction((tx) => tx.$queryRaw`SELECT 1`),
       assert.rejects(dead.$queryRaw`SELECT 1`).then(() => {
         const waited = Date.now() - started;
-        assert.ok(waited >= 4500 && waited < 7000, `gave up after ${waited} ms`);
+        assert.ok(waited >= 2800 && waited < 4500, `gave up after ${waited} ms`);
       }),
     ]);
+  });
+
+test("checks every 15 seconds reuse one connection, and dropped connections are replaced",
+  { skip: !pgBin && "requires local PostgreSQL", timeout: 60_000 }, async (t) => {
+    const { target } = await officialDatabase(t, pgBin);
+    const tunnel = await slowTunnel(t, target.port, 0);
+    const db = registrationDatabase({ ...target, user: "rio_official_photo_writer", port: tunnel.port });
+    t.after(() => db.$disconnect());
+    const connection = async (client = db) => (await client.$queryRaw`SELECT pg_backend_pid() AS pid`)[0].pid;
+
+    const first = await connection();
+    for (let poll = 0; poll < 2; poll += 1) {
+      await pause(15_000);
+      assert.equal(await connection(), first);
+    }
+
+    // Both pooled connections are open and idle when the tunnel drops them.
+    await Promise.all([db.$transaction(async (tx) => { await tx.$queryRaw`SELECT pg_sleep(0.3)::text`; }), connection()]);
+    tunnel.drop();
+    await pause(200);
+    const replacement = await connection();
+    assert.notEqual(replacement, first);
+    assert.equal(await db.$transaction((tx) => connection(tx)), replacement);
+
+    // A connection lost in the middle of a query fails that request only.
+    const interrupted = assert.rejects(db.$queryRaw`SELECT pg_sleep(1)::text`);
+    await pause(300);
+    tunnel.drop();
+    await interrupted;
+    assert.notEqual(await connection(), replacement);
   });
 
 test("the gateway waits for a slow registration service and refuses a stuck one", { timeout: 20_000 }, async (t) => {
@@ -66,5 +97,5 @@ test("the gateway waits for a slow registration service and refuses a stuck one"
     return (await fetch(`http://127.0.0.1:${server.address().port}/api/private-test/status`, {
       headers: { Authorization: `Bearer ${token}`, Origin: "https://registration.example.com" } })).status;
   };
-  assert.deepEqual(await Promise.all([gateway(5500), gateway(15_000)]), [200, 503]);
+  assert.deepEqual(await Promise.all([gateway(3500), gateway(4700)]), [200, 503]);
 });

@@ -905,3 +905,7 @@ Added a counted confirmation that lets an administrator publish a general-round 
 ## 2026-12-28 — Slow database connections in rio-registration
 
 Raised the connection limits in `rio-registration` and the matching wait in the gateway, with tests against a deliberately slow connection. Committed locally for review; nothing pushed or deployed.
+
+## 2026-12-28 — Connection reuse in rio-registration
+
+Kept idle database connections open between checks, shortened the waits to fit the website's 5-second limit, and tested reuse and recovery. Updated the release plan with the check after the backend push. Local commits only.

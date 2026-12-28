@@ -150,4 +150,5 @@ Local checks used PostgreSQL 16.16. PostgreSQL 17 is not installed on this Mac.
 ## 2026-12-28 — Slow database connections in rio-registration
 
 - Eight database connection timeouts were logged between 12:57 and 13:26 IST on 28 December, after none since 22 December. The cause of the slower connections through the SSH tunnel is not confirmed.
-- With the fix, a visitor may wait up to 7.5 seconds instead of seeing an error after 2 or 3 seconds.
+- Contributing cause: the service closed idle connections after 10 seconds while checks arrive about every 15 seconds, so it kept reconnecting. The fix keeps them for 5 minutes. Why opening a connection became slower is still unknown.
+- A new connection that needs more than 3 seconds still fails. If a connection stops responding without closing, the first request on it fails after 2 seconds and the next one gets a new connection.

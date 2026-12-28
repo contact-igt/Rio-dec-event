@@ -1,6 +1,6 @@
 # Release plan — Tasks 1, 2 and 4, and unscored shortlists
 
-Status: contents approved by the user on 2026-12-28. **Do not push until the user says "go".** Done so far: steps 2 and 3 of Before release. **Step 4 has not passed**, so the release is on hold. Nothing has been pushed.
+Status: contents approved by the user on 2026-12-28. The user added the `rio-registration` connection fix the same day. **Do not push until the user says "go".** Done so far: steps 2, 3 and 4 of Before release. Nothing has been pushed.
 
 No database migration, grant or data change is included. Archiving (Task 3) is excluded: `12c22c7`, `39a8368` and `5cc1554` must not be pushed, so never push the local `development` or `feature/admin-panel` branches as they stand.
 
@@ -8,14 +8,14 @@ No database migration, grant or data change is included. Archiving (Task 3) is e
 
 | Target | Deploys | Contents |
 | --- | --- | --- |
-| `development` (now `68a82fb`) | Backend on Railway: admin, registration, upload gateway | `c44a56a` Task 1, `5284353` Task 2, `0e4395e` test repair, `0fa38e9` Task 4 backend, `42a369b` first version of this plan, `c9dcc62` unscored shortlists, then this plan. All are on `release/shortlist-unscored-backend` |
+| `development` (now `68a82fb`) | Backend on Railway: admin, registration, upload gateway | `c44a56a` Task 1, `5284353` Task 2, `0e4395e` test repair, `0fa38e9` Task 4 backend, `42a369b` first version of this plan, `c9dcc62` unscored shortlists, `21fd818` and the commit after it (connection fix, with this plan). All are on `release/shortlist-unscored-backend` |
 | `feature/admin-panel` (now `15a56c5`) | Both live sites | `1d43169` (only the `admin/` files of `5284353`), `e690060` (Task 4 website), then `54a7fef` (`admin/` files of `c9dcc62`). All are on `release/shortlist-unscored-sites` |
 
 Task 4 commits: `0fa38e9` (backend, on `fix/dropped-photo-uploads`) and `f5a3902` (website, on `fix/dropped-photo-uploads-web`). `e690060` is the same website change on the release branch.
 
 The user approved the unscored-shortlist change for this release on 2026-12-28. A draft score counts as unscored: only a finalised score makes an entry scored, so entries with drafts are included in the number the admin confirms. The earlier branches `fix/dropped-photo-uploads` (`42a369b`) and `release/tasks-1-2-4-sites` (`e690060`) are unchanged, so Tasks 1, 2 and 4 can still be released without it.
 
-The **release commit** for the backend is the tip of `release/shortlist-unscored-backend`, which is this plan's own commit. Show it with `git rev-parse --short release/shortlist-unscored-backend`.
+The **release commit** for the backend is the tip of `release/shortlist-unscored-backend`, which holds the final connection fix and this plan. Show it with `git rev-parse --short release/shortlist-unscored-backend`.
 
 The branches have diverged and a full merge conflicts in eight files, including `registration.tsx` and the upload gateway. This release therefore does not merge them. The `admin/` part of `5284353` was checked and applies cleanly to `15a56c5`. The Task 4 website work was built directly on `15a56c5`.
 
@@ -24,16 +24,9 @@ The branches have diverged and a full merge conflicts in eight files, including 
 1. Confirm both remote branches are still at the commits above. If not, stop and recheck.
 2. **Done:** `RIO_EVENT_PARTICIPANT_UPDATES_ENABLED` was set on `rio-registration` on 28 December at 12:54 IST. The service now runs deployment `f2ddb93c` at `68a82fb`, live since 12:56 IST.
 3. **Done:** the user set `RIO_EVENT_PUBLICATION_ENABLED=true` on the admin backend. The service now runs deployment `d38a3bad` at `68a82fb`, live since 13:22 IST on 28 December. The variable exists on the service; its value was not read.
-4. **Required before the push:** confirm both of these on the live service:
-   - at least one photo upload has succeeded (`POST /api/private-test/submissions`, 201) since 12:56 IST on 28 December;
-   - `rio-registration` has logged no new connection timeouts since then.
+4. **Done:** a photo upload succeeded after the 12:56 IST deployment (`POST /api/private-test/submissions`, 201 at 13:26 IST on 28 December), as reported by the user.
 
-   If either fails, stop and do not push.
-
-   **Result at 13:25 IST on 28 December: not passed.**
-   - Uploads: no 201 since 12:56 IST. The last one was at 12:50. One person check passed at 13:24, so photos do reach the service.
-   - Timeouts: seven new database connection timeouts between 12:57 and 13:21 IST, each matching a 503 on `/api/private-test/status`. There were none from 22 December until then. Photo cleanup also failed ten times between 13:07 and 13:21, against twice earlier that day.
-   - `rio-registration` allows two seconds to open a database connection. Its own code did not change between `ce9fadf` and `68a82fb`. The cause of the slower connections is not confirmed, and this release does not change that limit.
+   The earlier check for no new connection timeouts is replaced by the connection check after the backend push, below. The live service cannot pass it without the fix in this release: 6 of 46 status checks returned 503 between 13:40 and 13:50 IST.
 5. Confirm that `RIO_PHOTO_LIMIT_MB` is equal on the gateway and `rio-registration`; both have it, but the values were not read.
 6. Record the current deployment of each site. Check that the Railway rollback targets below are still the live deployments.
 7. Choose a quiet hour, away from midnight IST. A restart drops uploads in progress, and those can now last up to five minutes. Check the Railway draining time.
@@ -59,7 +52,12 @@ Gateway memory is confirmed: the limit is 24 GB. The gateway may hold up to 220 
 2. In Railway, open the latest deployment of the admin service, `website-adapter` and `rio-registration`, and compare each commit with the release commit.
 3. If `rio-registration` is still on `68a82fb`, open it, press Cmd+K and choose **Deploy Latest Commit**. Do not use Redeploy, which can run the old commit again. Do the same for any other of the three that was missed.
 4. The backend stage passes only when all three services show the release commit, are healthy and pass the backend smoke tests. Until then, do not push the sites.
-5. Push `release/shortlist-unscored-sites` to `feature/admin-panel`. It is a fast-forward from `15a56c5`. Then run the site smoke tests.
+5. **Connection check.** Start when `rio-registration` is live on the release commit, and watch it for 15 minutes. It passes only if, in the logs of the gateway and `rio-registration`:
+   - `/api/private-test/status` was requested and never returned 503;
+   - no database connection timeout was logged.
+
+   If it fails, **do not push the sites**. Record the times and counts and stop for a decision. Roll back only if the service is worse than before the push.
+6. Push `release/shortlist-unscored-sites` to `feature/admin-panel`. It is a fast-forward from `15a56c5`. Then run the site smoke tests.
 
 `rio-registration` did not deploy by itself on the last three pushes to `development` (`a6f15f2`, `8b80390`, `68a82fb`). Those pushes did not change its own code, but this release does. The cause is not confirmed. It is connected to the same repository, branch and folder as the other services, so check its automatic deployment setting in Railway.
 
@@ -116,4 +114,5 @@ Checked read-only on 2026-12-28. Nothing was changed.
 Run on 2026-12-28.
 
 - Backend (`c9dcc62`): typecheck and build passed; tests 132 of 132 with PostgreSQL 16.16 and the official database roles.
+- Backend with the connection fix: typecheck and build passed; tests 135 of 135, none skipped, with the same database and roles.
 - Sites (`54a7fef`): lint, typecheck and production build passed for `admin/` and `frontend/`, including the Vercel-style `frontend/` build. Tests: admin 8 of 8, frontend 39 of 39.

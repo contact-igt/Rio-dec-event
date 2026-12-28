@@ -419,8 +419,9 @@ function mapSubmissionError(status: number, code: unknown, cap: number): { statu
   };
 }
 
-// Covers a slow database connection in the registration service (5 s) and its query (2 s), within the website's 10 s wait.
-const availabilityCheckMs = 7500;
+// The website's server stops waiting after 5 s (hostedDemoAccess), so answer before that. This covers the
+// registration service's 3 s limit for a new database connection plus a normal query.
+const availabilityCheckMs = 4000;
 
 export function createPrivateWebsiteAdapterApp(
   config: Omit<PrivateWebsiteAdapterConfig, "host" | "port">,

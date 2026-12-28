@@ -408,3 +408,14 @@ Implemented — Awaiting Review. Local branch `fix/registration-connection-limit
 - `backend/test/registration-connection.test.mjs`: a connection that takes 3 seconds succeeds, a dead one is given up after 5 seconds, and the gateway accepts a slow answer but refuses a stuck one.
 
 This reduces failed requests. It does not make connections faster, and the reason they became slower on 28 December is not known.
+
+## 2026-12-28 — Connection reuse in rio-registration
+
+Implemented — Awaiting Review. Added to `release/shortlist-unscored-backend` at the user's request. Nothing pushed. This replaces the limits in the entry above.
+
+- `backend/src/private-registration-server.ts`: idle connections are kept for 5 minutes instead of 10 seconds, with TCP keep-alive on. Checks arrive about every 15 seconds, so each one was opening a new connection. Opening a connection, or waiting for a transaction, may take 3 seconds.
+- `backend/src/private-website-adapter.ts`: the availability check waits 4 seconds, because the website's server stops waiting after 5.
+- `backend/test/registration-connection.test.mjs`: two real 15-second gaps reuse one connection; dropped idle connections are replaced without an error; a connection lost during a query fails only that request. With the old 10-second setting the reuse test fails.
+- Backend: typecheck and build passed; tests 135 of 135, none skipped.
+
+Next: the user's "go", then the 15-minute connection check in [[22-Release-Plan-Tasks-1-2-4]] before the sites are pushed.

@@ -123,12 +123,16 @@ export function resolvePrivateRegistrationConfiguration(environment: NodeJS.Proc
 
 // Opening a connection through the SSH tunnel often takes over a second, so two seconds turned normal
 // variation into 503s. Prisma's own two-second wait for a transaction needs the same allowance.
-export const registrationConnectMs = 5000;
+export const registrationConnectMs = 3000;
+
+// pg-pool closes idle connections after 10 s by default. Checks arrive about every 15 s, so each one reconnected.
+const registrationIdleMs = 300_000;
 
 export function registrationDatabase(database: ConstructorParameters<typeof PrismaPg>[0] & object) {
   return new PrismaClient({
     adapter: new PrismaPg({ ...database, options: "-c search_path=public -c timezone=UTC",
-      connectionTimeoutMillis: registrationConnectMs, query_timeout: 2000, max: 2 }),
+      connectionTimeoutMillis: registrationConnectMs, query_timeout: 2000, max: 2,
+      idleTimeoutMillis: registrationIdleMs, keepAlive: true }),
     transactionOptions: { maxWait: registrationConnectMs },
   });
 }

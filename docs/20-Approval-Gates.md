@@ -298,3 +298,8 @@ Approved for local implementation on top of the release branches. Implemented �
 - Unscored shortlists: Accepted by the user for the Tasks 1, 2 and 4 release. Not pushed.
 - `rio-registration` connection limit: Implemented — Awaiting Review.
 - Task 3 (archive participants): Approved for Implementation, local only, on a separate branch for the next release. Push, deployment and production migration remain locked. Permanent delete stays disabled.
+
+## 2026-12-28 — Connection fix and Task 3 approval
+
+- `rio-registration` connection fix: approved for tonight's release branch. Implemented — Awaiting Review. The push waits for the user's "go".
+- Task 3 (archive participants): Accepted as built, for the next release only. Push, RDS snapshot, migration, grants and archiving RIO420 remain locked.

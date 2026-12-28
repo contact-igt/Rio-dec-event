@@ -399,3 +399,9 @@ The user replaced the rule that every entry must be scored before any shortlist 
 
 - The user approved the unscored-shortlist change for the Tasks 1, 2 and 4 release. The push waits for the user's "go".
 - The user asked for the `rio-registration` connection fix, then Task 3 on a separate branch for the next release.
+
+## 2026-12-28 — Connection fix joins tonight's release
+
+- The user added the `rio-registration` connection fix to the Tasks 1, 2 and 4 release: keep idle connections for 5 minutes, 3 seconds to connect, 4 seconds for the gateway check.
+- The user replaced the "no new timeouts" check before the push with a 15-minute check after the backend push. The sites are pushed only if it passes.
+- The user approved Task 3 as built, for the next release only.
