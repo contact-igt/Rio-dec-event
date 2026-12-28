@@ -385,3 +385,5 @@ Accepted by the user on 2026-12-28 and committed locally. Backend on `fix/droppe
 - Tests: `backend/test/slow-photo-uploads.test.mjs`, `frontend/test/photo-upload.test.mjs`. Release steps: [[22-Release-Plan-Tasks-1-2-4]].
 
 Checks: backend `npm test` 115 passed, 0 failed, 0 skipped with PostgreSQL 16.16; typecheck and build passed. Website lint, typecheck, build and 39 tests passed. In a browser at 0.8 Mbps with two 5 MB synthetic photos, the live version failed its photo check at 31 seconds; the new version passed the check in about 5 seconds and submitted in 105 seconds. After a lost answer, a retry returned the same entry. The resized copy gave the same verdict as the original in 145 of 145 generated scenes. The separate test-only commit `0e4395e` passed 111 of 111. Nothing pushed, migrated or deployed.
+
+Release preparation (2026-12-28): Tasks 1, 2 and 4 are accepted and ready on `fix/dropped-photo-uploads` and `release/tasks-1-2-4-sites`; the release itself is Pending Approval. Next approved action: none until the user pushes. Task 3 starts only after this release is live and checked.

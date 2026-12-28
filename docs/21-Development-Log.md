@@ -891,3 +891,9 @@ Added server-provided reasons for a disabled Publish button (setting off, entrie
 ## 2026-12-28 — Dropped photo uploads (Task 4)
 
 Repaired the outdated photo-size tests in a separate commit. Reproduced the dropped uploads on throttled local connections, then added a small copy for the person check, movement-based upload limits, upload progress, and separate receiving and processing in the upload gateway. Confirmed with the official photo role that retries never create a second entry. Wrote the release plan for Tasks 1, 2 and 4 without carrying it out. Results are recorded in Project Progress. Task 4 was accepted and committed locally; nothing pushed or deployed.
+
+## 2026-12-28 — Release preparation for Tasks 1, 2 and 4
+
+Prepared `release/tasks-1-2-4-sites` locally from `origin/feature/admin-panel` with `1d43169` and `e690060`, and updated the release plan after a read-only Railway check. Both event flags were absent on Railway, `rio-registration` was still on `ce9fadf`, and no use of the separate `Rio-dec-event` service was found.
+
+Verification: lint, typecheck and production builds passed for `admin/` and `frontend/`; tests passed 7 of 7 and 39 of 39. Nothing pushed, deployed or changed on Railway.
