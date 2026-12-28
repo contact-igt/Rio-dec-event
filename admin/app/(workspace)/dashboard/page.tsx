@@ -27,7 +27,7 @@ export default function DashboardPage() {
   const final = workflow?.finalRound ? { total: workflow.finalPool.length, pending: workflow.pendingFinal,
     completed: workflow.finalPool.length-workflow.pendingFinal } : undefined;
   const completed = workflow?.weeks.reduce((sum,week) => sum+(week.completed ?? week.total-week.pending),final?.completed ?? 0);
-  const pending = workflow?.weeks.reduce((sum,week) => sum+week.pending,final?.pending ?? 0);
+  const pending = workflow?.weeks.reduce((sum,week) => sum+(week.publicationState === "PUBLISHED" ? 0 : week.pending),final?.pending ?? 0);
   const totals = [
     { label: "Registered participants", count: data?.participants, icon: Users, tone: "pink" },
     { label: "Completed submissions", count: data?.submissions, icon: Images, tone: "lavender" },
@@ -50,8 +50,9 @@ export default function DashboardPage() {
             <table className="compact-table"><thead><tr><th scope="col">Week</th><th scope="col">Submitted</th><th scope="col">Reviewed</th><th scope="col">Pending</th></tr></thead>
               <tbody>{data.rounds.map((round) => {
                 const status = round.exclusiveFinal ? final : weeks.get(round.number);
+                const unscored = !round.exclusiveFinal && weeks.get(round.number)?.publicationState === "PUBLISHED" && Boolean(status?.pending);
                 return <tr key={round.number}><th scope="row">{roundLabel(round)}</th><td>{round._count.submissions}</td>
-                  <td>{status ? status.completed ?? status.total-status.pending : "—"}</td><td>{status?.pending ?? "—"}</td></tr>;
+                  <td>{status ? status.completed ?? status.total-status.pending : "—"}</td><td>{unscored ? `${status?.pending} unscored` : status?.pending ?? "—"}</td></tr>;
               })}</tbody></table>
           </div> : <EmptyState title="No rounds recorded" />}
           {final && workflow && <p className="muted small">{workflow.eligibleFinalCount ?? 0} eligible for the final round · {

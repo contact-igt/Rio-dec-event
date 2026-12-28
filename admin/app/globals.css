@@ -335,6 +335,8 @@ select { padding-right: 8px; }
 
 .ranking-action { min-width: 110px; }
 .ranking-action .button { width: 100%; justify-content: center; margin: 0; }
+.unscored-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; }
+.unscored-check input { flex: none; min-height: 0; width: 20px; height: 20px; accent-color: var(--navy); }
 .publish-reasons { margin: 6px 0 12px; padding-left: 20px; list-style: disc; }
 .shortlist-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .shortlist-modal { max-width: 580px; }

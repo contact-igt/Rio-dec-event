@@ -241,9 +241,12 @@ export function adminReadApi(db: PrismaClient, signImage?: AdminImageSigner, sch
     }
     const scores = weeklyScoring && judging ? new Map((await Promise.all([...byRound]
       .map(async ([id, pageIds]) => {
-        const [row] = await judging.$queryRaw<{ revised: boolean }[]>`SELECT c.revised_workflow AS revised
+        const [row] = await judging.$queryRaw<{ revised: boolean; published: boolean }[]>`SELECT c.revised_workflow AS revised,
+          coalesce((SELECT v.state='PUBLISHED' FROM public.scored_shortlist_versions v WHERE v.round_id=r.id ORDER BY v.version DESC LIMIT 1),false) AS published
           FROM public.rounds r JOIN public.competitions c ON c.id=r.competition_id WHERE r.id=${id}::uuid`;
-        return weeklyReviewRows(judging,id,row?.revised ? revisedScale : scale,pageIds);
+        const reviewed = await weeklyReviewRows(judging,id,row?.revised ? revisedScale : scale,pageIds);
+        // Entries left without a score at publication are no longer waiting for review.
+        return row?.published ? reviewed.map((entry) => entry.status === "Pending Review" ? { ...entry,status:"Unscored" } : entry) : reviewed;
       }))).flat().map((row) => [row.submissionId,row])) : undefined;
     return response.json({ total,
       ...(access.judge && reviewedCount !== undefined

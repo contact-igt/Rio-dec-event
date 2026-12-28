@@ -165,6 +165,11 @@ async function pool(db: Db, scored = false, competitionId?: string) {
   return { event, weeks, finalRound, complete, entries: complete ? weeks.flatMap((week) => week.entries ?? []) : [] };
 }
 
+// Entries can stay unscored only in general rounds of the revised workflow. The final round needs every score.
+function unscoredAllowed(event: Schedule | undefined, week: Week) {
+  return Boolean(event?.revised && !week.final);
+}
+
 async function shortlistCandidates(db: Db, week: Week, event: Schedule | undefined) {
   const entries = await weeklyReviewRows(db,week.id,event?.revised ? revisedScale : scale);
   const candidates = entries.flatMap(({value,submissionId,participantId}) => value && submissionId ? [{...value,submissionId,participantId}] : []);
@@ -424,6 +429,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const assigned = await db.judgingAssignment.findMany({ where: { roundId: entry.roundId }, select: { judgeId: true, judge: { select: { active:true } } } });
       const judge = assigned.find(({ judge }) => judge.active)?.judgeId;
       const score = judge ? await currentWeeklyScore(db,entry.id,judge) : undefined;
+      const shortlistPublished = (await shortlistState(db,entry.roundId))?.state === "PUBLISHED";
       const history = await db.$queryRaw<{ version: number; total: Prisma.Decimal; reason: string | null; recordedAt: Date }[]>`
         SELECT version,total,reason,recorded_at AS "recordedAt" FROM public.weekly_score_revisions
         WHERE submission_id=${entry.id}::uuid AND finalized AND (${actor.role === "ADMIN"} OR judge_id::text=${actor.role === "JUDGE" ? actor.id : ""})
@@ -431,10 +437,11 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const [correction] = owned ? await db.$queryRaw<{ judgeId:string;version:number;reason:string;total:Prisma.Decimal }[]>`
         SELECT judge_id AS "judgeId",base_version AS version,reason,total FROM public.competition_score_corrections
         WHERE submission_id=${entry.id}::uuid AND approved_at IS NULL` : [];
-      return response.json({ rubric: event?.revised ? revisedRubric : rubric, scale: event?.revised ? revisedScale : scale, final: Boolean(week?.final), status: score?.finalized ? "Scored" : score ? "Draft Score" : "Pending Review",
+      return response.json({ rubric: event?.revised ? revisedRubric : rubric, scale: event?.revised ? revisedScale : scale, final: Boolean(week?.final), status: score?.finalized ? "Scored" : score ? "Draft Score" : shortlistPublished ? "Unscored" : "Pending Review",
+        shortlistPublished,
         correction:correction && (actor.role === "ADMIN" || correction.judgeId === actor.id) ?
           { ...correction,total:correction.total.div(10).toNumber() } : undefined,
-        canScore: actor.role === "JUDGE" && await active() && Boolean(week && event && now() >= +(week.final ? event.finalReviewOpensAt! : event.startsAt) && (owned || now() < +event.endsAt)),
+        canScore: actor.role === "JUDGE" && await active() && (!owned || !shortlistPublished || Boolean(score?.finalized)) && Boolean(week && event && now() >= +(week.final ? event.finalReviewOpensAt! : event.startsAt) && (owned || now() < +event.endsAt)),
         score: actor.role === "JUDGE" && judge === actor.id ? scoreForDisplay(score) : undefined,
         scores: actor.role === "ADMIN" && score ? [scoreForDisplay(score)] : [],
         history: history.map((item) => ({ ...item,total:item.total.div(10).toNumber() })) });
@@ -485,8 +492,11 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         if (reason.length > 1000 || reason.includes("\0") || current?.finalized && (!input.finalize || reason.length < 10)) {
           contestError(422,"REVISION_REASON_REQUIRED");
         }
-        if (owned && await shortlistState(tx,entry.roundId,true)) {
-          if (!current?.finalized || !input.finalize || reason.length<10) contestError(422,"REVISION_REASON_REQUIRED");
+        const shortlist = await shortlistState(tx,entry.roundId);
+        // An entry left unscored at publication has no score to correct. It can be scored once the shortlist is reopened.
+        if (owned && !current?.finalized && shortlist?.state === "PUBLISHED") contestError(409,"SHORTLIST_PUBLISHED");
+        if (owned && current?.finalized && await shortlistState(tx,entry.roundId,true)) {
+          if (!input.finalize || reason.length<10) contestError(422,"REVISION_REASON_REQUIRED");
           const inserted = await tx.$executeRaw`INSERT INTO public.competition_score_corrections
             (submission_id,judge_id,base_version,marks,total,comments,reason)
             VALUES(${entry.id}::uuid,${actor.id}::uuid,${input.version},${JSON.stringify(input.marks)}::jsonb,${input.total},${input.comments},${reason})
@@ -496,7 +506,6 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         }
         await tx.$executeRaw`INSERT INTO public.weekly_score_revisions(submission_id,judge_id,version,marks,total,comments,finalized,reason)
           VALUES (${entry.id}::uuid,${actor.id}::uuid,${input.version+1},${JSON.stringify(input.marks)}::jsonb,${input.total},${input.comments},${input.finalize},${reason || null})`;
-        const shortlist = await shortlistState(tx,entry.roundId);
         if (shortlist && (shortlist.state !== "REVIEW" || shortlist.entries.length)) {
           await tx.$executeRaw`INSERT INTO public.scored_shortlist_versions(round_id,version,state,entries,recorded_by)
             VALUES(${entry.roundId}::uuid,${shortlist.version+1},'REVIEW','[]',${actor.id})`;
@@ -595,17 +604,20 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         event?.revised && !publication?.automatic ? candidates : recommended,week.limit);
       const publishFrom = Math.max(+week.closesAt,+week.publishAfter);
       const competitionOpen = !owned || ["ACTIVE","PAUSED"].includes(event?.status ?? "");
-      const canPublish = demoActive && competitionOpen && Boolean(policy?.publish) && !pending && now() >= publishFrom;
+      const open = demoActive && competitionOpen && Boolean(policy?.publish) && now() >= publishFrom;
+      const canPublish = open && !pending;
+      const canConfirmUnscored = open && pending > 0 && unscoredAllowed(event,week) && publication?.state !== "PUBLISHED";
       // Reports the same rules the publish action enforces, so staff can see every reason at once.
       const publishBlockers = publication?.state === "PUBLISHED" ? [] : [
         !policy?.publish && "PUBLICATION_DISABLED",
         !demoActive && "ACCESS_ENDED",
         !competitionOpen && "COMPETITION_NOT_ACTIVE",
-        pending > 0 && "ENTRIES_PENDING",
+        pending > 0 && (unscoredAllowed(event,week) ? "UNSCORED_CONFIRMATION_REQUIRED" : "ENTRIES_PENDING"),
         now() < publishFrom && "DATE_NOT_REACHED",
         issue && "SELECTION_CHANGED",
         event?.revised ? selected.length < Math.min(week.limit,candidates.length) && "PLACES_UNFILLED"
           : !selected.length && recommended.length > 0 && "SELECTION_REQUIRED",
+        unscoredAllowed(event,week) && pending > 0 && !candidates.length && "SELECTION_REQUIRED",
       ].filter((code) => typeof code === "string");
       const ranked = entries.flatMap(({value,...entry},i) => !value || week.final && !finalRanks.has(entry.submissionId) ? [] : [{
         ...entry, score:value.sum/1000, rank:week.final ? finalRanks.get(entry.submissionId) : i+1,
@@ -627,14 +639,14 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         canReopen:Boolean(event?.revised && demoActive && policy?.publish && publication?.state === "PUBLISHED" &&
           ["ACTIVE","PAUSED"].includes(event.status ?? "")),
         canSelect:demoActive && Boolean(policy?.publish) && publication?.state !== "PUBLISHED" && (!week.final || now() >= +(event?.finalShortlistSelectAt ?? week.publishAfter)),
-        canPublish,publishBlockers,publishFrom:new Date(publishFrom) };
+        canPublish,canConfirmUnscored,publishBlockers,publishFrom:new Date(publishFrom) };
     },{ isolationLevel:"RepeatableRead" });
     return response.json(data);
   });
   router.post("/workflow/shortlist/:week/:action", json({ limit: "512kb", inflate: false }), async (request, response) => {
     const actor = staff(response);
     if (actor.role !== "ADMIN" || !(await active()) || !policy?.publish) return response.sendStatus(403);
-    await db.$transaction(async (tx) => {
+    const publication = await db.$transaction(async (tx) => {
       await lock(tx);
       if (!(await active(tx))) contestError(403, "DEMO_ENDED");
       const { event, weeks, finalRound } = await schedule(tx,scored,scope(response));
@@ -672,14 +684,20 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
           }
           contestError(409,"RESULT_CHANGED");
         }
-        if (!selecting && (now() < Math.max(+week.publishAfter,+week.closesAt) || entries.some(({ submissionId,value }) => !submissionId || !value))) {
-          contestError(409,"SHORTLIST_NOT_READY");
+        const unscored = entries.filter(({ value }) => !value).length;
+        if (!selecting) {
+          const confirmable = published && unscoredAllowed(event,week);
+          if (now() < Math.max(+week.publishAfter,+week.closesAt) || unscored && !confirmable) contestError(409,"SHORTLIST_NOT_READY");
+          const confirmed: unknown = request.body?.unscoredReviewed;
+          if (confirmable && confirmed === undefined && unscored) contestError(422,"UNSCORED_CONFIRMATION_REQUIRED");
+          // Counted under the workflow lock, so the confirmation always describes the entries being published.
+          if (confirmable && confirmed !== undefined && confirmed !== unscored) contestError(409,"UNSCORED_COUNT_CHANGED");
         }
         const saved = current?.entries ?? [];
         if (!selecting) {
           const issue = selectionIssue(saved,recommended,week.limit);
           if (issue) contestError(409,issue);
-          if (recommended.length && !saved.length) contestError(409,"SHORTLIST_SELECTION_REQUIRED");
+          if ((recommended.length || unscored) && !saved.length) contestError(409,"SHORTLIST_SELECTION_REQUIRED");
           if (event.revised && saved.length < Math.min(week.limit,candidates.length)) contestError(409,"SHORTLIST_INCOMPLETE");
           if (event.revised && saved.length < week.limit && request.body?.confirmShortfall !== true) contestError(422,"SHORTLIST_SHORTFALL_CONFIRMATION");
         }
@@ -702,7 +720,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
           ${snapshot}::jsonb,${actor.email},${approvedVersion},${automatic})`;
         if (published && !scope(response)) await tx.$executeRaw`INSERT INTO public.final_result_versions(version,state,winners,resolution,recorded_by)
           SELECT version+1,'DRAFT','[]','',${actor.email} FROM public.final_result_versions ORDER BY version DESC LIMIT 1`;
-        return;
+        return published ? { roundId:week.id,round:week.week,version,unscored } : undefined;
       }
       if (request.params.action !== "publish") contestError(404,"NOT_FOUND");
       if (week.publishedAt) return;
@@ -715,6 +733,7 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       await tx.$executeRaw`INSERT INTO public.shortlist_publications(round_id,entries,published_by)
         VALUES(${week.id}::uuid,${JSON.stringify(entries)}::jsonb,${actor.email})`;
     });
+    if (publication) console.log(`RIO shortlist published: round=${publication.round} roundId=${publication.roundId} version=${publication.version} unscored=${publication.unscored}`);
     response.json({ ok: true });
   });
   router.post("/workflow/final", body, async (request, response) => {

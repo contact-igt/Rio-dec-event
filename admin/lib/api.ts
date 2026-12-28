@@ -12,7 +12,7 @@ export type PersonDetail = Person & { relationName: string; address: string; con
   photoUsageConsent?: boolean | null; photoUsageRecordedAt?: string | null };
 export type Entry = {
   publicId: string; submissionId?: string; participant: { publicId: string; name: string }; round: { number: number; exclusiveFinal?: boolean }; slot: number;
-  submittedAt: string; score?: number | null; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
+  submittedAt: string; score?: number | null; status: "SUBMITTED"; reviewStatus?: "Reviewed" | "Pending" | "Pending Review" | "Draft Score" | "Unscored" | "Scored" | "Shortlisted" | "Not Shortlisted"; images: { kind: ImageKind }[];
 };
 export const roundLabel = (round: Pick<Round, "number" | "exclusiveFinal">) => round.exclusiveFinal ? "Final round" : `Week ${round.number}`;
 export const entryReference = (entry: Entry) => entry.submissionId ?? entry.publicId;
