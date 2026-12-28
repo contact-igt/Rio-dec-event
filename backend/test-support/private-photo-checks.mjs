@@ -7,6 +7,7 @@ import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
 import { createPrivatePhotoSubmissions } from "../src/private-photo-submissions.ts";
+import { maximumPhotoBytes } from "../src/photo-upload-limits.ts";
 
 export async function exercisePrivatePhotoUploads(admin, target, firstRef, secondRef) {
   const role = "rio_private_photo_test";
@@ -127,7 +128,7 @@ export async function exercisePrivatePhotoUploads(admin, target, firstRef, secon
     await expectStatus(await submit(url, grant, form({ main: image(png.subarray(0, 50), "image/png") })), 422, "PHOTO_INVALID");
     await expectStatus(await submit(url, grant, form({ verification: image(png, "image/png") })), 422, "IDENTICAL_PHOTOS");
     await expectStatus(await submit(url, grant, form({
-      main: image(Buffer.alloc(10 * 1024 * 1024 + 1), "image/png"),
+      main: image(Buffer.alloc(maximumPhotoBytes + 1), "image/png"),
     })), 413, "PHOTO_TOO_LARGE");
     assert.equal(objects.size, 0);
 

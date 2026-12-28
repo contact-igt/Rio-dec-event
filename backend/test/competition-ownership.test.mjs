@@ -24,6 +24,7 @@ import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { participantResults } from "../src/participant-results.ts";
 import { createPrivateRegistrationApp } from "../src/private-registration-server.ts";
 import { createPrivateWebsiteAdapterApp } from "../src/private-website-adapter.ts";
+import { largePhotoBytes } from "../src/photo-upload-limits.ts";
 import { privatePhotoRoutes } from "../src/private-photo-routes.ts";
 import { detectPerson } from "../src/person-photo.ts";
 import { createPrivatePhotoSubmissions, PrivatePhotoError } from "../src/private-photo-submissions.ts";
@@ -358,10 +359,10 @@ test("competition ownership enforces same-competition references and protects hi
   assert.deepEqual(archived.entries.map(({ submissionId }) => submissionId),["RIO001-W1-01"]);
 
   const upstreamBase = `http://127.0.0.1:${server.address().port}/owned`;
-  const expiredClock = Date.now()+300_000;
+  const expiredClock = Date.now()+3_600_000;
   const { app:entryAdapter } = createPrivateWebsiteAdapterApp({
     adapterOrigin:publicOrigin,upstreamBaseUrl:upstreamBase,upstreamOrigin:"http://127.0.0.1:4401",operatorToken:token,
-    staticDir:".",participantWorkflow:true,clientWorkflow:true,largePhotos:true,
+    staticDir:".",participantWorkflow:true,clientWorkflow:true,maxPhotoBytes:largePhotoBytes,
     hosted:{ gatewayOrigin:"https://gateway.example.invalid",token:proxyToken,returningKey,demoDeadline:expiredClock },
   },(url,options) => url.endsWith("/api/client-demo")
     ? Promise.resolve(Response.json({ expiresAt:expiredClock,clientWorkflow:true }))
@@ -382,10 +383,11 @@ test("competition ownership enforces same-competition references and protects hi
   const identity = await registered.json();
   assert.equal((await post("/registrations",form)).status,409);
   assert.equal((await post("/member-status",{ whatsapp:firstPhone,returningCode:codeFor("RIO001",firstPhone) })).status,401);
-  const capability = await (await fetch(entryBase+"/status",{ headers:{ Authorization:"Bearer "+proxyToken } })).json();
+  const uploadCapability = async () => (await fetch(entryBase+"/status",{ headers:{ Authorization:"Bearer "+proxyToken } })).json();
   const picture = (background) => sharp({ create:{ width:48,height:48,channels:3,background } }).png().toBuffer();
   const main = await picture("#a85900"), verification = await picture("#244287");
-  const submit = (roundId,competitionId,registration = identity,phone = firstPhone, options = {}) => {
+  const submit = async (roundId,competitionId,registration = identity,phone = firstPhone, options = {}) => {
+    const capability = await uploadCapability();
     const photos = new FormData();
     photos.append("publicId",registration.publicId);
     photos.append("kolam",new Blob([options.main ?? main],{ type:options.mainType ?? "image/png" }),options.mainType === "image/jpeg" ? "kolam.jpg" : "kolam.png");
@@ -797,7 +799,11 @@ test("competition ownership enforces same-competition references and protects hi
       assert.deepEqual(empty,{ reusable:true,demo:false,active:false });
     }
   }
+  // Only one competition can be active, so a failed subtest must not leave its own behind for the next one.
+  const retireCompetitions = (subtest) => subtest.after(() =>
+    owner.query("UPDATE competitions SET status='COMPLETED' WHERE status IN ('ACTIVE','PAUSED')"));
   await t.test("revised policy isolates IST limits and the published final shortlist", async (revisedTest) => {
+    retireCompetitions(revisedTest);
     const date = (time) => new Date(time).toISOString();
     const setTime = (time) => { clock = Date.parse(time); };
     setTime("2026-12-15T12:00:00+05:30");
@@ -850,7 +856,7 @@ test("competition ownership enforces same-competition references and protects hi
     const png=await sharp(randomBytes(1800*1900*3),{ raw:{ width:1800,height:1900,channels:3 } })
       .png({ compressionLevel:0 }).toBuffer();
     assert.ok([jpeg,png].every(photo=>photo.length>9*1024*1024 && photo.length<=10*1024*1024));
-    assert.equal((await send(firstRound,members[1],{ main:Buffer.alloc(10*1024*1024+1) })).status,413);
+    assert.equal((await send(firstRound,members[1],{ main:Buffer.alloc(largePhotoBytes+1) })).status,413);
     const key=randomUUID();
     const payload={ key,main:jpeg,mainType:"image/jpeg",verification:png };
     const entry = await send(firstRound,members[0],payload);
@@ -1088,7 +1094,8 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await command(lifecyclePath,{ action:"complete",revision:5 })).status,"COMPLETED");
     assert.equal((await command(lifecyclePath,{ action:"archive",revision:6 })).status,"ARCHIVED");
   });
-  await t.test("2,000 participants support ranked pagination and manual Top 10 without profile verification", async () => {
+  await t.test("2,000 participants support ranked pagination and manual Top 10 without profile verification", async (subtest) => {
+    retireCompetitions(subtest);
     clock=Date.parse("2026-12-19T09:00:00+05:30");
     const name="Large ranked shortlist fixture";
     const event=await command("/official/competitions",{...rioEventSchedule,revised:true,name},201);
@@ -1138,7 +1145,8 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal((await owner.query("SELECT instagram_username,instagram_status FROM participants WHERE id=$1",[legacy.rows[0].id])).rows[0].instagram_status,"NOT_FOLLOWING");
     await command(lifecycle,{action:"deactivate",revision:2,confirmName:name});
   });
-  await t.test("official draft edits preserve round ownership and lock published settings", async () => {
+  await t.test("official draft edits preserve round ownership and lock published settings", async (subtest) => {
+    retireCompetitions(subtest);
     const at = (value) => { clock = Date.parse(value); };
     at("2026-12-15T22:00:00+05:30");
     const setup = { ...rioEventSchedule, name: "Isolated official edit audit", revised:true };
@@ -1232,6 +1240,11 @@ test("competition ownership enforces same-competition references and protects hi
   await t.test("22 IST dates and publication without personal Instagram information", {
     skip: process.env.RIO_SKIP_DAILY_REGRESSION === "true",
   }, async (daily) => {
+    retireCompetitions(daily);
+    // Each simulated day is also a later minute, so 22 days of lookups do not count as one burst.
+    const realNow = Date.now;
+    let simulatedDays = 0;
+    daily.mock.method(Date,"now",() => realNow()+simulatedDays*60_000);
     clock = Date.parse("2026-12-18T23:59:59+05:30");
     const competition = await command("/official/competitions",{...rioEventSchedule, revised:true, name:"22-day isolated fixture",
       winnerCount:1,prizes:rioEventSchedule.prizes.slice(0,1)},201);
@@ -1260,6 +1273,7 @@ test("competition ownership enforces same-competition references and protects hi
       const opens=Date.parse(window.opensAt),closes=Date.parse(window.closesAt);
       for(let time=opens;time<closes;time+=86400000) {
         clock=time+1000;
+        simulatedDays++;
         const round=await openCompetitionEntry(photoDb,clock);
         assert.equal(round.number,index+1);
         const before=await post("/member-status",auth);
@@ -1345,7 +1359,8 @@ test("competition ownership enforces same-competition references and protects hi
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
     await command(lifecycle,{action:"deactivate",revision:2,confirmName:"22-day isolated fixture"});
   });
-  await t.test("exact official test cleanup refuses stale or changed inventories and preserves the official draft", async () => {
+  await t.test("exact official test cleanup refuses stale or changed inventories and preserves the official draft", async (subtest) => {
+    retireCompetitions(subtest);
     clock = Date.parse("2026-12-19T08:00:00+05:30");
     const fixture = { ...rioEventSchedule, revised:true };
     const official = await command("/official/competitions",{...fixture,name:"Retained official draft"},201);
