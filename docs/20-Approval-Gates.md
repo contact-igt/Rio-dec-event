@@ -280,3 +280,7 @@ The user authorized preparing `backend/src/` on `development` for Railway deploy
 ## 2026-12-28 — Participant Updates diagnostics (Task 1)
 
 Task 1 was approved for local implementation, reviewed and Accepted by the user, who authorized a local commit on `fix/participant-updates-diagnostics`. Push, deployment, migration and production changes remain locked.
+
+## 2026-12-28 — Shortlist publication reasons (Task 2)
+
+The user accepted Task 1 and approved Task 2 for local implementation. Task 2 was reviewed and Accepted, with a local commit authorized. Push, deployment, migration and production changes remain locked.

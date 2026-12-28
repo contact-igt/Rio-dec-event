@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
+import { createAdminAccount } from "../src/admin-auth.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 
 const day = 86_400_000;
@@ -51,7 +52,7 @@ export async function officialDatabase(t, pgBin) {
     await owner.query(await readFile(new URL(`../deploy/${name}-grants.sql`, import.meta.url), "utf8"));
   }
   return { owner, connect(user, options = {}) {
-    const client = new PrismaClient({ adapter: new PrismaPg({ ...target, user, ...options }) });
+    const client = new PrismaClient({ adapter: new PrismaPg({ ...target, user, options: "-c search_path=public -c timezone=UTC", ...options }) });
     clients.push(client);
     return client;
   } };
@@ -82,4 +83,16 @@ export async function submittedEntry(owner, { competitionId, roundId }, publicId
   await owner.query(`INSERT INTO submissions(id,competition_id,public_id,participant_id,round_id,slot,status,submitted_at,updated_at)
     VALUES($1,$2,$3,$4,$5,1,'SUBMITTED',now()-interval '2 days',now())`, [submissionId, competitionId, `RIO-${randomUUID()}`, participantId, roundId]);
   return { participantId, submissionId, publicId, whatsapp, reference: `${publicId}-W1-01` };
+}
+
+// One active judge assigned to the week, with a random password used only by this disposable database.
+export async function assignedJudge(owner, { roundId }, email = "judge@example.invalid") {
+  const password = randomBytes(24).toString("hex");
+  const account = await createAdminAccount(email, password);
+  const id = randomUUID();
+  await owner.query(`INSERT INTO judges(id,name,email,salt,password_hash,active,updated_at) VALUES($1,'Synthetic judge',$2,$3,$4,true,now())`,
+    [id, email, account.salt.toString("hex"), account.hash.toString("hex")]);
+  await owner.query("INSERT INTO judging_weeks(round_id) VALUES($1)", [roundId]);
+  await owner.query("INSERT INTO judging_assignments(round_id,judge_id) VALUES($1,$2)", [roundId, id]);
+  return { id, email, password };
 }

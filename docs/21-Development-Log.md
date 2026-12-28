@@ -883,3 +883,7 @@ Verification: `cd frontend && npm run lint && npm run typecheck && npm run build
 Added startup warnings for the two event flags and separate log codes for Participant Updates failures in the registration service and website gateway. The registration service now answers `PARTICIPANT_UPDATES_DISABLED` when the feature is off. The gateway maps a rejected service token or unreadable service reply to 503. Added a reusable official-role PostgreSQL test helper and ten passing results covering pending, shortlisted, not shortlisted, feature off, mismatches, rate limit, timeout, network and database failures.
 
 Verification: typecheck and build passed; full suite results are recorded in Project Progress. Committed locally; nothing pushed or deployed.
+
+## 2026-12-28 — Shortlist publication reasons (Task 2)
+
+Added server-provided reasons for a disabled Publish button (setting off, entries pending, date not reached, places unfilled, changed selection, inactive competition, ended access) and displayed them with the shortlist limit in Rankings. Added an end-to-end revised-mode test with the official database roles, including one unscored entry that keeps publication blocked. Results are recorded in Project Progress. Committed locally; nothing pushed or deployed.

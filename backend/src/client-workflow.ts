@@ -591,6 +591,22 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
       const selected = publication?.entries.map(({submissionId})=>submissionId) ?? [];
       const selectedSet = new Set(selected);
       const selectedRows = entries.filter(({submissionId})=>selectedSet.has(submissionId));
+      const issue = publication?.state === "PUBLISHED" ? undefined : selectionIssue(publication?.entries ?? [],
+        event?.revised && !publication?.automatic ? candidates : recommended,week.limit);
+      const publishFrom = Math.max(+week.closesAt,+week.publishAfter);
+      const competitionOpen = !owned || ["ACTIVE","PAUSED"].includes(event?.status ?? "");
+      const canPublish = demoActive && competitionOpen && Boolean(policy?.publish) && !pending && now() >= publishFrom;
+      // Reports the same rules the publish action enforces, so staff can see every reason at once.
+      const publishBlockers = publication?.state === "PUBLISHED" ? [] : [
+        !policy?.publish && "PUBLICATION_DISABLED",
+        !demoActive && "ACCESS_ENDED",
+        !competitionOpen && "COMPETITION_NOT_ACTIVE",
+        pending > 0 && "ENTRIES_PENDING",
+        now() < publishFrom && "DATE_NOT_REACHED",
+        issue && "SELECTION_CHANGED",
+        event?.revised ? selected.length < Math.min(week.limit,candidates.length) && "PLACES_UNFILLED"
+          : !selected.length && recommended.length > 0 && "SELECTION_REQUIRED",
+      ].filter((code) => typeof code === "string");
       const ranked = entries.flatMap(({value,...entry},i) => !value || week.final && !finalRanks.has(entry.submissionId) ? [] : [{
         ...entry, score:value.sum/1000, rank:week.final ? finalRanks.get(entry.submissionId) : i+1,
       }]);
@@ -607,12 +623,11 @@ export function clientWorkflowRoutes(db: PrismaClient, now: () => number, deadli
         selected,
         published: published?.entries.map(({ submissionId }) => submissionId) ?? [],
         state:publication?.state ?? "REVIEW", publishedAt:published?.recordedAt,
-        selectionIssue:publication?.state === "PUBLISHED" ? undefined : selectionIssue(publication?.entries ?? [],
-          event?.revised && !publication?.automatic ? candidates : recommended,week.limit),
+        selectionIssue:issue,
         canReopen:Boolean(event?.revised && demoActive && policy?.publish && publication?.state === "PUBLISHED" &&
           ["ACTIVE","PAUSED"].includes(event.status ?? "")),
         canSelect:demoActive && Boolean(policy?.publish) && publication?.state !== "PUBLISHED" && (!week.final || now() >= +(event?.finalShortlistSelectAt ?? week.publishAfter)),
-        canPublish:demoActive && policy?.publish && !pending && now() >= Math.max(+week.closesAt,+week.publishAfter) };
+        canPublish,publishBlockers,publishFrom:new Date(publishFrom) };
     },{ isolationLevel:"RepeatableRead" });
     return response.json(data);
   });

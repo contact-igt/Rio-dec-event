@@ -125,3 +125,9 @@ Ten PostgreSQL-backed test results fail identically on `68a82fb` and with Task 1
 - "competition ownership…", "private registration succeeds…": parent tests that fail because their subtests fail.
 
 Local checks used PostgreSQL 16.16. PostgreSQL 17 is not installed on this Mac.
+
+## 2026-12-28 — Shortlist publication reasons (Task 2)
+
+- The live Week 1 limit was not read. No source file contains a shortlist limit of 8, so a displayed limit of 8 can only be a saved setting; a count such as "8 shortlisted participants" is the number published.
+- Any new or approved score clears an unpublished saved selection, so the places must be selected again.
+- The full public website was not run against the local backend because it accepts only an HTTPS backend address.

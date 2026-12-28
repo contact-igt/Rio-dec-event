@@ -382,3 +382,7 @@ Keep EC2 loopback defaults (`127.0.0.1` and ports `4000`/`4001`/`4002`), `*_FILE
 ## 2026-12-28 — Participant Updates diagnostics (Task 1)
 
 The user approved Task 1 from `68a82fb` on a new branch and accepted the result. Unknown Registration IDs and wrong mobile numbers must share one public response and run the same database statements, while logs carry separate codes. A rejected internal service token now returns 503 instead of 401, because the 401 message told participants to check correct details.
+
+## 2026-12-28 — Shortlist publication reasons (Task 2)
+
+The user approved Task 2 without an import-by-ID feature or any way to bypass scoring. The server decides and returns the publication reasons; the admin only words them. The Week 1 shortlist limit is the value saved in Competition Settings. The value 10 in `admin/lib/rio-event-schedule.ts` only prefills a new competition, and the 10 in `frontend/app/content.ts` only appears while no active competition is loaded.

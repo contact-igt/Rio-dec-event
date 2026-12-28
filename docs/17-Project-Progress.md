@@ -363,3 +363,13 @@ Accepted by the user on 2026-12-28. Local branch `fix/participant-updates-diagno
 - `backend/test/participant-updates.test.mjs`, `backend/test-support/official-database.mjs`: scenarios through gateway, service and a disposable PostgreSQL with the official grant scripts.
 
 Checks: `npm run typecheck` and a `tsc` build passed. `npm test`: 78 passed, 0 failed, 4 skipped without PostgreSQL; 90 passed, 10 failed with PostgreSQL 16.16. The same ten test names fail on `68a82fb` (81 passed, 10 failed); causes are in Known Issues. A later added check confirms that an unknown ID and a wrong mobile run the same six database statements (10 of 10 focused results pass). Committed locally; nothing pushed, migrated or deployed.
+
+## 2026-12-28 — Shortlist publication reasons (Task 2)
+
+Accepted by the user on 2026-12-28. Local branch `fix/shortlist-publish-reasons`, branched from the Task 1 commit.
+
+- `backend/src/client-workflow.ts`: `GET /workflow/shortlist/:week` returns `publishBlockers` and `publishFrom`. Publish rules are unchanged, except that `canPublish` is now false when the competition is neither active nor paused, matching the existing publish refusal.
+- `admin/lib/shortlist-publication.ts`, `admin/components/client-workflow.tsx`, `admin/app/globals.css`: Rankings lists every reason Publish is disabled and shows the shortlist limit returned by the API.
+- `backend/test/shortlist-publication.test.mjs`, `backend/test-support/official-database.mjs`, `admin/test/shortlist-publication.test.mjs`: score, select, publish, public feed and Participant Updates in revised mode with the official database roles.
+
+Checks: backend typecheck and build passed; `npm test` 78 passed, 0 failed, 5 skipped without PostgreSQL, and 100 passed, 10 failed with PostgreSQL 16.16 (the ten names already listed in Known Issues). Admin lint, typecheck, build and 7 tests passed. The Rankings screen was checked in a browser with synthetic data from blocked to published, and the public shortlist component rendered the published feed. Committed locally; nothing pushed, migrated or deployed.
