@@ -1,7 +1,11 @@
 export type PublicationStatus = {
   limit: number; pending: number; eligible: number; selected: string[]; canPublish: boolean;
-  publishBlockers?: string[]; publishFrom?: string;
+  publishBlockers?: string[]; publishFrom?: string; canConfirmUnscored?: boolean;
 };
+
+export function unscoredStatement(count: number) {
+  return count === 1 ? "The 1 unscored entry was reviewed and not selected." : `All ${count} unscored entries were reviewed and not selected.`;
+}
 
 // The server decides whether publishing is allowed. This only words the reasons it returns.
 export function publicationReasons(data: PublicationStatus, formatDate: (value: string) => string): string[] {
@@ -14,6 +18,8 @@ export function publicationReasons(data: PublicationStatus, formatDate: (value: 
     ACCESS_ENDED: "Access ended: the competition access period is over.",
     COMPETITION_NOT_ACTIVE: "Competition not active: shortlists can be published only while the competition is active or paused.",
     ENTRIES_PENDING: `Entries pending: ${data.pending} ${data.pending === 1 ? "entry still needs a final score" : "entries still need a final score"}.`,
+    UNSCORED_CONFIRMATION_REQUIRED: `Entries unscored: ${data.pending} ${data.pending === 1 ? "entry has" : "entries have"} no final score. ${data.canConfirmUnscored
+      ? "Confirm below that they were reviewed and not selected." : "You can confirm that they were reviewed and not selected once publishing opens."}`,
     DATE_NOT_REACHED: `Date not reached: publishing opens on ${data.publishFrom ? formatDate(data.publishFrom) : "the scheduled date"} (IST).`,
     PLACES_UNFILLED: `Places unfilled: ${data.selected.length} of ${required} available ${required === 1 ? "place" : "places"} selected.`,
     SELECTION_REQUIRED: "No entries selected: choose at least one recommended entry.",

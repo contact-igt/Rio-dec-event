@@ -7,7 +7,7 @@ import { DataState, PrivatePhoto, useAdminData } from "./live";
 import { EmptyState, Modal, PageHeading, Status } from "./ui";
 import { ScoreForm, type Criterion, type Score } from "./judging-score";
 import { formatJudgingScore } from "../lib/judging-scale";
-import { publicationReasons } from "../lib/shortlist-publication";
+import { publicationReasons, unscoredStatement } from "../lib/shortlist-publication";
 import { PublishedWinnerCertificates, prizePosition } from "./published-winner-certificates";
 import { useCompetitionSelection } from "./shell";
 
@@ -64,11 +64,13 @@ function useWorkflowAction(refresh: () => void, competitionId?: string, onStale?
     } catch (failure) {
       if (failure instanceof AdminError && failure.fields) setFields(failure.fields);
       const code = failure instanceof AdminError ? failure.code : undefined;
-      if (onStale && code && (Object.hasOwn(shortlistChanges,code) || ["RESULT_CHANGED","INVALID_SHORTLIST","SHORTLIST_NOT_READY","SHORTLIST_SELECTION_REQUIRED"].includes(code))) {
+      if (onStale && code && (Object.hasOwn(shortlistChanges,code) || ["RESULT_CHANGED","INVALID_SHORTLIST","SHORTLIST_NOT_READY","SHORTLIST_SELECTION_REQUIRED","UNSCORED_COUNT_CHANGED","UNSCORED_CONFIRMATION_REQUIRED"].includes(code))) {
         onStale();
         refresh();
       }
       const messages: Record<string,string> = { ...shortlistChanges, SHORTLIST_NOT_READY: "Wait until submissions close, publication opens and all entries are scored.",
+        UNSCORED_CONFIRMATION_REQUIRED: "Confirm that the unscored entries were reviewed and not selected before publishing.",
+        UNSCORED_COUNT_CHANGED: "The number of unscored entries changed. Check the new number and confirm it again.",
         SHORTLIST_INCOMPLETE: "Fill the remaining places with eligible candidates before publishing.",
         SHORTLIST_SELECTION_REQUIRED: "Choose at least one eligible entry before publishing.",
         INVALID_SHORTLIST: "Choose eligible entries within the shortlist limit. Automatic selection must match the current recommendations.",
@@ -94,7 +96,7 @@ export function ClientEntryReview({ id, judge, final, scored, root = "" }: { id:
   const path = `${root}/workflow/entry/${encodeURIComponent(id)}`;
   const [saved, setSaved] = useState<{ id: string; score: Score }>();
   const { data, error, refresh } = useAdminData<{
-    status: string; shortlisted: number; limit?: number; eligible: boolean; canShortlist: boolean; canScore: boolean;
+    status: string; shortlistPublished?: boolean; shortlisted: number; limit?: number; eligible: boolean; canShortlist: boolean; canScore: boolean;
     scale?: string; final?: boolean; score?: Score; scores: Score[]; rubric: Criterion[]; history: { version: number; total: number; reason: string | null; recordedAt: string }[];
     correction?: { judgeId:string;version:number;reason:string;total:number };
   }>(path);
@@ -106,7 +108,8 @@ export function ClientEntryReview({ id, judge, final, scored, root = "" }: { id:
       <p role="status">{weeklyStatus}</p>
       {judge && data.canScore && !data.correction ? <ScoreForm key={id} path={path} rubric={data.rubric} scale={data.scale} initial={data.score ?? null} allowRevision final
         onSaved={(score) => { setSaved({ id, score });refresh(); }} /> :
-        judge ? <p>{data.score ? formatJudgingScore(data.score.total) : "Scoring is outside the configured review window."}</p> :
+        judge ? <p>{data.shortlistPublished && !data.score?.finalizedAt ? "This round’s shortlist is published. An administrator must reopen it before this entry can be scored." :
+          data.score ? formatJudgingScore(data.score.total) : "Scoring is outside the configured review window."}</p> :
           data.scores.map((score) => <div key={score.version}><p>Weighted score {formatJudgingScore(score.total)}</p>
             <dl className="detail-grid compact">{data.rubric.map(({ key, label,weight }) => <div key={key}><dt>{label} ({weight}%)</dt>
               <dd>{score.marks[key] == null ? "—" : formatJudgingScore(score.marks[key])}</dd></div>)}</dl>
@@ -152,26 +155,31 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
   const { data, error, refresh } = useAdminData<{
     competitionId?: string;
     limit: number; pending: number; completed: number; eligible: number; recommended: string[]; selectable: string[]; selected: string[]; published: string[];
-    version: number; state: string; canPublish: boolean; canSelect: boolean; canReopen: boolean; selectionIssue?: string; publishBlockers?: string[]; publishFrom?: string;
+    version: number; state: string; canPublish: boolean; canConfirmUnscored?: boolean; canSelect: boolean; canReopen: boolean; selectionIssue?: string; publishBlockers?: string[]; publishFrom?: string;
     page: number; pages: number;
     selectedRows: {participantId:string;name:string;submissionId:string;value?:{sum:number}}[];
     entries: { participantId: string; name: string; submissionId: string; score: number | null; rank: number | null; status: string }[];
   }>(`${path}?page=${page}&filter=${filter}`);
   const [confirmation, setConfirmation] = useState(false);
   const [confirmShortfall,setConfirmShortfall] = useState(false);
+  const [reviewed,setReviewed] = useState<{ version:number;count:number }>();
   const action = useWorkflowAction(refresh,data?.competitionId,() => setConfirmation(false));
   const selected = data?.selected ?? [];
   const published = data?.published ?? [];
   const showShortlistActions = data?.canSelect;
   const selectedRows = (data?.selectedRows ?? []).map(row=>({...row,score:row.value ? row.value.sum/1000 : null}));
   const missingPlaces = Boolean(revised && data && selected.length < Math.min(data.limit,data.eligible));
-  const blockedReasons = data && data.state !== "PUBLISHED" ? publicationReasons(data,dateTime) : [];
+  // The tick covers one saved selection and one count, so any change clears it.
+  const unscoredConfirmed = Boolean(data?.canConfirmUnscored && reviewed?.version === data.version && reviewed.count === data.pending);
+  const canPublish = Boolean(data?.canPublish || unscoredConfirmed);
+  const blockedReasons = data && data.state !== "PUBLISHED" ? publicationReasons(unscoredConfirmed
+    ? { ...data,publishBlockers:data.publishBlockers?.filter((code) => code !== "UNSCORED_CONFIRMATION_REQUIRED") } : data,dateTime) : [];
   const reasonsId = `publish-reasons-${week}`;
   return <section className="panel inset">
     <h2>{week === "final" ? "Final round rankings" : `Week ${week} rankings`}</h2>
     {!data ? <DataState error={error} retry={refresh} /> : <>
       <p>Shortlist limit: <strong>{data.limit}</strong></p>
-      <p>{selected.length}/{data.limit} selected · {data.completed} scored · {data.pending} pending</p>
+      <p>{selected.length}/{data.limit} selected · {data.completed} scored · {data.pending} {revised && week !== "final" ? "unscored" : "pending"}</p>
       {data.canSelect && data.recommended.length > 0 && <button type="button" className="button button--secondary"
         disabled={action.busy || (!data.selectionIssue && selected.length === data.recommended.length && data.recommended.every((id) => selected.includes(id)))}
         onClick={() => void action.act(`${path}/select`, { version:data.version, entryIds:data.recommended, automatic:true }).then(saved=>{if(saved){setFilter("DRAFT");setPage(1);}})}>Select Top {data.limit}</button>}
@@ -181,7 +189,7 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         <option value="ALL">All participants</option>
         <option value="DRAFT">Draft shortlist ({selected.length})</option>
       </select></label>}
-      {data.pending > 0 && <p>Provisional ranking until every entry is scored.</p>}
+      {data.pending > 0 && data.state !== "PUBLISHED" && <p>Provisional ranking until every entry is scored.</p>}
       {blockedReasons.length > 0 ? <div id={reasonsId} role="status">
         <p><strong>Publish shortlist is unavailable:</strong></p>
         <ul className="publish-reasons">{blockedReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
@@ -224,9 +232,14 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         <span>Page {data.page} of {data.pages}</span>
         <button type="button" className="button button--secondary" disabled={data.page>=data.pages} onClick={()=>setPage(data.page+1)}>Next page</button>
       </div>}
+      {data.canConfirmUnscored && <label className="check-row unscored-check">
+        <input type="checkbox" checked={unscoredConfirmed} disabled={action.busy}
+          onChange={(event) => setReviewed(event.target.checked ? { version:data.version,count:data.pending } : undefined)} />
+        {unscoredStatement(data.pending)}
+      </label>}
       {data.state !== "PUBLISHED" && <div className="form-actions shortlist-actions">
         <button type="button" className="button button--primary" aria-describedby={blockedReasons.length ? reasonsId : undefined}
-          disabled={missingPlaces || Boolean(data.selectionIssue) || !data.canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
+          disabled={missingPlaces || Boolean(data.selectionIssue) || !canPublish || data.state === "PUBLISHED" || action.busy || (!selected.length && data.recommended.length > 0)}
           onClick={() => {setConfirmShortfall(false);setConfirmation(true);}}>Publish shortlist</button>
       </div>}
       {confirmation && <Modal title={week === "final" ? "Publish final shortlist?" : `Publish round ${week} shortlist?`} className="shortlist-modal"
@@ -236,6 +249,7 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
           <input type="checkbox" checked={confirmShortfall} onChange={e=>setConfirmShortfall(e.target.checked)} />
           Publish {selected.length} of {data.limit} configured places.
         </label>}
+        {unscoredConfirmed && <p>{unscoredStatement(data.pending)} {data.pending === 1 ? "It stays" : "They stay"} unscored, and participants will see “Not shortlisted”.</p>}
         <p>{week === "final" ? "Publish these finalists before assigning final prizes." : revised
           ? "Publish these participants so they can enter the exclusive final round."
           : "Publish these entries to the competition website and include them in combined final judging."}</p>
@@ -249,7 +263,8 @@ function ScoredShortlist({ week, revised }: { week: number | "final"; revised?: 
         <div className="form-actions shortlist-actions" aria-busy={action.busy}>
           <button type="button" className="button button--secondary" disabled={action.busy} onClick={() => setConfirmation(false)}>Cancel</button>
           <button type="button" className="button button--primary" disabled={action.busy || revised && selected.length < data.limit && !confirmShortfall} onClick={() => {
-            void action.act(`${path}/publish`, { version:data.version, confirmShortfall }).then((saved) => { if (saved) setConfirmation(false); });
+            void action.act(`${path}/publish`, { version:data.version, confirmShortfall,
+              ...(unscoredConfirmed ? { unscoredReviewed:data.pending } : {}) }).then((saved) => { if (saved) setConfirmation(false); });
           }}>{action.busy ? "Publishing…" : "Confirm & Publish"}</button>
         </div>
       </Modal>}
@@ -377,7 +392,7 @@ export function ClientWorkflowView({ view }: { view: "dashboard" | "schedule" | 
               <div><dt>Submissions close (IST)</dt><dd>{dateTime(week.closesAt)}</dd></div></dl>
             <dl className="detail-grid schedule-counts">
               <div><dt>Submitted</dt><dd>{week.total}</dd></div><div><dt>Reviewed</dt><dd>{week.completed ?? week.total-week.pending}</dd></div>
-              <div><dt>Pending</dt><dd>{week.pending}</dd></div><div><dt>Shortlist limit</dt><dd>{week.limit}</dd></div>
+              <div><dt>{week.publicationState === "PUBLISHED" && week.pending ? "Unscored" : "Pending"}</dt><dd>{week.pending}</dd></div><div><dt>Shortlist limit</dt><dd>{week.limit}</dd></div>
             </dl>
             <dl className="detail-grid schedule-publication"><div><dt>Shortlist publication (IST)</dt><dd>{dateTime(week.publishAfter)}</dd></div>
               <div><dt>Publication status</dt><dd>{publicationStatus}</dd></div></dl>
