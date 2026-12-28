@@ -1,6 +1,6 @@
 # Release plan — Tasks 1, 2 and 4, and unscored shortlists
 
-Status: Pending Approval. Written 2026-12-28. Nothing in this plan has been carried out.
+Status: contents approved by the user on 2026-12-28. **Do not push until the user says "go".** Done so far: only the `rio-registration` setting in step 2 of Before release. Nothing has been pushed.
 
 No database migration, grant or data change is included. Archiving (Task 3) is excluded: `12c22c7`, `39a8368` and `5cc1554` must not be pushed, so never push the local `development` or `feature/admin-panel` branches as they stand.
 
@@ -13,7 +13,7 @@ No database migration, grant or data change is included. Archiving (Task 3) is e
 
 Task 4 commits: `0fa38e9` (backend, on `fix/dropped-photo-uploads`) and `f5a3902` (website, on `fix/dropped-photo-uploads-web`). `e690060` is the same website change on the release branch.
 
-The unscored-shortlist change is Implemented — Awaiting Review. The earlier branches `fix/dropped-photo-uploads` (`42a369b`) and `release/tasks-1-2-4-sites` (`e690060`) are unchanged, so Tasks 1, 2 and 4 can still be released without it.
+The user approved the unscored-shortlist change for this release on 2026-12-28. A draft score counts as unscored: only a finalised score makes an entry scored, so entries with drafts are included in the number the admin confirms. The earlier branches `fix/dropped-photo-uploads` (`42a369b`) and `release/tasks-1-2-4-sites` (`e690060`) are unchanged, so Tasks 1, 2 and 4 can still be released without it.
 
 The **release commit** for the backend is the tip of `release/shortlist-unscored-backend`, which is this plan's own commit. Show it with `git rev-parse --short release/shortlist-unscored-backend`.
 
@@ -22,10 +22,29 @@ The branches have diverged and a full merge conflicts in eight files, including 
 ## Before release
 
 1. Confirm both remote branches are still at the commits above. If not, stop and recheck.
-2. Set `RIO_EVENT_PARTICIPANT_UPDATES_ENABLED=true` on `rio-registration`. On 2026-12-28 the variable did not exist on that service, so Participant Updates would stay off after the release. This is a production change and needs approval.
-3. Decide whether publishing is authorised. `RIO_EVENT_PUBLICATION_ENABLED` does not exist on the admin service either. If publishing is not authorised yet, leave it unset. No shortlist, with or without unscored entries, can be selected or published until it is `true`. Confirm that `RIO_PHOTO_LIMIT_MB` is equal on the gateway and `rio-registration`; both have it, but the values were not read.
-4. Note the current Railway deployment of each service and the current deployment of each site. These are the rollback targets. On 2026-12-28 Railway had: admin `6a0d7f32` (`68a82fb`), gateway `ce6492aa` (`68a82fb`), `rio-registration` `2ecae587` (`ce9fadf`).
-5. Choose a quiet hour, away from midnight IST. A restart drops uploads in progress, and those can now last up to five minutes. Check the Railway draining time.
+2. **Done:** `RIO_EVENT_PARTICIPANT_UPDATES_ENABLED` was set on `rio-registration` on 28 December at 12:54 IST. The service now runs deployment `f2ddb93c` at `68a82fb`, live since 12:56 IST.
+3. **Required before the push:** set `RIO_EVENT_PUBLICATION_ENABLED=true` on the admin backend and let it deploy. No shortlist can be selected or published until it is on. Check that the new deployment is healthy and still on `68a82fb`, then record its id in the rollback table below.
+4. **Required before the push:** confirm both of these on the live service:
+   - at least one photo upload has succeeded (`POST /api/private-test/submissions`, 201) since 12:56 IST on 28 December;
+   - `rio-registration` has logged no new connection timeouts since then.
+
+   If either fails, stop and do not push.
+5. Confirm that `RIO_PHOTO_LIMIT_MB` is equal on the gateway and `rio-registration`; both have it, but the values were not read.
+6. Record the current deployment of each site. Check that the Railway rollback targets below are still the live deployments.
+7. Choose a quiet hour, away from midnight IST. A restart drops uploads in progress, and those can now last up to five minutes. Check the Railway draining time.
+
+### Railway rollback targets
+
+| Service | Roll back to | Commit |
+| --- | --- | --- |
+| `rio-registration` | `f2ddb93c` | `68a82fb` |
+| Admin backend | To be recorded after step 3 | `68a82fb` |
+| `website-adapter` (gateway) | `ce6492aa` | `68a82fb` |
+
+A Railway rollback also restores the variables that deployment had:
+
+- Do not use `2ecae587` for `rio-registration`. It would turn Participant Updates off again.
+- Do not use `6a0d7f32` for the admin backend once step 3 is done. It would turn publishing off again.
 
 Gateway memory is confirmed: the limit is 24 GB. The gateway may hold up to 220 MB of incoming photos, plus working copies of the two uploads being processed.
 
@@ -33,11 +52,11 @@ Gateway memory is confirmed: the limit is 24 GB. The gateway may hold up to 220 
 
 1. Push `release/shortlist-unscored-backend` to `development`. It is a fast-forward from `68a82fb`.
 2. In Railway, open the latest deployment of the admin service, `website-adapter` and `rio-registration`, and compare each commit with the release commit.
-3. If `rio-registration` is still on `ce9fadf`, open it, press Cmd+K and choose **Deploy Latest Commit**. Do not use Redeploy, which can run the old commit again. Do the same for any other of the three that was missed.
+3. If `rio-registration` is still on `68a82fb`, open it, press Cmd+K and choose **Deploy Latest Commit**. Do not use Redeploy, which can run the old commit again. Do the same for any other of the three that was missed.
 4. The backend stage passes only when all three services show the release commit, are healthy and pass the backend smoke tests. Until then, do not push the sites.
 5. Push `release/shortlist-unscored-sites` to `feature/admin-panel`. It is a fast-forward from `15a56c5`. Then run the site smoke tests.
 
-`rio-registration` did not deploy on the last three pushes to `development` (`a6f15f2`, `8b80390`, `68a82fb`). Those pushes did not change its own code, but this release does. The cause is not confirmed. It is connected to the same repository, branch and folder as the other services, so check its automatic deployment setting in Railway.
+`rio-registration` did not deploy by itself on the last three pushes to `development` (`a6f15f2`, `8b80390`, `68a82fb`). Those pushes did not change its own code, but this release does. The cause is not confirmed. It is connected to the same repository, branch and folder as the other services, so check its automatic deployment setting in Railway.
 
 Backend first is required for the full benefit: the new site against the old gateway is still cut off at 65 seconds. Each half is safe with the old version of the other. The unscored tick appears only when both halves are live; until then a round with unscored entries stays blocked.
 
@@ -45,14 +64,14 @@ Backend first is required for the full benefit: the new site against the old gat
 
 Backend:
 
-1. All three services answer their health checks. All three show the release commit. `PARTICIPANT_UPDATES_DISABLED` must not appear in the `rio-registration` startup log. `PUBLICATION_DISABLED` in the admin startup log is accepted if publishing has not been authorised yet.
+1. All three services answer their health checks. All three show the release commit. `PARTICIPANT_UPDATES_DISABLED` must not appear in the `rio-registration` startup log, and `PUBLICATION_DISABLED` must not appear in the admin startup log.
 2. Participant Updates with a made-up Registration ID and mobile returns the normal "not found" answer, not 404.
 3. `/api/event/winners?workflow=1` returns 200 and the current public site still loads.
 4. Do not test publishing on the live round. After the first real publication, the admin log shows `RIO shortlist published:` with the round, version and unscored count.
 
 Sites:
 
-1. Rankings shows the saved limit and a reason whenever Publish is disabled. Do not select or publish. If a closed general round has unscored entries and publishing is on, the tick shows their number and Publish stays disabled while it is empty.
+1. Rankings shows the saved limit and a reason whenever Publish is disabled. Do not select or publish. If a closed general round has unscored entries and publishing is on, the tick shows their number, including entries with only a draft score, and Publish stays disabled while it is empty.
 2. On a phone limited to a slow connection, choose two photos. The person check finishes with a request of roughly 200 KB. Stop before submitting.
 3. A complete upload needs a real entry, so it needs separate approval: one staff entry, or watch the next genuine uploads.
 4. For the next day, count dropped (499) `POST /api/private-test/submissions` requests by duration and compare them with the table below. The clusters at about 30 and 60 seconds should go. Count 201 responses separately. Watch gateway memory and `PHOTO_UPLOAD_BUSY`.
@@ -74,7 +93,7 @@ Saved entries (201), counted separately: 303.
 ## Rollback
 
 1. Site fault: restore the previous site deployment, then revert the website commit on `feature/admin-panel`.
-2. Backend fault: redeploy the previous Railway deployment of the affected service, then revert the commit on `development`.
+2. Backend fault: roll the affected service back to its deployment in the Railway rollback targets table, then revert the commit on `development`.
 3. The halves can be rolled back separately and in either order. A shortlist already published with unscored entries stays valid after a backend rollback, but the old backend cannot score a missed entry after Reopen. There is no database step, and stored photos and entries are unaffected.
 4. Roll back at once if uploads fail for participants on good connections, the gateway restarts or runs out of memory, or any participant has two entries for one day.
 
